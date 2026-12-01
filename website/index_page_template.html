@@ -204,6 +204,24 @@
     </div>
 </div>
 
+<!-- Shows an export's progress (elapsed time) while the proxy prepares the file(s), then its result or error, plus any
+note about the export format, and for an export split into several files, one line per file. Fixed to the top right of
+the window, so it stays visible while the page scrolls, and 70px from the top, below the header stripe, so that it
+doesn't cover the header's links. Its z-index is below Semantic UI's modal dimmer (1000), so a dialog opened while it
+shows is drawn over it. The close icon is inside a button, so that keyboard users can reach it with Tab. -->
+<div id="export-progress-banner" class="ui message" style="display: none; position: fixed; top: 70px; right: 1em; z-index: 900; max-width: min(520px, calc(100vw - 2em)); margin: 0; box-shadow: 0 2px 8px rgba(0,0,0,0.2);">
+    <button type="button" id="export-progress-banner-close-button" aria-label="Close the export status" title="Close"
+            style="position: absolute; top: 0.6em; right: 0.5em; padding: 0; border: none; background: none; color: inherit; cursor: pointer; opacity: 0.7;">
+        <i class="close icon" aria-hidden="true" style="margin: 0;"></i>
+    </button>
+    <div style="display: flex; align-items: center; gap: 0.6em; padding-right: 1.5em;">
+        <div id="export-progress-spinner" class="ui small active inline loader"></div>
+        <span id="export-progress-status"></span>
+    </div>
+    <div id="export-progress-file-list" style="display: none; margin-top: 0.6em;"></div>
+    <p id="export-progress-note" style="display: none; margin-top: 0.6em; white-space: pre-wrap;"></p>
+</div>
+
 <!-- modal dialog for selecting columns to export -->
 <div class="ui modal" id="export-column-dialog">
     <i class="close icon"></i>
@@ -1958,10 +1976,75 @@
             `FROM filtered WHERE OverlapGroupId IS NOT NULL GROUP BY OverlapGroupId), UNNEST(kept_ids) AS kept_id)`
     }
 
+    // The export progress banner shows one export at a time: the latest one. Each export gets the next number, so an
+    // earlier export that finishes after a later one started doesn't change the banner.
+    let numExportsStarted = 0
+    let latestExportProgress = null  // {exportNumber, startTime, clockTimer} of the latest export
+
+    const formatElapsedTime = (milliseconds) => {
+        const seconds = Math.floor(milliseconds / 1000)
+        return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+    }
+
+    // Shows the export progress banner for a new export, with a clock that counts up every second until the export
+    // finishes, and the export format's note (or none). Returns the export's number, for finishExportProgressBanner
+    const startExportProgressBanner = (toolName, numSearchResults, formatNote) => {
+        if (latestExportProgress) {
+            clearInterval(latestExportProgress.clockTimer)
+        }
+        numExportsStarted += 1
+        const startTime = Date.now()
+        const lociText = numSearchResults != null ? ` for the ${numSearchResults.toLocaleString()} loci found by this search` : ''
+        const updateStatus = () => $('#export-progress-status').text(
+            `Preparing the ${toolName} export${lociText}... ${formatElapsedTime(Date.now() - startTime)}`)
+        updateStatus()
+        latestExportProgress = {exportNumber: numExportsStarted, startTime, clockTimer: setInterval(updateStatus, 1000)}
+
+        $('#export-progress-banner').removeClass('positive negative').show()
+        $('#export-progress-spinner').show()
+        $('#export-progress-file-list').empty().hide()
+        $('#export-progress-note').text(formatNote || '').toggle(Boolean(formatNote))
+        return numExportsStarted
+    }
+
+    // Stops the export's clock and shows statusText and the elapsed time in the banner, followed by fileLines (elements
+    // listing the files of a multi-file export, or none). The outcome is 'success' (shown in green), 'cancelled'
+    // (neutral) or 'error' (red). A cancelled or failed export hides the format note, since no file was downloaded. An
+    // error shows the banner again if it was closed, and stays until closed. Otherwise the banner hides itself after 10
+    // seconds, unless it shows a format note or file lines. If a newer export has taken over the banner, this export's
+    // result isn't shown, except for an error, which goes in a pop-up instead so that it isn't lost.
+    const finishExportProgressBanner = (exportNumber, statusText, outcome = 'success', fileLines = []) => {
+        if (latestExportProgress?.exportNumber !== exportNumber) {
+            if (outcome === 'error') {
+                alert(statusText)
+            }
+            return
+        }
+        clearInterval(latestExportProgress.clockTimer)
+        $('#export-progress-spinner').hide()
+        $('#export-progress-status').text(`${statusText} (${formatElapsedTime(Date.now() - latestExportProgress.startTime)})`)
+        $('#export-progress-file-list').append(fileLines).toggle(fileLines.length > 0)
+        if (outcome !== 'success') {
+            $('#export-progress-note').empty().hide()
+        }
+        $('#export-progress-banner').toggleClass('negative', outcome === 'error').toggleClass('positive', outcome === 'success')
+        if (outcome === 'error') {
+            $('#export-progress-banner').show()
+        } else if (!$('#export-progress-note').text() && fileLines.length === 0) {
+            setTimeout(() => {
+                if (latestExportProgress?.exportNumber === exportNumber) {
+                    $('#export-progress-banner').hide()
+                }
+            }, 10000)
+        }
+    }
+
     const performExport = async (value, selectedColumns = null, overlapHandling = 'all', trgtCatalogType = 'simple',
                                  setPseudoautosomalRegionFlag = false) => {
         let fileFormat
         let selectClause
+        // A note about what the exported file leaves out or how to use it, shown in the export progress banner
+        let formatNote = null
         let conditions = [...window.lastSearchConditions]
         // id, which is unique, puts loci with the same interval in the same order in every export
         let sortClause = ['chrom', 'start_0based', 'end_1based', 'id'].join(', ')
@@ -1974,7 +2057,7 @@
                 selectClause += `, IF(chrom = 'X' AND PseudoautosomalRegion IS NOT NULL, TRUE, NULL) AS IsInsidePseudoautosomalRegion`
             }
             conditions.push(...EXPANSION_HUNTER_EXPORT_CONDITIONS)
-            alert('Note: The exported ExpansionHunter catalog will exclude any loci that have > 5 Ns within their flanking regions since ExpansionHunter does not support them.')
+            formatNote = 'NOTE: The exported catalog will exclude any loci that have more than 5 Ns within their flanking regions since ExpansionHunter does not support these.'
         } else if(value === 'gangstr') {
             fileFormat = 'BED'
             selectClause = `CONCAT('chr', chrom), start_0based + 1 AS start_1based, end_1based, MotifSize, ReferenceMotif, '' AS OffTargetRegions`
@@ -1982,7 +2065,7 @@
             fileFormat = 'BED'
             selectClause = `CONCAT('chr', chrom), start_0based + 1 AS start_1based, end_1based, MotifSize, NumRepeatsInReference, LocusId, ReferenceMotif`
             conditions.push(`MotifSize < 10`)
-            alert('Note: The exported HipSTR catalog will only include loci with motif sizes < 10bp since HipSTR does not support larger motifs.')
+            formatNote = 'Note: The exported HipSTR catalog will only include loci with motif sizes < 10bp since HipSTR does not support larger motifs.'
         } else if(value === 'trgt') {
             fileFormat = 'BED'
             if (trgtCatalogType === 'simple') {
@@ -1993,7 +2076,7 @@
             fileFormat = 'TSV'
             selectClause = `CONCAT('chr', chrom), start_0based + 1 AS start_1based, end_1based, CASE WHEN VamosUniqueMotifs IS NOT NULL THEN VamosUniqueMotifs ELSE ReferenceMotif END AS UniqueMotifs, CONCAT('Export_', FORMAT_TIMESTAMP('%Y%m%d_%H%M%S', CURRENT_TIMESTAMP()), ':', source) AS Source, CASE WHEN MotifSize > 6 THEN 'VNTR' ELSE 'STR' END AS LocusType, MotifSize, -1 AS TEOverlap1, -1 AS TEOverlap2`
             conditions.push(`IncludeInVamosCatalog=1`)
-            alert('Note: The exported Vamos catalog will exclude any loci that overlap larger loci since Vamos does not support overlapping locus definitions.')
+            formatNote = 'Note: The exported Vamos catalog will exclude any loci that overlap larger loci since Vamos does not support overlapping locus definitions.'
         } else if(value === 'longtr') {
             fileFormat = 'BED'
             selectClause = `CONCAT('chr', chrom), start_0based + 1 AS start_1based, end_1based, ReferenceMotif, LocusId`
@@ -2012,7 +2095,7 @@
             // The rows are already coordinate-sorted by the ORDER BY below, but ATaRVa additionally
             // requires BGZF compression plus a tabix index, and the export arrives as plain gzip.
             selectClause = `CONCAT('chr', chrom), start_0based, end_1based, ReferenceMotif, MotifSize`
-            alert('Note: ATaRVa requires its input BED to be bgzip-compressed and tabix-indexed, but the exported file is plain gzip. After downloading, run:\n\ngunzip FILE.bed.gz\nbgzip FILE.bed\ntabix -p bed FILE.bed.gz\n\nThe exported rows are already sorted by chromosome and start position.')
+            formatNote = 'Note: ATaRVa requires its input BED to be bgzip-compressed and tabix-indexed, but the exported file is plain gzip. After downloading, run:\n\ngunzip FILE.bed.gz\nbgzip FILE.bed\ntabix -p bed FILE.bed.gz\n\nThe exported rows are already sorted by chromosome and start position.'
         } else if(value === 'bed') {
             fileFormat = 'BED'
             selectClause = `CONCAT('chr', chrom), start_0based, end_1based, ReferenceMotif, MotifSize`
@@ -2025,6 +2108,8 @@
             throw new Error(`Invalid export-dropdown value: ${value}`)
         }
 
+        const toolName = EXPORT_TOOL_NAME_BY_FORMAT[value] || value.toUpperCase()
+        const exportNumber = startExportProgressBanner(toolName, window.searchResults?.total_results, formatNote)
         try {
             $('body').css('cursor', 'wait')
 
@@ -2061,29 +2146,45 @@
             const results = await queryBigQuery(query, null, null, fileFormat, EXPORT_TOOL_NAME_BY_FORMAT[value], overlapHandling, value === 'trgt' ? trgtCatalogType : null)
 
             if (results.public_urls) {
-                if (results.public_urls.length > 1) {
-                    if (!confirm(`The requested export is very large, so it was split into ${results.public_urls.length} separate files. Would you like to download them?`)) {
+                const numFiles = results.public_urls.length
+                if (numFiles > 1) {
+                    if (!confirm(`The requested export is very large, so it was split into ${numFiles} separate files. Would you like to download them?`)) {
+                        finishExportProgressBanner(exportNumber, 'Export cancelled', 'cancelled')
                         return;
                     }
                 }
-                for (const url of results.public_urls) {
+                // A multi-file export lists each file in the banner, and marks it once the page has initiated its
+                // download. The page can't tell whether the browser then started the download: browsers ask before
+                // letting a page download several files, and can block them, so the banner says what to do then.
+                const fileLines = numFiles > 1
+                    ? results.public_urls.map((url, i) => $('<div>').text(`File ${i + 1} of ${numFiles}: waiting`))
+                    : []
+                const multipleDownloadsHint = numFiles > 1
+                    ? [$('<div style="margin-top: 0.4em">').text('If your browser asks whether to allow this site to download multiple files, choose Allow.')]
+                    : []
+                finishExportProgressBanner(exportNumber, `Downloading ${results.total_results.toLocaleString()} records` +
+                    (numFiles > 1 ? ` in ${numFiles} files` : ''), 'success', [...fileLines, ...multipleDownloadsHint])
+                for (const [i, url] of results.public_urls.entries()) {
                     console.log('Downloading URL:', url)
                     // Create and trigger download link using jQuery
                     const $link = $('<a>')
                         .attr('href', url)
                         .appendTo('body')
                     $link[0].click()
+                    fileLines[i]?.text(`File ${i + 1} of ${numFiles}: download initiated`)
                     // Remove the link once the download has had time to start
                     setTimeout(() => $link.remove(), 2*60*1000)
 
                     // Add a small delay between downloads
                     await new Promise(resolve => setTimeout(resolve, 2000))
                 }
+            } else {
+                finishExportProgressBanner(exportNumber, `Error in the ${toolName} export: the server returned no files to download`, 'error')
             }
 
         } catch (error) {
             console.error('Error exporting data:', error)
-            alert('Error exporting data: ' + error.message)
+            finishExportProgressBanner(exportNumber, `Error in the ${toolName} export: ${error.message}`, 'error')
         } finally {
             $('body').css('cursor', 'default')
         }
@@ -3270,6 +3371,7 @@
     initHeaderDialogLinks()
     // Semantic UI messages don't close by themselves
     $('#search-warning-message .close').click(() => $('#search-warning-message').hide())
+    $('#export-progress-banner-close-button').click(() => $('#export-progress-banner').hide())
 
 
     // Opening or closing the panel is a form edit, which goes into the URL when the next search's results arrive. The panel's
