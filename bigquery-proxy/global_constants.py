@@ -19,7 +19,11 @@ GROUP_ADDITIONAL_LAYERS2 = "Additional Layers #2"
 GROUP_GENE_ANNOTATIONS = "Gene Annotations"
 GROUP_POLYMORPHISM_HPRC256 = "Polymorphism (HPRC256:LPS)"
 GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH = "Polymorphism (HPRC256:Length)"
-GROUP_POLYMORPHISM_AOU1027 = "Polymorphism (AoU1027:LPS)"
+GROUP_POLYMORPHISM_AOU1 = "Polymorphism (AoU1:LPS)"
+GROUP_POLYMORPHISM_AOU2_MID = "Polymorphism (AoU2Mid:LPS)"
+GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH = "Polymorphism (AoU2Mid:Length)"
+GROUP_POLYMORPHISM_AOU2_HIGH = "Polymorphism (AoU2High:LPS)"
+GROUP_POLYMORPHISM_AOU2_HIGH_TOTAL_LENGTH = "Polymorphism (AoU2High:Length)"
 GROUP_POLYMORPHISM_TENK10K = "Polymorphism (TenK10K)"
 # The columns added in October and November 2026 (CentromereAndSatelliteRegion, the UCSC and Vollger 2022 SegDup
 # columns, PseudoautosomalRegion, the Zhang 2025 STR MPRA, ENCODE4/IGVF and SpliceAI columns, the Garg 2019 and Garg 2020 DMR
@@ -29,8 +33,10 @@ GROUP_COLUMNS_ADDED_2026_10 = "New Columns (10-11/2026)"
 # The export and custom filter dialogs show the column groups as boxes; each inner list is one row of boxes
 GROUP_ROWS_IN_COLUMN_DIALOGS = [
     [GROUP_CORE, GROUP_ADDITIONAL_LAYERS, GROUP_ADDITIONAL_LAYERS2],
-    [GROUP_COLUMNS_ADDED_2026_10, GROUP_GENE_ANNOTATIONS, GROUP_POLYMORPHISM_AOU1027],
+    [GROUP_COLUMNS_ADDED_2026_10, GROUP_GENE_ANNOTATIONS, GROUP_POLYMORPHISM_AOU1],
     [GROUP_POLYMORPHISM_HPRC256, GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH, GROUP_POLYMORPHISM_TENK10K],
+    [GROUP_POLYMORPHISM_AOU2_MID, GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH],
+    [GROUP_POLYMORPHISM_AOU2_HIGH, GROUP_POLYMORPHISM_AOU2_HIGH_TOTAL_LENGTH],
 ]
 
 # How the search results plots can use a column: as a categorical axis (one bar, box or color per value, keeping the
@@ -50,6 +56,107 @@ HPRC256_TOTAL_LENGTH_DESCRIPTION = (
     "Based on TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC), using "
     "each allele's total length (the TRGT allele length divided by the motif length, rounded down) rather than its "
     "longest pure segment (LPS). For a locus in a variation cluster, the total length of the whole cluster is used.")
+
+# The All of Us (AoU) phase 2 TRGT summary statistics shared by Danzi et al., in two coverage tiers, each measured both
+# by the longest pure segment (LPS) and by the total allele length. Reformatted by
+# ../data-prep/reformat_AoU_phase2_tables.py.
+AOU2_MID_SAMPLES_DESCRIPTION = "11,150 mid-coverage (~11x-23x) PacBio HiFi genomes from All of Us (AoU) phase 2"
+AOU2_HIGH_SAMPLES_DESCRIPTION = "1,145 high-coverage (~28x-40x) PacBio HiFi genomes from All of Us (AoU) phase 2"
+# AoU1 and the AoU2 LPS datasets both summarize only the alleles whose LPS has the motif of the locus (see
+# ../data-prep/combine_AoU_tables.py and ../data-prep/reformat_AoU_phase2_tables.py)
+AOU_LPS_MOTIF_MATCHING_ALLELES_NOTE = (
+    "The allele size statistics use only the alleles whose LPS has the catalog motif, while the number of called "
+    "alleles includes every called allele, whatever its LPS motif")
+AOU2_LPS_MEASURE_DESCRIPTION = f"using the longest pure segment (LPS) of each allele. {AOU_LPS_MOTIF_MATCHING_ALLELES_NOTE}"
+AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION = (
+    "using each allele's total length (the TRGT allele length) rather than its longest pure segment (LPS). Allele sizes "
+    "are the total length divided by the motif length, rounded down. For a locus in a variation cluster, this dataset "
+    "uses the total length of the whole cluster divided by the length of the catalog motif")
+# How the short-allele and hemizygous columns of the two high-coverage datasets are measured. Danzi's shorter-allele
+# tables summarize one allele per sample: the shorter of the two on the autosomes, and the male (hemizygous) call on
+# chrX and chrY, where they leave out the females. Only the high-coverage tier has them.
+AOU2_HIGH_SHORT_ALLELE_LPS_MEASURE_DESCRIPTION = (
+    "using the longest pure segment (LPS) of any motif (not only the catalog motif)")
+AOU2_HIGH_SHORT_ALLELE_TOTAL_LENGTH_MEASURE_DESCRIPTION = (
+    "using each allele's total length (the TRGT allele length) divided by the motif length and rounded down")
+
+
+def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description, measure_description, group,
+                               short_allele_measure_description=None):
+    """Returns the MAIN_BIGQUERY_TABLE_COLUMNS entries of one AoU phase 2 dataset.
+
+    The four AoU phase 2 datasets (two coverage tiers, each measured two ways) have the same statistics as AoU1, other
+    than the O/E length constraint columns, which phase 2 has no table for. The two high-coverage datasets also have
+    short-allele and hemizygous columns, like HPRC256.
+
+    Args:
+        column_prefix: prefix of the dataset's column names, e.g. "AoU2Mid_".
+        dataset_label: the dataset's label on the website, e.g. "AoU2Mid:LPS".
+        samples_description: the genomes the statistics are based on.
+        measure_description: how each allele's size was measured.
+        group: the column group of the export and custom filter dialogs.
+        short_allele_measure_description: how the allele sizes of the short-allele and hemizygous columns were
+            measured, or None for a dataset without those columns.
+
+    Returns:
+        list of column dicts.
+    """
+    based_on = f"Based on TRGT calls in {samples_description}, {measure_description}."
+    columns = [
+        ("INTEGER", "MinAllele", "Min Allele", "Minimum allele size, in repeats."),
+        ("INTEGER", "ModeAllele", "Mode Allele",
+         "Mode allele size: the most common allele length in base pairs, divided by the motif length and rounded down."),
+        ("FLOAT", "Stdev", "Stdev", "Standard deviation of allele sizes, in repeats."),
+        ("FLOAT", "Median", "Median", "Median allele size, in repeats."),
+        ("FLOAT", "99thPercentile", "99th Percentile", "99th percentile allele size, in repeats."),
+        ("INTEGER", "MaxAllele", "Max Allele", "Maximum allele size, in repeats."),
+        ("INTEGER", "NumCalledAlleles", "Num Called", "Total number of alleles called at this locus."),
+        ("INTEGER", "StdevRankByMotif", "Stdev Rank",
+         "Rank of this locus by standard deviation among all loci with the same motif. Lower = more variable (rank 1 = "
+         "highest stdev)."),
+        ("INTEGER", "StdevRankTotalNumberByMotif", "Stdev Rank Total",
+         "Total number of loci with the same motif used for ranking."),
+        ("FLOAT", "StdevRankPercentile", "Stdev Rank Percentile",
+         "Fraction of loci with the same motif that have equal or lower stdev. Higher = more variable (1.00 = the "
+         "highest stdev among loci with the same canonical motif)."),
+    ]
+    columns = [(column_type, name_suffix, display_name_suffix, f"{description} {based_on}")
+               for column_type, name_suffix, display_name_suffix, description in columns]
+    if short_allele_measure_description:
+        short_allele_based_on = f"Based on TRGT calls in {samples_description}, {short_allele_measure_description}."
+        columns += [
+            (column_type, name_suffix, display_name_suffix, f"{description} {short_allele_based_on}")
+            for column_type, name_suffix, display_name_suffix, description in [
+                ("FLOAT", "ShortAllele99thPercentile", "Short Allele 99th Percentile",
+                 "99th percentile of the shorter allele size per sample, in repeats (on chrX and chrY, of the male "
+                 "samples' allele)."),
+                ("INTEGER", "ShortAlleleMax", "Short Allele Max",
+                 "Maximum shorter allele size per sample, in repeats (on chrX and chrY, of the male samples' allele)."),
+                ("FLOAT", "HemiAllele99thPercentile", "Hemi Allele 99th Percentile",
+                 "99th percentile allele size among male samples only, in repeats, for loci on chrX or chrY "
+                 "(hemizygous calls). Null for autosomal loci."),
+                ("INTEGER", "HemiAlleleMax", "Hemi Allele Max",
+                 "Maximum allele size among male samples only, in repeats, for loci on chrX or chrY (hemizygous "
+                 "calls). Null for autosomal loci."),
+            ]]
+    result = []
+    for column_type, name_suffix, display_name_suffix, description in columns:
+        column = {
+            "type": column_type,
+            "name": f"{column_prefix}{name_suffix}",
+            "description": description,
+            "displayName": f"{dataset_label} {display_name_suffix}",
+            "allowExport": True,
+            "group": group,
+        }
+        # As for AoU1, the total number of loci with the motif can be exported but not filtered on
+        if name_suffix != "StdevRankTotalNumberByMotif":
+            column["allowCustomFilter"] = True
+        if name_suffix == "StdevRankByMotif":
+            column["plotAxisType"] = PLOT_AXIS_TYPE_NUMERICAL
+        result.append(column)
+    return result
+
 
 SPLICEAI_SIMULATED_ALLELES_DESCRIPTION = (
     "SpliceAI (via the SpliceAI-lookup code, GENCODE v50 basic, max distance 10,000 bp, on the transcript the "
@@ -1033,100 +1140,100 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
     },
 
-    # AoU1027 data
+    # AoU1 (All of Us phase 1) data
     {
         "type": "INTEGER",
-        "name": "AoU1027_MinAllele",
-        "description": "Minimum allele size (LPS) observed in AoU1027 (1,027 African American participants from All of Us).",
-        "displayName": "AoU1027:LPS Min Allele",
+        "name": "AoU1_MinAllele",
+        "description": f"Minimum allele size (LPS) observed in AoU1 (All of Us phase 1: 1,027 African American participants). {AOU_LPS_MOTIF_MATCHING_ALLELES_NOTE}.",
+        "displayName": "AoU1:LPS Min Allele",
         "allowCustomFilter": True,
         "allowExport": True,
-        "group": GROUP_POLYMORPHISM_AOU1027,
+        "group": GROUP_POLYMORPHISM_AOU1,
     },
     {
         "type": "INTEGER",
-        "name": "AoU1027_ModeAllele",
-        "description": "Mode (most common) allele size (LPS) in AoU1027.",
-        "displayName": "AoU1027:LPS Mode Allele",
+        "name": "AoU1_ModeAllele",
+        "description": f"Mode (most common) allele size (LPS) in AoU1. {AOU_LPS_MOTIF_MATCHING_ALLELES_NOTE}.",
+        "displayName": "AoU1:LPS Mode Allele",
         "allowCustomFilter": True,
         "allowExport": True,
-        "group": GROUP_POLYMORPHISM_AOU1027,
+        "group": GROUP_POLYMORPHISM_AOU1,
     },
     {
         "type": "FLOAT",
-        "name": "AoU1027_Stdev",
-        "description": "Standard deviation of allele sizes (LPS) in AoU1027.",
-        "displayName": "AoU1027:LPS Stdev",
+        "name": "AoU1_Stdev",
+        "description": f"Standard deviation of allele sizes (LPS) in AoU1. {AOU_LPS_MOTIF_MATCHING_ALLELES_NOTE}.",
+        "displayName": "AoU1:LPS Stdev",
         "allowCustomFilter": True,
         "allowExport": True,
-        "group": GROUP_POLYMORPHISM_AOU1027,
+        "group": GROUP_POLYMORPHISM_AOU1,
     },
     {
         "type": "FLOAT",
-        "name": "AoU1027_Median",
-        "description": "Median allele size (LPS) in AoU1027.",
-        "displayName": "AoU1027:LPS Median",
+        "name": "AoU1_Median",
+        "description": f"Median allele size (LPS) in AoU1. {AOU_LPS_MOTIF_MATCHING_ALLELES_NOTE}.",
+        "displayName": "AoU1:LPS Median",
         "allowCustomFilter": True,
         "allowExport": True,
-        "group": GROUP_POLYMORPHISM_AOU1027,
+        "group": GROUP_POLYMORPHISM_AOU1,
     },
     {
         "type": "FLOAT",
-        "name": "AoU1027_99thPercentile",
-        "description": "99th percentile allele size (LPS) in AoU1027.",
-        "displayName": "AoU1027:LPS 99th Percentile",
+        "name": "AoU1_99thPercentile",
+        "description": f"99th percentile allele size (LPS) in AoU1. {AOU_LPS_MOTIF_MATCHING_ALLELES_NOTE}.",
+        "displayName": "AoU1:LPS 99th Percentile",
         "allowCustomFilter": True,
         "allowExport": True,
-        "group": GROUP_POLYMORPHISM_AOU1027,
+        "group": GROUP_POLYMORPHISM_AOU1,
     },
     {
         "type": "INTEGER",
-        "name": "AoU1027_MaxAllele",
-        "description": "Maximum allele size (LPS) observed in AoU1027.",
-        "displayName": "AoU1027:LPS Max Allele",
+        "name": "AoU1_MaxAllele",
+        "description": f"Maximum allele size (LPS) observed in AoU1. {AOU_LPS_MOTIF_MATCHING_ALLELES_NOTE}.",
+        "displayName": "AoU1:LPS Max Allele",
         "allowCustomFilter": True,
         "allowExport": True,
-        "group": GROUP_POLYMORPHISM_AOU1027,
+        "group": GROUP_POLYMORPHISM_AOU1,
     },
     {
         "type": "INTEGER",
-        "name": "AoU1027_NumCalledAlleles",
-        "description": "Total number of alleles called in AoU1027.",
-        "displayName": "AoU1027:LPS Num Called",
+        "name": "AoU1_NumCalledAlleles",
+        "description": "Total number of alleles called in AoU1, whatever their LPS motif.",
+        "displayName": "AoU1:LPS Num Called",
         "allowCustomFilter": True,
         "allowExport": True,
-        "group": GROUP_POLYMORPHISM_AOU1027,
+        "group": GROUP_POLYMORPHISM_AOU1,
     },
     {
         "type": "INTEGER",
-        "name": "AoU1027_StdevRankByMotif",
+        "name": "AoU1_StdevRankByMotif",
         "plotAxisType": PLOT_AXIS_TYPE_NUMERICAL,
-        "description": "Rank of this locus by standard deviation among all loci with the same motif in AoU1027. Lower = more variable (rank 1 = highest stdev).",
-        "displayName": "AoU1027:LPS Stdev Rank",
+        "description": "Rank of this locus by standard deviation among all loci with the same motif in AoU1. Lower = more variable (rank 1 = highest stdev).",
+        "displayName": "AoU1:LPS Stdev Rank",
         "allowCustomFilter": True,
         "allowExport": True,
-        "group": GROUP_POLYMORPHISM_AOU1027,
+        "group": GROUP_POLYMORPHISM_AOU1,
     },
     {
         "type": "INTEGER",
-        "name": "AoU1027_StdevRankTotalNumberByMotif",
-        "description": "Total number of loci with the same motif used for ranking in AoU1027.",
-        "displayName": "AoU1027:LPS Stdev Rank Total",
+        "name": "AoU1_StdevRankTotalNumberByMotif",
+        "description": "Total number of loci with the same motif used for ranking in AoU1.",
+        "displayName": "AoU1:LPS Stdev Rank Total",
         "allowExport": True,
-        "group": GROUP_POLYMORPHISM_AOU1027,
+        "group": GROUP_POLYMORPHISM_AOU1,
     },
     {
         "type": "FLOAT",
-        "name": "AoU1027_StdevRankPercentile",
-        "description": "Fraction of loci with the same motif that have equal or lower stdev. Higher = more variable (99th percentile = most polymorphic).",
-        "displayName": "AoU1027:LPS Stdev Rank Percentile",
+        "name": "AoU1_StdevRankPercentile",
+        "description": "Fraction of loci with the same motif that have equal or lower stdev. Higher = more variable (1.00 = the highest stdev among loci with the same canonical motif).",
+        "displayName": "AoU1:LPS Stdev Rank Percentile",
         "allowCustomFilter": True,
         "allowExport": True,
-        "group": GROUP_POLYMORPHISM_AOU1027,
+        "group": GROUP_POLYMORPHISM_AOU1,
     },
     {
         "type": "FLOAT",
-        "name": "AoU1027_OE_Length",
+        "name": "AoU1_OE_Length",
         "description": "Observed / Expected TR length metric from the TR constraint model (Danzi et al. 2025).",
         "displayName": "Constraint: O/E Length",
         "allowCustomFilter": True,
@@ -1135,13 +1242,25 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     },
     {
         "type": "FLOAT",
-        "name": "AoU1027_OE_LengthPercentile",
+        "name": "AoU1_OE_LengthPercentile",
         "description": "Observed / Expected TR length metric displayed as a percentile rank relative to all other TR loci in the catalog.",
         "displayName": "Constraint: O/E Length Percentile",
         "allowCustomFilter": True,
         "allowExport": True,
         "group": GROUP_ADDITIONAL_LAYERS,
     },
+
+    # AoU2Mid, AoU2MidTotalLength, AoU2High and AoU2HighTotalLength (All of Us phase 2) data
+    *build_aou2_dataset_columns("AoU2Mid_", "AoU2Mid:LPS", AOU2_MID_SAMPLES_DESCRIPTION,
+                                AOU2_LPS_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID),
+    *build_aou2_dataset_columns("AoU2MidTotalLength_", "AoU2Mid:Length", AOU2_MID_SAMPLES_DESCRIPTION,
+                                AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH),
+    *build_aou2_dataset_columns("AoU2High_", "AoU2High:LPS", AOU2_HIGH_SAMPLES_DESCRIPTION,
+                                AOU2_LPS_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_HIGH,
+                                short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_LPS_MEASURE_DESCRIPTION),
+    *build_aou2_dataset_columns("AoU2HighTotalLength_", "AoU2High:Length", AOU2_HIGH_SAMPLES_DESCRIPTION,
+                                AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_HIGH_TOTAL_LENGTH,
+                                short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_TOTAL_LENGTH_MEASURE_DESCRIPTION),
 
     # RepeatMasker and non-coding annotations
     {

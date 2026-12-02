@@ -171,9 +171,9 @@ def test_custom_filter_links_move_below_the_filters_and_back(page, base_url):
 
 def test_link_from_before_filter_groups_loads_as_one_group(page, base_url):
     open_index_page_with_custom_filters(
-        page, base_url, "AoU1027_Stdev|>=|0.2|OR;!HPRC256_Stdev|>=|0.2|OR;ReferenceRepeatPurity|||OR")
+        page, base_url, "AoU1_Stdev|>=|0.2|OR;!HPRC256_Stdev|>=|0.2|OR;ReferenceRepeatPurity|||OR")
     assert get_custom_filter_groups(page) == [{"conjunction": "OR", "filters": [
-        {"column": "AoU1027_Stdev", "operator": ">=", "value": "0.2", "enabled": True},
+        {"column": "AoU1_Stdev", "operator": ">=", "value": "0.2", "enabled": True},
         {"column": "HPRC256_Stdev", "operator": ">=", "value": "0.2", "enabled": False},
         {"column": "ReferenceRepeatPurity", "operator": "", "value": "", "enabled": True},
     ]}]
@@ -182,7 +182,7 @@ def test_link_from_before_filter_groups_loads_as_one_group(page, base_url):
 
 
 def test_add_group_of_filters_with_and(page, base_url):
-    open_index_page_with_custom_filters(page, base_url, "AoU1027_Stdev|>=|0.2|OR;HPRC256_Stdev|>=|0.2|OR")
+    open_index_page_with_custom_filters(page, base_url, "AoU1_Stdev|>=|0.2|OR;HPRC256_Stdev|>=|0.2|OR")
     first_group = get_custom_filter_groups(page)[0]
 
     # The dialog adds the checked columns in the order it lists them
@@ -196,23 +196,23 @@ def test_add_group_of_filters_with_and(page, base_url):
         "custom-filter-group", "custom-filter-group-separator", "custom-filter-group"]
     assert page.locator(".custom-filter-group-separator").inner_text() == "AND"
     assert get_serialized_custom_filter_groups(page) == (
-        "AoU1027_Stdev|>=|0.2|OR;HPRC256_Stdev|>=|0.2|OR;AND;ReferenceRepeatPurity|||AND;TenK10K_Stdev|||AND")
+        "AoU1_Stdev|>=|0.2|OR;HPRC256_Stdev|>=|0.2|OR;AND;ReferenceRepeatPurity|||AND;TenK10K_Stdev|||AND")
 
 
 
 def test_each_groups_add_another_custom_filter_link_adds_to_that_group(page, base_url):
-    open_index_page_with_custom_filters(page, base_url, "AoU1027_Stdev|>=|0.2|OR;AND;TenK10K_Stdev|<=|5|AND")
+    open_index_page_with_custom_filters(page, base_url, "AoU1_Stdev|>=|0.2|OR;AND;TenK10K_Stdev|<=|5|AND")
     add_custom_filters_with_dialog(page, get_add_another_custom_filter_link_selector(0), ["GencodeGeneName"])
     add_custom_filters_with_dialog(page, get_add_another_custom_filter_link_selector(1), ["ReferenceMotif"])
     assert [[f["column"] for f in group["filters"]] for group in get_custom_filter_groups(page)] == [
-        ["AoU1027_Stdev", "GencodeGeneName"], ["TenK10K_Stdev", "ReferenceMotif"]]
+        ["AoU1_Stdev", "GencodeGeneName"], ["TenK10K_Stdev", "ReferenceMotif"]]
     assert_custom_filter_rows_match_model(page)
     # A filter added to an OR group shows the group's OR
     assert get_custom_filter_row(page, 0, 1).locator(".custom-filter-conjunction .text").inner_text() == "OR"
 
 
 def test_new_group_dialog_with_nothing_checked_adds_no_group(page, base_url):
-    open_index_page_with_custom_filters(page, base_url, "AoU1027_Stdev|>=|0.2|AND")
+    open_index_page_with_custom_filters(page, base_url, "AoU1_Stdev|>=|0.2|AND")
     groups_before = get_custom_filter_groups(page)
     add_custom_filters_with_dialog(page, "#add-custom-filter-group-link", [])
     assert get_custom_filter_groups(page) == groups_before
@@ -222,23 +222,23 @@ def test_new_group_dialog_with_nothing_checked_adds_no_group(page, base_url):
 def test_and_or_selectors_are_linked_within_a_group_only(page, base_url):
     open_index_page_with_custom_filters(
         page, base_url,
-        "AoU1027_Stdev|>=|0.2|AND;HPRC256_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|<=|5|AND;ReferenceRepeatPurity|>=|0.5|AND")
+        "AoU1_Stdev|>=|0.2|AND;HPRC256_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|<=|5|AND;ReferenceRepeatPurity|>=|0.5|AND")
     select_dropdown_item(get_custom_filter_row(page, 1, 1), ".custom-filter-conjunction", "OR")
     assert [group["conjunction"] for group in get_custom_filter_groups(page)] == ["AND", "OR"]
     assert_custom_filter_rows_match_model(page)
     assert get_serialized_custom_filter_groups(page) == (
-        "AoU1027_Stdev|>=|0.2|AND;HPRC256_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|<=|5|OR;ReferenceRepeatPurity|>=|0.5|OR")
+        "AoU1_Stdev|>=|0.2|AND;HPRC256_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|<=|5|OR;ReferenceRepeatPurity|>=|0.5|OR")
 
 
 def test_deleting_the_last_filter_of_a_group_deletes_the_group(page, base_url):
     open_index_page_with_custom_filters(
-        page, base_url, "AoU1027_Stdev|>=|0.2|AND;AND;HPRC256_Stdev|>=|0.2|OR;AND;TenK10K_Stdev|<=|5|AND")
+        page, base_url, "AoU1_Stdev|>=|0.2|AND;AND;HPRC256_Stdev|>=|0.2|OR;AND;TenK10K_Stdev|<=|5|AND")
     get_custom_filter_row(page, 1, 0).locator(".custom-filter-delete").click()
     assert [group["filters"][0]["column"] for group in get_custom_filter_groups(page)] == [
-        "AoU1027_Stdev", "TenK10K_Stdev"]
+        "AoU1_Stdev", "TenK10K_Stdev"]
     assert get_custom_filter_container_children(page) == [
         "custom-filter-group", "custom-filter-group-separator", "custom-filter-group"]
-    assert get_serialized_custom_filter_groups(page) == "AoU1027_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|<=|5|AND"
+    assert get_serialized_custom_filter_groups(page) == "AoU1_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|<=|5|AND"
 
     get_custom_filter_row(page, 0, 0).locator(".custom-filter-delete").click()
     assert get_custom_filter_container_children(page) == ["custom-filter-group"]
@@ -248,34 +248,41 @@ def test_deleting_the_last_filter_of_a_group_deletes_the_group(page, base_url):
     assert_custom_filter_rows_match_model(page)
 
 
+def test_link_with_the_old_AoU1027_column_names_filters_on_the_AoU1_columns(page, base_url):
+    # The AoU1 dataset was called AoU1027 until December 2026
+    open_index_page_with_custom_filters(page, base_url, "AoU1027_Stdev|>=|0.2|AND;AND;AoU1027_OE_Length|<=|1|AND")
+    assert get_serialized_custom_filter_groups(page) == "AoU1_Stdev|>=|0.2|AND;AND;AoU1_OE_Length|<=|1|AND"
+    assert_custom_filter_rows_match_model(page)
+
+
 def test_form_edits_reach_the_url_only_when_the_search_button_is_pressed(page, base_url):
-    open_index_page_with_custom_filters(page, base_url, "AoU1027_Stdev|>=|0.2|AND")
+    open_index_page_with_custom_filters(page, base_url, "AoU1_Stdev|>=|0.2|AND")
     history_length_before_edits = page.evaluate("() => history.length")
     value_input = get_custom_filter_row(page, 0, 0).locator(".custom-filter-value")
     value_input.fill("0.5")
     value_input.press("Tab")
     page.fill("#search-query", REGION_QUERY)
     page.locator("#search-query").press("Tab")
-    assert get_url_hash_param(page, "cf") == "AoU1027_Stdev|>=|0.2|AND"
+    assert get_url_hash_param(page, "cf") == "AoU1_Stdev|>=|0.2|AND"
     assert get_url_hash_param(page, "q") is None
     assert page.evaluate("() => history.length") == history_length_before_edits
 
     # The search adds one history entry, whose URL holds the edits
     page.click("#search-button")
     page.wait_for_function(f"({GET_URL_HASH_PARAM})('showRs') === '1'")
-    assert get_url_hash_param(page, "cf") == "AoU1027_Stdev|>=|0.5|AND"
+    assert get_url_hash_param(page, "cf") == "AoU1_Stdev|>=|0.5|AND"
     assert get_url_hash_param(page, "q") == REGION_QUERY
     assert page.evaluate("() => history.length") == history_length_before_edits + 1
 
 
 def test_editing_a_filter_row_updates_the_model(page, base_url):
-    open_index_page_with_custom_filters(page, base_url, "AoU1027_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|||AND")
+    open_index_page_with_custom_filters(page, base_url, "AoU1_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|||AND")
     row = get_custom_filter_row(page, 1, 0)
     select_dropdown_item(row, ".custom-filter-op", "<=")
     row.locator(".custom-filter-value").fill("5")
     row.locator(".custom-filter-value").press("Tab")
     get_custom_filter_row(page, 0, 0).locator(".custom-filter-enable-checkbox label").click()
-    assert get_serialized_custom_filter_groups(page) == "!AoU1027_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|<=|5|AND"
+    assert get_serialized_custom_filter_groups(page) == "!AoU1_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|<=|5|AND"
     assert_custom_filter_rows_match_model(page)
 
     # A null check hides the value input, and changing the column clears the operator and shows the input again
@@ -291,7 +298,7 @@ def test_editing_a_filter_row_updates_the_model(page, base_url):
 
 def test_custom_filter_url_format_round_trip(page, base_url):
     open_index_page_with_custom_filters(page, base_url)
-    serialized = "AoU1027_Stdev|>=|0.2|OR;!GencodeGeneName|=|a%7Cb%3BAND|OR;AND;ReferenceMotif|IS NULL||AND"
+    serialized = "AoU1_Stdev|>=|0.2|OR;!GencodeGeneName|=|a%7Cb%3BAND|OR;AND;ReferenceMotif|IS NULL||AND"
     assert page.evaluate("s => serializeCustomFilterGroups(parseCustomFilterGroups(s))", serialized) == serialized
     assert page.evaluate("s => parseCustomFilterGroups(s)", serialized)[0]["filters"][1]["value"] == "a|b;AND"
 
@@ -304,12 +311,12 @@ def test_search_joins_custom_filter_groups_with_and(page, base_url):
     sql_sent = capture_sql_of_searches(page)
     open_index_page_with_custom_filters(
         page, base_url,
-        "AoU1027_Stdev|>=|0.2|OR;HPRC256_Stdev|>=|0.2|OR;AND;TenK10K_Stdev|<=|5|AND;"
+        "AoU1_Stdev|>=|0.2|OR;HPRC256_Stdev|>=|0.2|OR;AND;TenK10K_Stdev|<=|5|AND;"
         "AND;!ReferenceRepeatPurity|>=|0.5|AND;AND;GencodeGeneName|LIKE|SCN%25|AND")
     with page.expect_request("**/query_db"):
         page.click("#search-button")
     assert len(sql_sent) == 1
-    assert ("(AoU1027_Stdev >= 0.2 OR HPRC256_Stdev >= 0.2) AND TenK10K_Stdev <= 5 AND GencodeGeneName LIKE 'SCN%'"
+    assert ("(AoU1_Stdev >= 0.2 OR HPRC256_Stdev >= 0.2) AND TenK10K_Stdev <= 5 AND GencodeGeneName LIKE 'SCN%'"
             in sql_sent[0])
     # A group whose filters are all disabled adds no condition
     assert "ReferenceRepeatPurity >=" not in sql_sent[0]
@@ -318,7 +325,7 @@ def test_search_joins_custom_filter_groups_with_and(page, base_url):
 def test_search_reports_an_incomplete_filter_in_a_later_group(page, base_url):
     sql_sent = capture_sql_of_searches(page)
     open_index_page_with_custom_filters(
-        page, base_url, "AoU1027_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|<=|5|AND;HPRC256_Stdev|||AND")
+        page, base_url, "AoU1_Stdev|>=|0.2|AND;AND;TenK10K_Stdev|<=|5|AND;HPRC256_Stdev|||AND")
     page.click("#search-button")
     assert "Please select an operator for the HPRC256:LPS Stdev custom filter" in page.inner_text("#form-error-message")
     rows_marked_as_errors = page.evaluate("""() => [...document.querySelectorAll('#custom-filter-rows .custom-filter-group')]

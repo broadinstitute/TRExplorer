@@ -10,8 +10,17 @@ strand, and only rows that cover more than half of their locus's called alleles,
 statistics, and outputs a combined table with OE_len_percentile and StdevRankByMotif columns.
 """
 
+import pathlib
+import sys
+
 import pandas as pd
 from str_analysis.utils.canonical_repeat_unit import compute_canonical_motif
+
+from AoU_LPS_row_to_locus_assignment import assign_lps_rows_to_the_locus_with_their_motif
+
+# The stdev ranking that the loader also uses for the other population datasets
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "bigquery-proxy"))
+from stdev_rank_by_motif import rank_stdev_among_loci_with_the_same_motif  # noqa: E402
 
 filenames = [
     "AoULR_phase1_TRGT_Weisburd_v1_lpsStats.txt.gz",
@@ -29,78 +38,32 @@ for filename in filenames:
     df_list.append(df)
     print("-" * 80)
 
-def compute_same_strand_motif(motif):
-    """Returns the motif's alphabetically first rotation, without considering its reverse complement."""
-    return compute_canonical_motif(motif, include_reverse_complement=False)
-
-def get_individual_repeat_id_that_matches_longest_pure_segment_motif(row):
-    trid = row["TRID"]
-    if "," not in trid:
-        return trid
-
-    trid_parts = trid.split(",")
-    trid2 = None
-    for trid_part in trid_parts:
-        if trid_part.count("-") != 3:
-            return None
-        if compute_same_strand_motif(trid_part.split("-")[3]) == row["sameStrandLongestPureSegmentMotif"]:
-            if trid2 is None:
-                trid2 = trid_part
-            else:
-                return None
-
-    return trid2
-
 df = df_list[0]
-df = df[df.Stdev.notna()].copy()
-
-# The input's longestPureSegmentMotif is read from the plus strand, so a row whose motif is only the
-# reverse complement of a locus's motif measures a different, neighbouring run: at 1-6695162-6695173-T,
-# the "A" row describes the 19 bp A run right before the T run. Rows are therefore matched to loci on
-# the same strand (rotations only), while the output keeps the strand-merged canonical motif.
-df["sameStrandLongestPureSegmentMotif"] = df["longestPureSegmentMotif"].apply(compute_same_strand_motif)
-df["longestPureSegmentMotif"] = df["longestPureSegmentMotif"].apply(compute_canonical_motif)
-df["TRID2"] = df.apply(get_individual_repeat_id_that_matches_longest_pure_segment_motif, axis=1)
-
-
-before = len(df)
-df = df[df.TRID2.notna()]
-print(f"Kept {len(df):,} out of {before:,} ({100 * len(df) / before:.2f}%) rows where TRID2 is not None")
-
-df["motif"] = df["TRID2"].str.split("-").str[3]
-df["canonical_motif"] = df["motif"].apply(compute_canonical_motif)
-
-before = len(df)
-df = df[df.motif.apply(compute_same_strand_motif) == df.sameStrandLongestPureSegmentMotif]
-print(f"Kept {len(df):,} out of {before:,} ({100 * len(df) / before:.2f}%) rows whose longest pure segment motif "
-      f"matches the locus motif on the same strand")
-df = df.drop(columns=["sameStrandLongestPureSegmentMotif"])
+df = df[df.Stdev.notna()]
 
 # Each input row summarizes only the N_motif alleles whose longest pure segment had its motif, so a
 # locus can have several rows, e.g. one for a single allele with an odd pure run hundreds of bp long.
-# Keep a row only if it covers more than half of the locus's called alleles, since only then does it
-# describe the cohort. Rows that split a locus's alleles between them can't both pass. The input also
-# sometimes summarizes the same locus more than once for the whole cohort (its rows' N_motif add up to
-# more than numCalledAlleles). When only one of those summaries has a row covering more than half of
-# the alleles, that row is kept: in the cases checked, it is the summary of the locus itself, while the
-# other summary is dominated by a longer neighbouring run. When several do, the conflicting-rows check
-# below drops the locus. A locus with no such row, e.g. a homopolymer inside a variation cluster whose
-# longest pure segment is another locus's motif in most alleles, gets no All of Us statistics rather
-# than a minority's.
+# A row is assigned to the locus of its TRID with the row's motif on the same strand, and kept only if
+# it covers more than half of the TRID's called alleles, since only then does it describe the cohort
+# (see AoU_LPS_row_to_locus_assignment.py). The output keeps the strand-merged canonical motif. The
+# input also sometimes summarizes the same locus more than once for the whole cohort (its rows' N_motif
+# add up to more than numCalledAlleles). When only one of those summaries has a row covering more than
+# half of the alleles, that row is kept: in the cases checked, it is the summary of the locus itself,
+# while the other summary is dominated by a longer neighbouring run. When several do, the
+# conflicting-rows check below drops the locus. A locus with no such row, e.g. a homopolymer inside a
+# variation cluster whose longest pure segment is another locus's motif in most alleles, gets no All of
+# Us statistics rather than a minority's.
 alleles_per_locus = df_list[1].set_index("TRID")["numCalledAlleles"]
-if not alleles_per_locus.index.is_unique:
-    raise ValueError(f"{filenames[1]} has more than one row for some TRIDs")
-if not df.TRID.isin(alleles_per_locus.index).all():
-    raise ValueError(f"{(~df.TRID.isin(alleles_per_locus.index)).sum():,} rows have a TRID that is not in {filenames[1]}")
+df = assign_lps_rows_to_the_locus_with_their_motif(
+    df.rename(columns={"longestPureSegmentMotif": "LPS_Motif"}), alleles_per_locus)
+df = df.rename(columns={"LPS_Motif": "longestPureSegmentMotif", "LocusId": "TRID2", "Motif": "motif"}).drop(
+    columns=["NumCalledAlleles"])
+df["longestPureSegmentMotif"] = df["longestPureSegmentMotif"].apply(compute_canonical_motif)
+df["canonical_motif"] = df["motif"].apply(compute_canonical_motif)
 
 n_motif_sum_per_trid = df_list[0].drop_duplicates().groupby("TRID")["N_motif"].sum()
 trids_summarized_more_than_once = n_motif_sum_per_trid.index[
     n_motif_sum_per_trid > alleles_per_locus.reindex(n_motif_sum_per_trid.index)]
-
-before = len(df)
-df = df[df.N_motif * 2 > df.TRID.map(alleles_per_locus)]
-print(f"Kept {len(df):,} out of {before:,} ({100 * len(df) / before:.2f}%) rows that cover more than half "
-      f"of their locus's called alleles")
 
 # A row that repeats another row in every column is the same summary of the same locus written
 # twice, so keeping one copy loses nothing.
@@ -147,9 +110,8 @@ print(f"Resulting dataframe has {len(df):,} rows with {len(df.TRID.unique()):,} 
 
 df["OE_len_percentile"] = df["OE_len"].rank(pct=True)
 
-df_grouped_by_motif = df.groupby("canonical_motif")
-df['StdevRankByMotif'] = df_grouped_by_motif["Stdev"].rank(ascending=False, method='min').astype(int)
-df['StdevRankTotalNumberByMotif'] = df_grouped_by_motif["TRID"].transform("count").astype(int)
+df['StdevRankByMotif'], df['StdevRankTotalNumberByMotif'], _ = rank_stdev_among_loci_with_the_same_motif(
+    df["Stdev"], df["canonical_motif"])
 
 output_filename = "AoULR_phase1_TRGT_Weisburd_v1_combined.txt.gz"
 df.to_csv(output_filename, sep="\t", index=False, header=True)

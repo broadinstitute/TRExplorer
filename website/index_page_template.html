@@ -639,12 +639,7 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         'AlleleFrequenciesFromIllumina174k',
         'AlleleFrequenciesFromT2TAssemblies',
 
-        'HPRC256_Stdev',
-        'HPRC256TotalLength_Stdev',
-        'AoU1027_Stdev',
-        'TenK10K_Stdev',
-        'StdevFromIllumina174k',
-        'StdevFromT2TAssemblies',
+        ...ALL_STDEV_COLUMNS,
 
         'RepeatMaskerIntervals',
         'NonCodingAnnotations',
@@ -660,7 +655,7 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         'garg2019AutismDMRs',
         'garg2019SchizophreniaDMRs',
         'garg2020DMRs',
-        'AoU1027_OE_LengthPercentile',
+        'AoU1_OE_LengthPercentile',
         'ReferenceLeftFlank',
         'ReferenceRepeatSequence',
         'ReferenceRightFlank',
@@ -684,7 +679,7 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         'GencodeGeneName',
         'variationCluster',
         'Source',
-        'AoU1027_Stdev',
+        'AoU1_Stdev',
         'HPRC256_Stdev',
         'HPRC256_AlleleHistogram',
         'VamosMotifFrequencies',
@@ -743,15 +738,10 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
             'AlleleFrequenciesFromIllumina174k',
             'AlleleFrequenciesFromT2TAssemblies',
 
-            'HPRC256_Stdev',
-            'HPRC256TotalLength_Stdev',
-            'AoU1027_Stdev',
-            'TenK10K_Stdev',
-            'StdevFromIllumina174k',
-            'StdevFromT2TAssemblies',
+            ...ALL_STDEV_COLUMNS,
         ],
         [
-            'AoU1027_OE_LengthPercentile',
+            'AoU1_OE_LengthPercentile',
             'Tanudisastro2024_SignificantCellTypes',
             'Manigbas2024_AssociatedTraits',
             'encode4MpraExpression',
@@ -1278,10 +1268,11 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
             // Get currently visible columns in the results table
             const visibleColumnNames = GLOBAL_PAGE_STATE['showColumns'].split(SHOW_COLUMNS_VALUE_DELIMITER)
 
-            // Load saved export column selections from localStorage, or fall back to visible table columns
+            // Load saved export column selections from localStorage, or fall back to visible table columns. Selections
+            // saved before December 2026 can name AoU1 columns by their old AoU1027 names.
             const savedSelections = localStorage.getItem('exportColumnSelections')
             const preSelectedExportColumns = savedSelections
-                ? new Set(JSON.parse(savedSelections))
+                ? new Set(JSON.parse(savedSelections).map(renameAoU1027ToAoU1))
                 : new Set(visibleColumnNames.flatMap(columnName =>
                     TABLE_COLUMNS[columnName] ? TABLE_COLUMNS[columnName].getRequiredColumns() : []))
 
@@ -1802,11 +1793,19 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
     const POLYMORPHISM_FILTER_CHOICES = [
         {section: 'Stdev rank percentile', value: 'pctile_HPRC256', labelHtml: 'σ rank % <sub>HPRC256:LPS</sub>', column: 'HPRC256_StdevRankPercentile'},
         {value: 'pctile_HPRC256TotalLength', labelHtml: 'σ rank % <sub>HPRC256:Length</sub>', column: 'HPRC256TotalLength_StdevRankPercentile'},
-        {value: 'pctile_AoU1027', labelHtml: 'σ rank % <sub>AoU1027:LPS</sub>', column: 'AoU1027_StdevRankPercentile'},
+        {value: 'pctile_AoU1', labelHtml: 'σ rank % <sub>AoU1:LPS</sub>', column: 'AoU1_StdevRankPercentile'},
+        {value: 'pctile_AoU2Mid', labelHtml: 'σ rank % <sub>AoU2Mid:LPS</sub>', column: 'AoU2Mid_StdevRankPercentile'},
+        {value: 'pctile_AoU2MidTotalLength', labelHtml: 'σ rank % <sub>AoU2Mid:Length</sub>', column: 'AoU2MidTotalLength_StdevRankPercentile'},
+        {value: 'pctile_AoU2High', labelHtml: 'σ rank % <sub>AoU2High:LPS</sub>', column: 'AoU2High_StdevRankPercentile'},
+        {value: 'pctile_AoU2HighTotalLength', labelHtml: 'σ rank % <sub>AoU2High:Length</sub>', column: 'AoU2HighTotalLength_StdevRankPercentile'},
         {value: 'pctile_TenK10K', labelHtml: 'σ rank % <sub>10k10k</sub>', column: 'TenK10K_StdevRankPercentile'},
         {section: 'Stdev', value: 'sigma_HPRC256', labelHtml: 'σ<sub>HPRC256:LPS</sub>', column: 'HPRC256_Stdev'},
         {value: 'sigma_HPRC256TotalLength', labelHtml: 'σ<sub>HPRC256:Length</sub>', column: 'HPRC256TotalLength_Stdev'},
-        {value: 'sigma_AoU1027', labelHtml: 'σ<sub>AoU1027:LPS</sub>', column: 'AoU1027_Stdev'},
+        {value: 'sigma_AoU1', labelHtml: 'σ<sub>AoU1:LPS</sub>', column: 'AoU1_Stdev'},
+        {value: 'sigma_AoU2Mid', labelHtml: 'σ<sub>AoU2Mid:LPS</sub>', column: 'AoU2Mid_Stdev'},
+        {value: 'sigma_AoU2MidTotalLength', labelHtml: 'σ<sub>AoU2Mid:Length</sub>', column: 'AoU2MidTotalLength_Stdev'},
+        {value: 'sigma_AoU2High', labelHtml: 'σ<sub>AoU2High:LPS</sub>', column: 'AoU2High_Stdev'},
+        {value: 'sigma_AoU2HighTotalLength', labelHtml: 'σ<sub>AoU2High:Length</sub>', column: 'AoU2HighTotalLength_Stdev'},
         {value: 'sigma_TenK10K', labelHtml: 'σ<sub>10k10k</sub>', column: 'TenK10K_Stdev'},
         {value: 'sigma_1kGP', labelHtml: 'σ<sub>1kGP</sub>', column: 'StdevFromIllumina174k'},
         {value: 'sigma_T2T', labelHtml: 'σ<sub>T2T</sub>', column: 'StdevFromT2TAssemblies'},

@@ -207,14 +207,19 @@
         "TenK10K_UniqueAlleleLengths",
         "TenK10K_NumCalledAlleles",
 
-        "AoU1027_MinAllele",
-        "AoU1027_ModeAllele",
-        "AoU1027_Stdev",
-        "AoU1027_Median",
-        "AoU1027_99thPercentile",
-        "AoU1027_MaxAllele",
-        "AoU1027_NumCalledAlleles",
-        "AoU1027_OE_LengthPercentile",
+        "AoU1_MinAllele",
+        "AoU1_ModeAllele",
+        "AoU1_Stdev",
+        "AoU1_Median",
+        "AoU1_99thPercentile",
+        "AoU1_MaxAllele",
+        "AoU1_NumCalledAlleles",
+        "AoU1_OE_LengthPercentile",
+
+        // The summary statistics of the AoU phase 2 datasets
+        ...AOU2_DATASETS.flatMap(dataset =>
+            ["MinAllele", "ModeAllele", "Stdev", "Median", "99thPercentile", "MaxAllele", "NumCalledAlleles"].map(
+                suffix => `${dataset.prefix}${suffix}`)),
 
         "RepeatMaskerIntervals",
 
@@ -382,11 +387,14 @@
     }
 
     function generateSpliceAISection(row) {
-        const deltaScores = parseSpliceAIDeltaScoresByRepeatCount(row['SpliceAI_DeltaScoreByRepeatCountThatAffectsSplicing'])
-        if (deltaScores.length === 0) return ''
+        // Not scored (fewer than 2 distinct HPRC256 allele sizes, or outside every GENCODE v50 basic transcript)
+        if (!row['SpliceAI_DeltaScoreByRepeatCount']) return ''
 
         const {tableHtml, footnotesHtml} = buildSpliceAIDeltaScoresTableHtml(row)
         let html = '<h4>SpliceAI (simulated alleles)</h4>'
+        if (parseSpliceAIDeltaScoresByRepeatCount(row['SpliceAI_DeltaScoreByRepeatCountThatAffectsSplicing']).length === 0) {
+            html += '<p>No simulated allele reached a delta score of 0.2.</p>'
+        }
         html += `<div style="margin-bottom: 1em;">${tableHtml}</div>`
         html += `<p style="color: #666;">${SPLICEAI_SIMULATED_ALLELES_EXPLANATION}</p>`
         html += footnotesHtml

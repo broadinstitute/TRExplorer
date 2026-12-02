@@ -6,7 +6,8 @@ instead, without a rebuild:
 
   1. adds any SpliceAI_* columns (global_constants.SPLICEAI_COLUMN_NAMES) the table does not have yet
   2. loads the TSV into a temporary staging table
-  3. in one MERGE statement (bigquery_loader_utils.build_fill_sql), copies the staging table's values into the rows
+  3. in one MERGE statement (bigquery_loader_utils.build_fill_sql, run by
+     bigquery_loader_utils.fill_catalog_table_columns_from_tsv), copies the staging table's values into the rows
      with the same LocusId and sets the SpliceAI_* columns to NULL in every other row that has a value (so loci
      missing from the TSV end up NULL, even after an earlier fill); being one statement, it either applies fully or
      leaves the table unchanged
@@ -27,7 +28,6 @@ Usage:
 """
 
 import argparse
-import datetime
 import gzip
 import os
 import shutil
@@ -35,12 +35,10 @@ import tempfile
 
 from google.cloud import bigquery
 
-from bigquery_loader_utils import add_missing_catalog_table_columns, build_fill_sql, count_locus_ids_in_catalog_table, \
-    get_catalog_column_schema_fields, read_website_table_id
+from bigquery_loader_utils import DATASET_ID, PROJECT_ID, count_locus_ids_in_catalog_table, \
+    fill_catalog_table_columns_from_tsv, read_website_table_id
 from global_constants import SPLICEAI_COLUMN_NAMES
 
-PROJECT_ID = "cmg-analysis"
-DATASET_ID = "tandem_repeat_explorer"
 CHECK_ONLY_MAX_LOCI = 10000
 
 
@@ -82,31 +80,19 @@ def main():
         return
 
     n_tsv_loci = len(read_tsv_locus_ids(tsv_path))
-    add_missing_catalog_table_columns(client, catalog_table, SPLICEAI_COLUMN_NAMES)
+    with tempfile.NamedTemporaryFile(suffix=".tsv") as uncompressed:
+        fopen = gzip.open if tsv_path.endswith("gz") else open
+        with fopen(tsv_path, "rb") as f:
+            shutil.copyfileobj(f, uncompressed)
+        uncompressed.flush()
+        fill_catalog_table_columns_from_tsv(client, catalog_table, uncompressed.name, n_tsv_loci, SPLICEAI_COLUMN_NAMES,
+                                            "spliceai_summary_staging")
 
-    staging_table = f"{dataset_ref}.spliceai_summary_staging_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    try:
-        with tempfile.NamedTemporaryFile(suffix=".tsv") as uncompressed:
-            fopen = gzip.open if tsv_path.endswith("gz") else open
-            with fopen(tsv_path, "rb") as f:
-                shutil.copyfileobj(f, uncompressed)
-            uncompressed.flush()
-            with open(uncompressed.name, "rb") as f:
-                client.load_table_from_file(f, staging_table, job_config=bigquery.LoadJobConfig(
-                    source_format=bigquery.SourceFormat.CSV, field_delimiter="\t", skip_leading_rows=1,
-                    schema=[bigquery.SchemaField("LocusId", "STRING", mode="REQUIRED")]
-                           + get_catalog_column_schema_fields(SPLICEAI_COLUMN_NAMES),
-                )).result()
-        print(f"Loaded {client.get_table(staging_table).num_rows:,} of {n_tsv_loci:,} TSV rows into {staging_table}")
-
-        client.query(build_fill_sql(catalog_table, staging_table, SPLICEAI_COLUMN_NAMES)).result()
-        # SpliceAI_MaxDeltaScore is never empty in the TSV, so it is non-NULL exactly in the rows that were filled.
-        n_filled = list(client.query(
-            f"SELECT COUNTIF(SpliceAI_MaxDeltaScore IS NOT NULL) AS n FROM `{catalog_table}`").result())[0]["n"]
-        print(f"Filled the SpliceAI columns of {n_filled:,} rows of {table_id} and set them to NULL in the rest "
-              f"(the TSV has {n_tsv_loci:,} loci; a difference means some LocusIds are not in the table)")
-    finally:
-        client.delete_table(staging_table, not_found_ok=True)
+    # SpliceAI_MaxDeltaScore is never empty in the TSV, so it is non-NULL exactly in the rows that were filled.
+    n_filled = list(client.query(
+        f"SELECT COUNTIF(SpliceAI_MaxDeltaScore IS NOT NULL) AS n FROM `{catalog_table}`").result())[0]["n"]
+    print(f"Filled the SpliceAI columns of {n_filled:,} rows of {table_id} and set them to NULL in the rest "
+          f"(the TSV has {n_tsv_loci:,} loci; a difference means some LocusIds are not in the table)")
     print("Next: regenerate the website so its filters and export dialog list the new columns: "
           "cd ../website && python3 generate_website.py")
 

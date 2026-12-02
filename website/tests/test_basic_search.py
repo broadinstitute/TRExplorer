@@ -37,7 +37,7 @@ UNRECOGNIZED_NAME = "NOT_A_GENE_NAME_12345"
 
 # Columns whose sorting the tests check, one of each kind of sort: by position, by a text column, by a column with
 # its own sort columns (the allele histogram sorts by its stdev), and by a number
-COLUMNS_TO_TEST_SORTING = ["ReferenceRegion", "GencodeGeneName", "HPRC256_AlleleHistogram", "AoU1027_OE_LengthPercentile"]
+COLUMNS_TO_TEST_SORTING = ["ReferenceRegion", "GencodeGeneName", "HPRC256_AlleleHistogram", "AoU1_OE_LengthPercentile"]
 
 
 def do_search(page, query):

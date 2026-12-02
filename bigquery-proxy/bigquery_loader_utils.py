@@ -164,18 +164,56 @@ def fill_catalog_table_columns(client, catalog_table, rows, column_names, stagin
         column_names (list): the columns to fill
         staging_table_prefix (str): name of the staging table, before the timestamp that makes it unique
     """
+    fill_catalog_table_columns_using_a_staging_table(
+        client, catalog_table, column_names, staging_table_prefix, len(rows),
+        lambda staging_table, schema: client.load_table_from_json(
+            rows, staging_table, job_config=bigquery.LoadJobConfig(schema=schema)).result())
+
+
+def fill_catalog_table_columns_from_tsv(client, catalog_table, tsv_path, num_rows, column_names, staging_table_prefix):
+    """Fills these columns of an existing catalog table from an uncompressed TSV file, the way fill_catalog_table_columns
+    does from staging rows.
+
+    Args:
+        client (google.cloud.bigquery.Client): the BigQuery client
+        catalog_table (str): the catalog table to fill, as project.dataset.table
+        tsv_path (str): uncompressed TSV with a header line and the columns LocusId and column_names, in that order;
+            an empty value is NULL
+        num_rows (int): the number of rows in the TSV, for the printed count of loaded rows
+        column_names (list): the columns to fill
+        staging_table_prefix (str): name of the staging table, before the timestamp that makes it unique
+    """
+    def load_staging_table(staging_table, schema):
+        with open(tsv_path, "rb") as f:
+            client.load_table_from_file(f, staging_table, job_config=bigquery.LoadJobConfig(
+                source_format=bigquery.SourceFormat.CSV, field_delimiter="\t", skip_leading_rows=1, schema=schema,
+            )).result()
+
+    fill_catalog_table_columns_using_a_staging_table(
+        client, catalog_table, column_names, staging_table_prefix, num_rows, load_staging_table)
+
+
+def fill_catalog_table_columns_using_a_staging_table(client, catalog_table, column_names, staging_table_prefix,
+                                                     num_rows, load_staging_table):
+    """Adds the columns the catalog table does not have yet, loads a temporary staging table, copies its values into
+    the catalog table with the build_fill_sql MERGE, and deletes the staging table.
+
+    Args:
+        client (google.cloud.bigquery.Client): the BigQuery client
+        catalog_table (str): the catalog table to fill, as project.dataset.table
+        column_names (list): the columns to fill
+        staging_table_prefix (str): name of the staging table, before the timestamp that makes it unique
+        num_rows (int): the number of rows being loaded, for the printed count of loaded rows
+        load_staging_table (function): (staging table, schema) -> loads the rows into the staging table and waits
+    """
     add_missing_catalog_table_columns(client, catalog_table, column_names)
 
     dataset_ref = catalog_table.rsplit(".", 1)[0]
     staging_table = f"{dataset_ref}.{staging_table_prefix}_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"
     try:
-        client.load_table_from_json(
-            rows, staging_table,
-            job_config=bigquery.LoadJobConfig(
-                schema=[bigquery.SchemaField("LocusId", "STRING", mode="REQUIRED")]
-                       + get_catalog_column_schema_fields(column_names)),
-        ).result()
-        print(f"Loaded {client.get_table(staging_table).num_rows:,} of {len(rows):,} rows into {staging_table}")
+        load_staging_table(staging_table, [bigquery.SchemaField("LocusId", "STRING", mode="REQUIRED")]
+                                          + get_catalog_column_schema_fields(column_names))
+        print(f"Loaded {client.get_table(staging_table).num_rows:,} of {num_rows:,} rows into {staging_table}")
         client.query(build_fill_sql(catalog_table, staging_table, column_names)).result()
     finally:
         client.delete_table(staging_table, not_found_ok=True)

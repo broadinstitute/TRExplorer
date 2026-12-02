@@ -145,7 +145,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // The BigQuery tables that the queries sent to the query_db Cloud Function read from
     const PROJECT_ID = 'cmg-analysis'
     const DATASET_ID = 'tandem_repeat_explorer'
-    const TABLE_ID = 'catalog_20261030_170523'
+    const TABLE_ID = 'catalog_20261201_182838'
     const HPRC256_LPS_STRATIFIED_TABLE_ID = 'hprc256_stratified_lps_20260902_143605'
     // Rewritten by bigquery-proxy/load_bigquery_HPRC256_stratified_LPS_frequency_data.py --allele-size-measure total-length
     const HPRC256_TOTAL_LENGTH_STRATIFIED_TABLE_ID = 'hprc256_stratified_total_allele_length_20261016_004909'
@@ -229,10 +229,46 @@ gtag('config', 'G-6R8FPBQRFH');
         return `(chrom_index = ${chromIndex} AND start_0based = ${parsedLocusId.start_0based} AND LocusId = '${escapeTextForSqlStringLiteral(parsedLocusId.locusId)}')`
     }
 
+    // The four All of Us (AoU) phase 2 datasets: two coverage tiers, each measured by the longest pure segment (LPS) and
+    // by the total allele length. They have summary statistics but no allele histograms. The AoU2 entries of the
+    // column lists, labels and help texts below all come from this list.
+    const AOU2_MID_SAMPLES_DESCRIPTION = 'based on TRGT calls in 11,150 mid-coverage (~11x-23x) PacBio HiFi genomes from All of Us (AoU) phase 2'
+    const AOU2_HIGH_SAMPLES_DESCRIPTION = 'based on TRGT calls in 1,145 high-coverage (~28x-40x) PacBio HiFi genomes from All of Us (AoU) phase 2'
+    // AoU1 and the AoU2 LPS datasets summarize the alleles whose LPS has the locus's motif (see
+    // ../data-prep/combine_AoU_tables.py and ../data-prep/reformat_AoU_phase2_tables.py)
+    const AOU_LPS_STDEV_DESCRIPTION = `Allele sizes were computed using the longest pure segment (LPS) as described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>]. It summarizes the alleles whose LPS has the catalog motif.`
+    const AOU2_TOTAL_LENGTH_STDEV_DESCRIPTION = 'using the total length of each allele (the TRGT allele length) rather than its longest pure segment: the standard deviation of the total lengths in base pairs, divided by the motif length. For a locus in a variation cluster, it uses the total length of the whole cluster divided by the length of the catalog motif.'
+    const AOU_LPS_SUMMARY_NOTE = "The allele size statistics use only the alleles whose LPS has the catalog motif; Total Genotyped Alleles includes every called allele, whatever its LPS motif"
+    const AOU2_TOTAL_LENGTH_SUMMARY_NOTE = 'using the total length of each TRGT allele (or of the whole variation cluster if the locus is inside one)'
+    const AOU2_DATASETS = [
+        {
+            prefix: 'AoU2Mid_', label: 'AoU2Mid:LPS', isLps: true,
+            stdevHelpText: `This is the standard deviation of the allele frequency distribution ${AOU2_MID_SAMPLES_DESCRIPTION}. ${AOU_LPS_STDEV_DESCRIPTION} <br />`,
+            summaryDescription: `11,150 mid-coverage long-read PacBio samples (depth ~11-23x) from AoU phase 2 genotyped using TRGT followed by TRGT-LPS. ${AOU_LPS_SUMMARY_NOTE}`,
+        },
+        {
+            prefix: 'AoU2MidTotalLength_', label: 'AoU2Mid:Length', isLps: false,
+            stdevHelpText: `This is the standard deviation of the allele frequency distribution ${AOU2_MID_SAMPLES_DESCRIPTION}, ${AOU2_TOTAL_LENGTH_STDEV_DESCRIPTION} <br />`,
+            summaryDescription: `The same 11,150 AoU phase 2 samples, ${AOU2_TOTAL_LENGTH_SUMMARY_NOTE}`,
+        },
+        {
+            prefix: 'AoU2High_', label: 'AoU2High:LPS', isLps: true,
+            stdevHelpText: `This is the standard deviation of the allele frequency distribution ${AOU2_HIGH_SAMPLES_DESCRIPTION}. ${AOU_LPS_STDEV_DESCRIPTION} <br />`,
+            summaryDescription: `1,145 high-coverage long-read PacBio samples (depth ~28-40x) from AoU phase 2 genotyped using TRGT followed by TRGT-LPS. ${AOU_LPS_SUMMARY_NOTE}`,
+        },
+        {
+            prefix: 'AoU2HighTotalLength_', label: 'AoU2High:Length', isLps: false,
+            stdevHelpText: `This is the standard deviation of the allele frequency distribution ${AOU2_HIGH_SAMPLES_DESCRIPTION}, ${AOU2_TOTAL_LENGTH_STDEV_DESCRIPTION} <br />`,
+            summaryDescription: `The same 1,145 AoU phase 2 samples, ${AOU2_TOTAL_LENGTH_SUMMARY_NOTE}`,
+        },
+    ]
+    const AOU2_STDEV_COLUMNS = AOU2_DATASETS.map(dataset => `${dataset.prefix}Stdev`)
+
     const ALL_STDEV_COLUMNS = [
         'HPRC256_Stdev',
         'HPRC256TotalLength_Stdev',
-        'AoU1027_Stdev',
+        'AoU1_Stdev',
+        ...AOU2_STDEV_COLUMNS,
         'TenK10K_Stdev',
         'StdevFromIllumina174k',
         'StdevFromT2TAssemblies',
@@ -253,7 +289,8 @@ gtag('config', 'G-6R8FPBQRFH');
     const STDEV_SIGMA_SUBSCRIPTS = {
         'HPRC256_Stdev': 'Hprc256:LPS',
         'HPRC256TotalLength_Stdev': 'Hprc256:Length',
-        'AoU1027_Stdev': 'AoU1027:LPS',
+        'AoU1_Stdev': 'AoU1:LPS',
+        ...Object.fromEntries(AOU2_DATASETS.map(dataset => [`${dataset.prefix}Stdev`, dataset.label])),
         'TenK10K_Stdev': '10k10k',
         'StdevFromIllumina174k': '1kGP',
         'StdevFromT2TAssemblies': 'T2T',
@@ -293,7 +330,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // The descriptions of the datasets that several charts are based on
     const HPRC256_DATASET_DESCRIPTION = 'based on TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC)'
     const HPRC256_TOTAL_LENGTH_DATASET_DESCRIPTION = 'based on the total allele lengths from TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC)'
-    const TENK10K_DATASET_DESCRIPTION = 'based on ExpansionHunter calls in 1,925 short-read genomes from the <a href=https://doi.org/10.1038/s41586-026-10438-2 target=_blank>TenK10K Phase 1 dataset</a>'
+    const TENK10K_DATASET_DESCRIPTION ='based on ExpansionHunter calls in 1,925 short-read genomes from the <a href=https://doi.org/10.1038/s41586-026-10438-2 target=_blank>TenK10K Phase 1 dataset</a>'
 
     const ALLELE_FREQUENCY_CHART_SUBTITLES = {
         'HPRC256_AlleleHistogram': HPRC256_DATASET_DESCRIPTION,
@@ -311,7 +348,8 @@ gtag('config', 'G-6R8FPBQRFH');
     const STDEV_HELP_TEXTS = {
         'HPRC256_Stdev': `This is the standard deviation of the allele frequency distribution ${ALLELE_FREQUENCY_CHART_SUBTITLES['HPRC256_AlleleHistogram']}. Allele sizes were computed using the longest pure segment (LPS) as described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>]. <br />`,
         'HPRC256TotalLength_Stdev': `This is the standard deviation of the allele frequency distribution ${HPRC256_DATASET_DESCRIPTION}, using the total length of each allele (the TRGT allele length divided by the motif length, rounded down) rather than its longest pure segment. For a locus in a variation cluster, it is the total length of the whole cluster. <br />`,
-        'AoU1027_Stdev': `This is the standard deviation of the allele frequency distribution based on TRGT calls in PacBio HiFi samples from 1,027 African American participants in the All of Us (AoU) project. Allele sizes were computed using the longest pure segment (LPS) as described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>]. <br />`,
+        'AoU1_Stdev': `This is the standard deviation of the allele frequency distribution based on TRGT calls in PacBio HiFi samples from 1,027 African American participants in phase 1 of the All of Us (AoU) project. ${AOU_LPS_STDEV_DESCRIPTION} <br />`,
+        ...Object.fromEntries(AOU2_DATASETS.map(dataset => [`${dataset.prefix}Stdev`, dataset.stdevHelpText])),
         'TenK10K_Stdev': `This is the standard deviation of the allele frequency distribution ${ALLELE_FREQUENCY_CHART_SUBTITLES['TenK10K_AlleleHistogram']}. <br /><br />TenK10K Phase 1 primarily contains individuals of European ancestry.`,
         'StdevFromIllumina174k': `This is the standard deviation of the allele frequency distribution ${ALLELE_FREQUENCY_CHART_SUBTITLES['AlleleFrequenciesFromIllumina174k']}. <br />`,
         'StdevFromT2TAssemblies': `This is the standard deviation of the allele frequency distribution ${ALLELE_FREQUENCY_CHART_SUBTITLES['AlleleFrequenciesFromT2TAssemblies']}. <br />`
@@ -503,7 +541,7 @@ gtag('config', 'G-6R8FPBQRFH');
         TRsInRegion: 'Number of other TRs in the vicinity of this locus that are separated from each other by no more than 6bp of spacer sequence',
         NumRepeatsInReference: 'Number of repeats calculated by taking the width of the TR locus reference interval and dividing it by the motif size, then rounding down to the nearest integer',
         ReferenceRepeatPurity: 'The fraction of bases within the TR locus reference sequence that match perfect repeats of the specified motif. For example, CAG.CAG.CAG has purity = 1.0, while CAG.CAA.CAG has purity = 0.89<br /><br /><b>Range:</b> 0 to 1',
-        AoU1027_OE_LengthPercentile: `Observed / Expected TR length metric from the TR constraint model described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>], displayed as a percentile rank relative to all other TR loci in the catalog`,
+        AoU1_OE_LengthPercentile: `Observed / Expected TR length metric from the TR constraint model described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>], displayed as a percentile rank relative to all other TR loci in the catalog`,
         VamosMotifFrequencies: 'Different motifs detected at this locus by the Vamos v2.1 pipeline when applied to 94 HPRC assemblies',
         FlanksAndLocusMappability: 'UCSC 36-mer mappability scores averaged across the TR locus and +/- 150bp of its flanking sequences<br /><br /><b>Range:</b> 0 to 1',
 
@@ -666,6 +704,13 @@ gtag('config', 'G-6R8FPBQRFH');
         }
     }
 
+    // The page state fields that can name a table column or a polymorphism filter choice
+    const PAGE_STATE_KEYS_THAT_NAME_COLUMNS = ['sc', 'showColumns', 'customFilters', 'polymorphismFilterType', 'extraPolymorphismFilters', 'plots']
+
+    // The AoU1 dataset was called AoU1027 until December 2026, so a link from before then names its columns (e.g.
+    // AoU1027_Stdev) and polymorphism filter choices (e.g. pctile_AoU1027) by the old name
+    const renameAoU1027ToAoU1 = (text) => text.replace(/AoU1027(?=_|\b)/g, 'AoU1')
+
     // Returns the page state that the URL hash describes: DEFAULT_GLOBAL_PAGE_STATE, overridden by each hash parameter
     // that is a page state key (or its URL_PARAM_ALIASES alias), with 'true', 'false' and numbers converted (an empty
     // value stays an empty string). An empty hash gives the default state.
@@ -675,9 +720,10 @@ gtag('config', 'G-6R8FPBQRFH');
             // Convert abbreviated URL param name to internal state name if needed
             const key = URL_PARAM_REVERSE_ALIASES[urlKey] || urlKey
             if (key in DEFAULT_GLOBAL_PAGE_STATE && value != null) {
-                pageState[key] = value === 'true' ? true :
-                                 value === 'false' ? false :
-                                 value !== '' && !isNaN(value) ? Number(value) : value
+                const renamedValue = PAGE_STATE_KEYS_THAT_NAME_COLUMNS.includes(key) ? renameAoU1027ToAoU1(value) : value
+                pageState[key] = renamedValue === 'true' ? true :
+                                 renamedValue === 'false' ? false :
+                                 renamedValue !== '' && !isNaN(renamedValue) ? Number(renamedValue) : renamedValue
             }
         }
         return pageState
@@ -1094,12 +1140,12 @@ gtag('config', 'G-6R8FPBQRFH');
             <span style="color: #333;">
                 = ${row.HPRC256_Stdev != null ? row.HPRC256_Stdev.toFixed(1) : '<span style="color: #888888;">not available</span>'} &nbsp; &nbsp;
             </span>
-            ${row.AoU1027_Stdev != null ? `<span class="action-link">σ<sub>${STDEV_SIGMA_SUBSCRIPTS["AoU1027_Stdev"]}</sub></span>
+            ${row.AoU1_Stdev != null ? `<span class="action-link">σ<sub>${STDEV_SIGMA_SUBSCRIPTS["AoU1_Stdev"]}</sub></span>
             <span style="color: #333;">
-                = ${row.AoU1027_Stdev.toFixed(1)} &nbsp; &nbsp;
+                = ${row.AoU1_Stdev.toFixed(1)} &nbsp; &nbsp;
             </span>` : ''}
             <span class="action-link">
-                ${['HPRC256TotalLength_Stdev', 'TenK10K_Stdev', 'StdevFromIllumina174k', 'StdevFromT2TAssemblies']
+                ${ALL_STDEV_COLUMNS.filter(column => column !== 'HPRC256_Stdev' && column !== 'AoU1_Stdev')
                     .filter(column => row[column] != null)
                     .map(column => `σ<sub>${STDEV_SIGMA_SUBSCRIPTS[column]}</sub>`).join('  ')}
             </span>
@@ -1108,9 +1154,10 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     const SUMMARY_STATS_DATASETS = [
-        { prefix: 'HPRC256_', name: 'HPRC256:LPS', description: '256 long-read PacBio samples from HPRC genotyped using TRGT-LPS' },
-        { prefix: 'HPRC256TotalLength_', name: 'HPRC256:Length', description: 'The same 256 HPRC samples, using the total length of each TRGT allele (of the whole variation cluster for a locus in one)' },
-        { prefix: 'AoU1027_', name: 'AoU1027:LPS', description: '1,027 long-read PacBio samples from AoU genotyped using TRGT-LPS', hideColumns: ['UniqueAlleleLengths'] },
+        { prefix: 'HPRC256_', name: 'HPRC256:LPS', description: '256 long-read PacBio samples (depth ~30x) from HPRC genotyped using TRGT followed by TRGT-LPS' },
+        { prefix: 'HPRC256TotalLength_', name: 'HPRC256:Length', description: 'The same 256 HPRC samples, using the total length of each TRGT allele (or of the whole variation cluster if the locus is inside one)' },
+        { prefix: 'AoU1_', name: 'AoU1:LPS', description: `1,027 long-read PacBio samples (depth ~7-10x) from AoU phase 1 genotyped using TRGT followed by TRGT-LPS. ${AOU_LPS_SUMMARY_NOTE}` },
+        ...AOU2_DATASETS.map(dataset => ({ prefix: dataset.prefix, name: dataset.label, description: dataset.summaryDescription })),
         { prefix: 'TenK10K_', name: 'TenK10K Phase 1', description: '1,925 short-read samples from TenK10K genotyped using ExpansionHunter' },
     ]
 
@@ -1174,7 +1221,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // The "Constraint (O/E Length) percentile" line with its help icon, in a div with the given style
     const buildConstraintPercentileHtml = (row, divStyle, iconLeftMargin) => `
         <div style="${divStyle}">
-            Constraint (O/E Length) percentile = ${((100*row.AoU1027_OE_LengthPercentile).toFixed(1))}% <i class="question circle icon link" style="margin-left: ${iconLeftMargin};" data-html="${escapeHtmlText(RESULTS_TABLE_COLUMN_HELP_TEXTS['AoU1027_OE_LengthPercentile'])}"></i>
+            Constraint (O/E Length) percentile = ${((100*row.AoU1_OE_LengthPercentile).toFixed(1))}% <i class="question circle icon link" style="margin-left: ${iconLeftMargin};" data-html="${escapeHtmlText(RESULTS_TABLE_COLUMN_HELP_TEXTS['AoU1_OE_LengthPercentile'])}"></i>
         </div>
     `
 
@@ -1223,10 +1270,9 @@ gtag('config', 'G-6R8FPBQRFH');
             }
 
             html += `<tr>`
-            html += `<td style="white-space: nowrap;"><b>${dataset.name}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
+            html += `<td><b style="white-space: nowrap;">${dataset.name}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
             for (const col of SUMMARY_STATS_COLUMNS) {
-                const isHidden = dataset.hideColumns?.includes(col.suffix)
-                const value = isHidden ? null : sourceRow[dataset.prefix + col.suffix]
+                const value = sourceRow[dataset.prefix + col.suffix]
                 const bgStyle = col.highlight ? 'background-color: #e8f4fc;' : ''
                 html += `<td style="text-align: center; ${bgStyle}">${col.format(value)}</td>`
             }
@@ -1242,7 +1288,7 @@ gtag('config', 'G-6R8FPBQRFH');
         html += `</tbody></table>`
 
         // Add constraint percentile if available
-        if (row.AoU1027_OE_LengthPercentile != null) {
+        if (row.AoU1_OE_LengthPercentile != null) {
             html += buildConstraintPercentileHtml(row, 'margin-top: 15px; text-align: center;', '10px')
         }
 
@@ -1337,8 +1383,8 @@ gtag('config', 'G-6R8FPBQRFH');
                 polymorphismDialogContent1 += ` ${namesOfMissingSigmas.join(' &amp; ')} ${namesOfMissingSigmas.length > 1 ? 'are' : 'is'} not available for this locus`
             }
 
-            if (row.AoU1027_OE_LengthPercentile != null) {
-                polymorphismDialogContent1 += buildConstraintPercentileHtml(row, 'margin-top: 25px', '15px')
+            if (row.AoU1_OE_LengthPercentile != null) {
+                polymorphismDialogContent1 +=buildConstraintPercentileHtml(row, 'margin-top: 25px', '15px')
             }
 
             polymorphismDialogContent1 += `</div>`
@@ -2254,10 +2300,12 @@ gtag('config', 'G-6R8FPBQRFH');
             : `<span style="font-family: monospace">${motif}</span>`
         for (const {repeatCount, deltaScore, changeType} of parseSpliceAIDeltaScoresByRepeatCount(
                 row['SpliceAI_DeltaScoreByRepeatCount'])) {
-            // The change type is left out of the data when the delta score is below 0.01
+            // The full run didn't keep delta scores below 0.01, which the data stores as 0 with no change type, so
+            // these are shown as < 0.01. Other scores keep the data's 3 decimals, since rounding to 2 would show a
+            // score of 0.195 to 0.199 as 0.20, next to "Below 0.2".
             const scoreText = changeType
-                ? `${deltaScore.toFixed(2)} ${SPLICEAI_CHANGE_TYPE_NAMES[changeType]} (${changeType})`
-                : deltaScore.toFixed(2)
+                ? `${deltaScore.toFixed(3)} ${SPLICEAI_CHANGE_TYPE_NAMES[changeType]} (${changeType})`
+                : '&lt; 0.01'
             const variant = getSpliceAISimulatedAlleleVariant(row, repeatCount)
             let scoreHtml = `${scoreText} *`  // the asterisk points to the footnote that says why there is no link
             if (!variant) {
@@ -2760,19 +2808,19 @@ gtag('config', 'G-6R8FPBQRFH');
             getSortColumns: () => ['Source'],
             getRequiredColumns: () => ['Source'],
         },
-        AoU1027_OE_LengthPercentile: {
+        AoU1_OE_LengthPercentile: {
             displayName: 'Constraint (O/E Length) Percentile',
             defaultSortDirection: 'DESC',
-            helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['AoU1027_OE_LengthPercentile'],
-            getValue: (row) => row['AoU1027_OE_LengthPercentile'] != null ? grayIfZero(row['AoU1027_OE_LengthPercentile'], `${(100*row['AoU1027_OE_LengthPercentile']).toFixed(1)}%`) : '',
+            helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['AoU1_OE_LengthPercentile'],
+            getValue: (row) => row['AoU1_OE_LengthPercentile'] != null ? grayIfZero(row['AoU1_OE_LengthPercentile'], `${(100*row['AoU1_OE_LengthPercentile']).toFixed(1)}%`) : '',
             getCellStyle: (row) => {
-                const oe = row['AoU1027_OE_Length']
+                const oe = row['AoU1_OE_Length']
                 if (oe != null && oe <= 0.33) return ' background-color: #ffcccc;'
                 if (oe != null && oe >= 2) return ' background-color: #ccffcc;'
                 return ''
             },
-            getSortColumns: () => ['AoU1027_OE_LengthPercentile'],
-            getRequiredColumns: () => ['AoU1027_OE_LengthPercentile', 'AoU1027_OE_Length']
+            getSortColumns: () => ['AoU1_OE_LengthPercentile'],
+            getRequiredColumns: () => ['AoU1_OE_LengthPercentile', 'AoU1_OE_Length']
         },
         isPathogenic: {
             displayName: 'Disease-associated?',
@@ -3038,16 +3086,23 @@ gtag('config', 'G-6R8FPBQRFH');
         spliceAI: {
             displayName: 'SpliceAI',
             defaultSortDirection: 'DESC',
-            helpText: 'The simulated allele with the fewest repeats at which SpliceAI predicts this TR affects splicing (delta score of at least 0.2), followed by the type of the largest change (AG acceptor gain, AL acceptor loss, DG donor gain, DL donor loss). For example, 40 repeats: 0.31 AG means an allele of 40 repeats has a delta score of 0.31 for an acceptor gain. A trailing ... means more simulated alleles reached 0.2. Click the value to see the delta scores of all simulated alleles, each score linking to SpliceAI-lookup with that allele as a variant. The background color shows the largest delta score of any simulated allele at this locus: red if at least 0.8, yellow if at least 0.5, green if at least 0.2. Empty if no simulated allele reached 0.2, or the locus was not scored (fewer than 2 distinct HPRC256 allele sizes, or outside every GENCODE v50 basic transcript).',
+            helpText: 'The simulated allele with the fewest repeats at which SpliceAI predicts this TR affects splicing (delta score of at least 0.2), followed by the type of the largest change (AG acceptor gain, AL acceptor loss, DG donor gain, DL donor loss). For example, 40 repeats: 0.31 AG means an allele of 40 repeats has a delta score of 0.31 for an acceptor gain. A trailing ... means more simulated alleles reached 0.2. Click the value to see the delta scores of all simulated alleles, each score linking to SpliceAI-lookup with that allele as a variant. The background color shows the largest delta score of any simulated allele at this locus: red if at least 0.8, yellow if at least 0.5, green if at least 0.2. A gray &#x2715; Below 0.2 means the locus was scored but no simulated allele reached 0.2; click it for the scores. Empty if the locus was not scored (fewer than 2 distinct HPRC256 allele sizes, or outside every GENCODE v50 basic transcript).',
             getValue: (row) => {
-                const deltaScores = parseSpliceAIDeltaScoresByRepeatCount(row['SpliceAI_DeltaScoreByRepeatCountThatAffectsSplicing'])
-                if (deltaScores.length === 0) return ''
-                const {repeatCount, deltaScore, changeType} = deltaScores[0]
+                // Not scored (fewer than 2 distinct HPRC256 allele sizes, or outside every GENCODE v50 basic transcript)
+                if (!row['SpliceAI_DeltaScoreByRepeatCount']) return ''
                 const {tableHtml, footnotesHtml} = buildSpliceAIDeltaScoresTableHtml(row)
                 const popupContent = '<div style="margin-bottom: 0.5em;"><b><span style="white-space: nowrap;">SpliceAI Scores for Simulated Expansions or Contractions</span></b></div>'
                     + `<div style="display: flex; flex-direction: column; align-items: center; margin-bottom: 1em;">${tableHtml}</div>`
                     + `<div style="color: #666;">${SPLICEAI_SIMULATED_ALLELES_EXPLANATION}</div>`
                     + footnotesHtml
+                const deltaScores = parseSpliceAIDeltaScoresByRepeatCount(row['SpliceAI_DeltaScoreByRepeatCountThatAffectsSplicing'])
+                // Scored, but no simulated allele reached 0.2: a gray label that tells the locus apart from an unscored one
+                if (deltaScores.length === 0) {
+                    return buildCellValueWithPopup(
+                        '<i class="times circle outline grey icon"></i><span class="action-link" style="color: #888; border-bottom-color: #888;">Below 0.2</span>',
+                        popupContent, 'wide')
+                }
+                const {repeatCount, deltaScore, changeType} = deltaScores[0]
                 return buildCellValueWithPopup(
                     `<span class="action-link">${repeatCount} repeat${repeatCount === 1 ? '' : 's'}: ${deltaScore.toFixed(2)} ${changeType}${deltaScores.length > 1 ? ' ...' : ''}</span>`,
                     popupContent, 'wide')
@@ -3056,9 +3111,9 @@ gtag('config', 'G-6R8FPBQRFH');
                 const backgroundColor = getSpliceAIDeltaScoreBackgroundColor(row['SpliceAI_MaxDeltaScore'])
                 return backgroundColor ? ` background-color: ${backgroundColor};` : ''
             },
-            // Sort by the largest delta score, counting only scores of at least 0.2 (the loci with a value in this
-            // column), so loci with an empty cell sort last in either direction
-            getSortColumns: () => ['IF(SpliceAI_MaxDeltaScore >= 0.2, SpliceAI_MaxDeltaScore, NULL)'],
+            // Sort by the largest delta score of any simulated allele, including the Below 0.2 loci. Unscored loci have
+            // a NULL score, so they sort last in either direction.
+            getSortColumns: () => ['SpliceAI_MaxDeltaScore'],
             getRequiredColumns: () => [
                 'SpliceAI_DeltaScoreByRepeatCountThatAffectsSplicing',
                 'SpliceAI_DeltaScoreByRepeatCount',     // the popup lists every simulated allele
@@ -3110,11 +3165,9 @@ gtag('config', 'G-6R8FPBQRFH');
         'ReferenceRegion',
         'NumRepeatsInReference',
         'ReferenceMotif',
-        'StdevFromIllumina174k',
+        ...ALL_STDEV_COLUMNS,
         'AlleleFrequenciesFromIllumina174k',
-        'StdevFromT2TAssemblies',
         'AlleleFrequenciesFromT2TAssemblies',
-        'HPRC256_Stdev',
         'HPRC256_AlleleHistogram',
         'HPRC256_BiallelicHistogram',
         'HPRC256_AlleleSizeAndPurityDistribution',
@@ -3125,15 +3178,12 @@ gtag('config', 'G-6R8FPBQRFH');
         // Where the LPS charts mark the reference, and the interval of the methylation distribution
         'HPRC256_ReferenceLPSRepeatCount',
         'HPRC256_MethylationInterval',
-        'HPRC256TotalLength_Stdev',
         'HPRC256TotalLength_AlleleHistogram',
         'HPRC256TotalLength_BiallelicHistogram',
         'HPRC256TotalLength_Interval',
         'TenK10K_AlleleHistogram',
         'TenK10K_BiallelicHistogram',
-        'TenK10K_Stdev',
-        'AoU1027_Stdev',
-        'AoU1027_OE_LengthPercentile',
+        'AoU1_OE_LengthPercentile',
     ]
 
 
@@ -3183,13 +3233,30 @@ gtag('config', 'G-6R8FPBQRFH');
     const findStdevRankPercentileTier = (rankPercentile) =>
         rankPercentile == null ? undefined : STDEV_RANK_PERCENTILE_TIERS.find(tier => rankPercentile >= tier.minPercentile)
 
-    for (const columnName of ['HPRC256_Stdev', 'HPRC256TotalLength_Stdev', 'AoU1027_Stdev', 'TenK10K_Stdev']) {
-        const isLps = columnName === 'HPRC256_Stdev' || columnName === 'AoU1027_Stdev'
-        const alleleLengthDescription = isLps
-            ? 'the longest pure segment (LPS) of each allele'
-            : (columnName === 'HPRC256TotalLength_Stdev'
-                ? 'the total length of each allele (of the whole variation cluster for a locus in one)'
-                : 'the ExpansionHunter repeat count of each allele')
+    // A stdev rank percentile with two decimals, where 1.00 only ever means the highest stdev among loci with the motif:
+    // a lower percentile that would round up to 1.00 is shown as <1.00
+    const formatStdevRankPercentile = (rankPercentile) => {
+        if (rankPercentile == null) return 'n/a'
+        return rankPercentile < 1 && rankPercentile.toFixed(2) === '1.00' ? '&lt;1.00' : rankPercentile.toFixed(2)
+    }
+
+    // How the allele sizes behind each standard deviation column are measured, for its help popup
+    const LPS_OF_EACH_ALLELE = 'the longest pure segment (LPS) of each allele'
+    const AOU_LPS_OF_MOTIF_MATCHING_ALLELES = 'the longest pure segment (LPS) of the alleles whose LPS has the catalog motif'
+    const AOU2_TOTAL_LENGTH_OF_EACH_ALLELE = 'the total length of each allele (or of the whole variation cluster if the locus is inside one)'
+    const ALLELE_SIZE_DESCRIPTION_BY_STDEV_COLUMN = {
+        'HPRC256_Stdev': LPS_OF_EACH_ALLELE,
+        'HPRC256TotalLength_Stdev': 'the total length of each allele (or of the whole variation cluster if the locus is inside one)',
+        'AoU1_Stdev': AOU_LPS_OF_MOTIF_MATCHING_ALLELES,
+        ...Object.fromEntries(AOU2_DATASETS.map(dataset => [`${dataset.prefix}Stdev`,
+            dataset.isLps ? AOU_LPS_OF_MOTIF_MATCHING_ALLELES : AOU2_TOTAL_LENGTH_OF_EACH_ALLELE])),
+        'TenK10K_Stdev': 'the ExpansionHunter repeat count of each allele',
+    }
+    const LPS_STDEV_COLUMNS = ['HPRC256_Stdev', 'AoU1_Stdev',
+                               ...AOU2_DATASETS.filter(dataset => dataset.isLps).map(dataset => `${dataset.prefix}Stdev`)]
+
+    for (const [columnName, alleleLengthDescription] of Object.entries(ALLELE_SIZE_DESCRIPTION_BY_STDEV_COLUMN)) {
+        const isLps = LPS_STDEV_COLUMNS.includes(columnName)
         TABLE_COLUMNS[columnName] = {
             displayName: `σ<sub>${STDEV_SIGMA_SUBSCRIPTS[columnName]}</sub>`,
             helpText: STDEV_HELP_TEXTS[columnName],
@@ -3219,7 +3286,7 @@ gtag('config', 'G-6R8FPBQRFH');
                         tag += `<div style=&quot;min-width:250px&quot;><b>Standard Deviation:</b> ${row[columnName].toFixed(2)} <i class='question circle outline icon link nested-help-icon' style='margin-left: 10px;' data-html='${stdevHelp}'></i><br /><br />`
                         tag += `<b>Rank:</b> ${rank?.toLocaleString()} out of ${total.toLocaleString()} `
                         tag += `analyzed loci with this motif <i class='question circle outline icon link nested-help-icon' style='margin-left: 10px;' data-html='${rankHelp}'></i><br /><br />`
-                        tag += `<b>Percentile:</b> ${rankPercentile != null ? rankPercentile.toFixed(2) : 'n/a'} <i class='question circle outline icon link nested-help-icon' style='margin-left: 10px;' data-html='${percentileHelp}'></i><br /><br />`
+                        tag += `<b>Percentile:</b> ${formatStdevRankPercentile(rankPercentile)} <i class='question circle outline icon link nested-help-icon' style='margin-left: 10px;' data-html='${percentileHelp}'></i><br /><br />`
                         tag += `<i>NOTE:</i> The rank indicates how variable the allele lengths are within the ${STDEV_SIGMA_SUBSCRIPTS[columnName]} dataset - at this locus compared to other loci with the same motif.`
                         if (isLps) {
                             tag += ` When calculated using the longest pure segment (LPS), as it was here, this ranking strongly separates disease-associated TR loci from other TRs (see [<a href=&quot;${DANZI_2025_PAPER_URL}&quot; target=_blank>Danzi et al. 2025</a>])`

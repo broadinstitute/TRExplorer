@@ -80,7 +80,11 @@ load:
 	    --tenk10k-tsv ../data-prep/tenk10k_str_mt_rows.reformatted.tsv.gz \
 	    --hprc256-tsv ../data-prep/hprc-lps/hprc-lps.per_locus_and_motif.256_samples.tsv.gz \
 	    --hprc256-total-length-tsv ../data-prep/hprc-lps/hprc-total-allele-length.per_locus_and_motif.256_samples.tsv.gz \
-	    --aou1027-tsv ../data-prep/AoULR_phase1_TRGT_Weisburd_v1_combined.txt.gz \
+	    --aou1-tsv ../data-prep/AoULR_phase1_TRGT_Weisburd_v1_combined.txt.gz \
+	    --aou2-mid-tsv ../data-prep/AoU_phase2_from_Danzi/AoU2Mid.per_locus.tsv.gz \
+	    --aou2-mid-total-length-tsv ../data-prep/AoU_phase2_from_Danzi/AoU2MidTotalLength.per_locus.tsv.gz \
+	    --aou2-high-tsv ../data-prep/AoU_phase2_from_Danzi/AoU2High.per_locus.tsv.gz \
+	    --aou2-high-total-length-tsv ../data-prep/AoU_phase2_from_Danzi/AoU2HighTotalLength.per_locus.tsv.gz \
 	    --vamos-tsv ../data-prep/vamos_ori_and_eff_motif_columns.tsv.gz \
 	    --hprc256-purity-stratified-tsv ../data-prep/hprc-lps/trgt-hprc.allele_size_purity.stratified.by_population.by_sex.256_samples.tsv.gz \
 	    --hprc256-methylation-stratified-tsv ../data-prep/hprc-lps/trgt-hprc.methylation.stratified.by_population.by_sex.256_samples.tsv.gz \

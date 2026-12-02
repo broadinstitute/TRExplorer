@@ -413,7 +413,7 @@ def test_small_scatter_plot_is_drawn_as_points(index_page):
 
 
 def test_large_scatter_plot_is_drawn_as_a_heatmap(index_page):
-    open_search_with_plots(index_page, "chr21:1-46700000", "t:scatter,x:HPRC256_Stdev,y:AoU1027_Stdev,xs:symlog,ys:symlog")
+    open_search_with_plots(index_page, "chr21:1-46700000", "t:scatter,x:HPRC256_Stdev,y:AoU1_Stdev,xs:symlog,ys:symlog")
     assert index_page.evaluate(f"{FIRST_PLOT_CHART}.config.type") == "matrix"
     assert "Each cell's color shows how many" in index_page.inner_text(".search-results-plot-caption")
 
