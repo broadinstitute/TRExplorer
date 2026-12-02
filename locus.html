@@ -3520,7 +3520,7 @@ gtag('config', 'G-6R8FPBQRFH');
         // Add row for unavailable datasets
         if (unavailableDatasets.length > 0) {
             const numCols = SUMMARY_STATS_COLUMNS.length + 1
-            html += `<tr><td colspan="${numCols}" style="text-align: left; color: #686868;">${unavailableDatasets.join(', ')} data is not available for this locus</td></tr>`
+            html += `<tr><td colspan="${numCols}" style="text-align: left; color: #686868;">${unavailableDatasets.map(name => `<b>${name}</b>`).join(', ')} data is not available for this locus</td></tr>`
         }
 
         html += `</tbody></table>`
