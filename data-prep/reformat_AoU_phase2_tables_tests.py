@@ -170,6 +170,17 @@ class ConvertToRepeatsAndRankStdevByMotifTests(unittest.TestCase):
         self.assertEqual(result.loc["1-20-35-A", "StdevRankByMotif"], 1)
         self.assertEqual(result.loc["1-40-55-A", "StdevRankByMotif"], 3)
 
+    def test_variation_cluster_span_is_set_only_for_rows_from_a_cluster(self):
+        rows = [{"LocusId": locus_id, "Motif": "CA", "TRID": trid, "NumCalledAlleles": 10,
+                 "0thPercentile": 6.0, "50thPercentile": 6.0, "99thPercentile": 6.0, "100thPercentile": 6.0,
+                 "mode": 6, "std": 1.0}
+                for locus_id, trid in [("1-100-120-CA", "1-100-120-CA,1-130-140-CA"),
+                                       ("1-130-140-CA", "1-100-120-CA,1-130-140-CA"), ("1-300-320-CA", "1-300-320-CA")]]
+        result = convert_to_repeats_and_rank_stdev_by_motif(pd.DataFrame(rows)).set_index("LocusId")
+        self.assertEqual(result.loc["1-100-120-CA", "VariationClusterSpan"], "1:100-140")
+        self.assertEqual(result.loc["1-130-140-CA", "VariationClusterSpan"], "1:100-140")
+        self.assertIsNone(result.loc["1-300-320-CA", "VariationClusterSpan"])
+
 
 class AddShortAndHemizygousAlleleColumnsTests(unittest.TestCase):
 
@@ -180,9 +191,24 @@ class AddShortAndHemizygousAlleleColumnsTests(unittest.TestCase):
             {"LocusId": "X-100-130-CAG", "Motif": "CAG", "TRID": "X-100-130-CAG"},
             {"LocusId": "1-300-330-CAG", "Motif": "CAG", "TRID": "1-300-330-CAG"},
         ])
-        rows = [{"TRID": trid, "N": n, "99thPercentile": p99, "100thPercentile": p100}
+        rows = [{"TRID": trid, "N": n, "0thPercentile": 7.0, "50thPercentile": 31.0, "99thPercentile": p99,
+                 "100thPercentile": p100, "mode": 30, "std": 3.0}
                 for trid, n, p99, p100 in short_allele_rows]
         return add_short_and_hemizygous_allele_columns(per_locus, pd.DataFrame(rows)).set_index("LocusId")
+
+    def test_every_statistic_is_converted_to_repeats(self):
+        result = self.add([("1-100-130-CAG", 1145, 44.5, 60.0), ("X-100-130-CAG", 396, 31.0, 33.0)])
+        autosomal = result.loc["1-100-130-CAG"]
+        self.assertEqual((autosomal["ShortAlleleMin"], autosomal["ShortAlleleMode"], autosomal["ShortAlleleMedian"],
+                          autosomal["ShortAllele99thPercentile"], autosomal["ShortAlleleMax"],
+                          autosomal["ShortAlleleNumCalledAlleles"]), (2, 10, 10.0, 14.0, 20, 1145))
+        self.assertAlmostEqual(autosomal["ShortAlleleStdev"], 1.0)
+        self.assertTrue(pd.isna(autosomal["HemiAlleleMin"]))
+        # on chrX the shorter-allele table holds the male calls, so the hemizygous columns repeat them
+        chrx = result.loc["X-100-130-CAG"]
+        self.assertEqual((chrx["HemiAlleleMin"], chrx["HemiAlleleMode"], chrx["HemiAlleleMedian"],
+                          chrx["HemiAlleleNumCalledAlleles"]), (2, 10, 10.0, 396))
+        self.assertAlmostEqual(chrx["HemiAlleleStdev"], 1.0)
 
     def test_values_come_from_the_locus_trid_in_repeats_and_hemizygous_ones_only_on_chrX_and_chrY(self):
         result = self.add([("1-100-130-CAG", 1145, 44.5, 60.0), ("1-190-199-T,1-200-210-A", 1145, 12.0, 15.0),

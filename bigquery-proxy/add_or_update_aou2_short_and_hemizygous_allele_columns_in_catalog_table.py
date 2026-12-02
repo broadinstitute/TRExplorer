@@ -12,7 +12,11 @@ load_bigquery_main_table.py writes these columns on every full reload, from the 
   4. deletes the staging table
 
 After filling the columns, regenerate the website (`cd ../website && python3 generate_website.py`) so its filters and
-export dialog list them.
+export dialog list them. This script fills only the AoU2High_ and AoU2HighTotalLength_ short-allele and hemizygous
+columns, while the locus page also queries columns that only a full reload writes (e.g. the HPRC256_ and
+HPRC256TotalLength_ short-allele and hemizygous statistics, and the *_VariationClusterSpan columns of the AoU LPS
+datasets). A table that lacks any of them makes the locus page's query fail, so publish the regenerated website only for
+a table that has all the columns in global_constants.MAIN_BIGQUERY_TABLE_COLUMNS.
 
 Usage:
     python3 add_or_update_aou2_short_and_hemizygous_allele_columns_in_catalog_table.py   # the table the website queries
@@ -30,9 +34,10 @@ from bigquery_loader_utils import DATASET_ID, PROJECT_ID, count_catalog_table_ro
 
 # The columns of the per-locus tables that are filled, under each dataset's column prefix
 SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS = [
-    "ShortAllele99thPercentile", "ShortAlleleMax", "HemiAllele99thPercentile", "HemiAlleleMax",
-]
-INTEGER_COLUMNS = {"ShortAlleleMax", "HemiAlleleMax"}
+    f"{allele}{statistic}" for allele in ("ShortAllele", "HemiAllele")
+    for statistic in ("Min", "Mode", "Stdev", "Median", "99thPercentile", "Max", "NumCalledAlleles")]
+INTEGER_COLUMNS = {f"{allele}{statistic}" for allele in ("ShortAllele", "HemiAllele")
+                   for statistic in ("Min", "Mode", "Max", "NumCalledAlleles")}
 
 
 def read_staging_table(tsv_path_by_column_prefix):

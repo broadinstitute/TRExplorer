@@ -191,6 +191,16 @@ def print_sanity_check_errors(dataset_name, error_counter, error_examples, total
                 print(f"      {example}")
 
 
+# The ShortAllele* and HemiAllele* statistics of the TenK10K and HPRC256 per-locus tables: {column name suffix: (column
+# name suffix in snake case, type)}. Every table that has them has the 99th percentile and max; the TenK10K table and
+# HPRC256 tables made before December 2026 have only those two.
+SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS = {
+    "Min": ("min", int), "Mode": ("mode", int), "Stdev": ("stdev", float), "Median": ("median", float),
+    "99thPercentile": ("99th_percentile", float), "Max": ("max", int), "NumCalledAlleles": ("num_called_alleles", int),
+}
+# The two kinds of alleles these statistics describe, as (snake case column name prefix, column name prefix)
+SHORT_AND_HEMIZYGOUS_ALLELES = (("short_allele", "ShortAllele"), ("hemi_allele", "HemiAllele"))
+
 _PASCALCASE_TO_SNAKE_CASE = {
     "LocusId": "locus_id",
     "Motif": "motif",
@@ -206,10 +216,9 @@ _PASCALCASE_TO_SNAKE_CASE = {
     "Median": "median",
     "99thPercentile": "99th_percentile",
     "Max": "max_allele",
-    "ShortAllele99thPercentile": "short_allele_99th_percentile",
-    "ShortAlleleMax": "short_allele_max",
-    "HemiAllele99thPercentile": "hemi_allele_99th_percentile",
-    "HemiAlleleMax": "hemi_allele_max",
+    **{f"{column_prefix}{statistic}": f"{allele}_{snake_case_suffix}"
+       for allele, column_prefix in SHORT_AND_HEMIZYGOUS_ALLELES
+       for statistic, (snake_case_suffix, _) in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS.items()},
     "UniqueAlleleLengths": "unique_allele_lengths",
     "NumCalledAlleles": "num_called_alleles",
 }
@@ -274,6 +283,11 @@ def parse_allele_histograms_from_tsv(tsv_path, dataset_name):
         if not has_hemi_allele_cols:
             print(f"WARNING: {tsv_path} has no HemiAllele99thPercentile/HemiAlleleMax columns — HPRC256_HemiAllele* will be blank until this TSV is regenerated.")
 
+    # {"short_allele" or "hemi_allele": its columns, e.g. "short_allele_min", in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS order}
+    short_and_hemizygous_allele_column_names = {
+        allele: [f"{allele}_{snake_case_suffix}" for snake_case_suffix, _ in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS.values()]
+        for allele, _ in SHORT_AND_HEMIZYGOUS_ALLELES
+    }
     total_records = len(df)
     for _, row in tqdm.tqdm(df.iterrows(), unit=" loci", unit_scale=True, total=total_records):
         locus_id = row["locus_id"]
@@ -294,12 +308,15 @@ def parse_allele_histograms_from_tsv(tsv_path, dataset_name):
         }
         if not pd.isna(row["biallelic_histogram"]):
             lookup[locus_id]["biallelic_histogram"] = row["biallelic_histogram"]
-        if has_short_allele_cols and not pd.isna(row["short_allele_99th_percentile"]):
-            lookup[locus_id]["short_allele_99th_percentile"] = float(row["short_allele_99th_percentile"])
-            lookup[locus_id]["short_allele_max"] = int(row["short_allele_max"])
-        if has_hemi_allele_cols and not pd.isna(row["hemi_allele_99th_percentile"]):
-            lookup[locus_id]["hemi_allele_99th_percentile"] = float(row["hemi_allele_99th_percentile"])
-            lookup[locus_id]["hemi_allele_max"] = int(row["hemi_allele_max"])
+        # Each allele's statistics are kept as one tab-separated string in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS order
+        # ("" where the table has no value) and converted by add_short_and_hemizygous_allele_columns, since a dict key
+        # per statistic would add gigabytes to the millions of lookup dicts
+        for allele, has_allele_cols in (("short_allele", has_short_allele_cols), ("hemi_allele", has_hemi_allele_cols)):
+            if not has_allele_cols or pd.isna(row[f"{allele}_99th_percentile"]):
+                continue
+            lookup[locus_id][f"{allele}_statistics"] = "\t".join(
+                str(row[column]) if column in row and not pd.isna(row[column]) else ""
+                for column in short_and_hemizygous_allele_column_names[allele])
         if num_intervals_by_locus is not None:
             lookup[locus_id]["num_intervals_that_include_this_locus_id"] = int(
                 num_intervals_by_locus.get(locus_id, 1)
@@ -312,6 +329,20 @@ def parse_allele_histograms_from_tsv(tsv_path, dataset_name):
     print_sanity_check_errors(dataset_name, error_counter, error_examples, total_records)
 
     return lookup
+
+
+def add_short_and_hemizygous_allele_columns(record, column_prefix, lookup_record):
+    """Adds the ShortAllele* and HemiAllele* values of a parse_allele_histograms_from_tsv lookup record to a catalog
+    record, under the dataset's column prefix (e.g. "HPRC256_"). Statistics the lookup record has no value for are left
+    out."""
+    for allele, allele_column_prefix in SHORT_AND_HEMIZYGOUS_ALLELES:
+        if f"{allele}_statistics" not in lookup_record:
+            continue
+        for (statistic, (_, convert)), value in zip(SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS.items(),
+                                                    lookup_record[f"{allele}_statistics"].split("\t")):
+            if value:
+                # float() first, since pandas writes an integer column with missing values as floats (e.g. "12.0")
+                record[f"{column_prefix}{allele_column_prefix}{statistic}"] = convert(float(value))
 
 
 def parse_AoU1_data_from_tsv(tsv_path):
@@ -348,6 +379,9 @@ def parse_AoU1_data_from_tsv(tsv_path):
                 #"expected_lps_stdev": float(fields[col_indices["expectedCombinedLPSStdev"]]),
                 "oe_length": float(fields[col_indices["OE_len"]]) if fields[col_indices["OE_len"]] != "" else None,
                 "oe_length_percentile": float(fields[col_indices["OE_len_percentile"]]) if fields[col_indices["OE_len_percentile"]] != "" else None,
+                # Empty for loci whose row came from their own TRID, and absent from tables made before December 2026
+                "variation_cluster_span": (fields[col_indices["VariationClusterSpan"]] or None
+                                           if "VariationClusterSpan" in col_indices else None),
             }
 
             count_sanity_check_errors(population_data_sanity_check(lookup[locus_id], "AoU1"), error_counter,
@@ -363,10 +397,15 @@ def parse_AoU1_data_from_tsv(tsv_path):
 AOU2_COLUMN_TYPES = {
     "MinAllele": int, "ModeAllele": int, "Stdev": float, "Median": float, "99thPercentile": float, "MaxAllele": int,
     "NumCalledAlleles": int, "StdevRankByMotif": int, "StdevRankTotalNumberByMotif": int, "StdevRankPercentile": float,
-    "ShortAllele99thPercentile": float, "ShortAlleleMax": int, "HemiAllele99thPercentile": float, "HemiAlleleMax": int,
+    **{f"{allele}{statistic}": convert for allele in ("ShortAllele", "HemiAllele")
+       for statistic, (_, convert) in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS.items()},
+    "VariationClusterSpan": str,
 }
-# Only the high-coverage tables have these columns, and they are empty for loci without a value
-OPTIONAL_AOU2_COLUMNS = {"ShortAllele99thPercentile", "ShortAlleleMax", "HemiAllele99thPercentile", "HemiAlleleMax"}
+# Only the high-coverage tables have the short-allele and hemizygous columns (and only those made since December 2026
+# have more of them than the 99th percentile and max), only tables made since December 2026 have VariationClusterSpan
+# (which only the LPS datasets load), and all of them are empty for loci without a value
+OPTIONAL_AOU2_COLUMNS = {column for column in AOU2_COLUMN_TYPES
+                         if column.startswith(("ShortAllele", "HemiAllele")) or column == "VariationClusterSpan"}
 SANITY_CHECK_NAMES_OF_AOU2_COLUMNS = {
     "MinAllele": "min_allele", "ModeAllele": "mode_allele", "Stdev": "stdev", "Median": "median",
     "99thPercentile": "99th_percentile", "MaxAllele": "max_allele", "NumCalledAlleles": "num_called_alleles",
@@ -861,15 +900,28 @@ chrom_indices.update({"X": 23, "Y": 24, "M": 25, "MT": 25})
 
 fasta_obj = pyfaidx.Fasta(args.reference_fasta, one_based_attributes=False, as_raw=True, sequence_always_upper=True)
 
-# Gzipped, because the upload is the slow part: this file is ~15 GB as plain NDJSON but ~1.5 GB
-# compressed, and BigQuery decompresses gzipped NDJSON on its side. At the ~3 MB/s uplink here that
-# turns a ~90 minute upload into ~10 minutes, and keeps the temp file small enough to fit on a
+# Gzipped, because the upload is the slow part: the rows are several times larger as plain NDJSON, and BigQuery
+# decompresses gzipped NDJSON on its side. That shortens the upload and keeps the temp files small enough to fit on a
 # nearly-full disk (this load previously thrashed the machine into swap and had to be killed).
 # Level 6 rather than gzip's default 9: the extra compression is not worth the write time here.
-ndjson_path = os.path.join(tempfile.gettempdir(), f"{new_table_id}.jsonl.gz")
-atexit.register(lambda: os.path.exists(ndjson_path) and os.remove(ndjson_path))
-ndjson_file = gzip.open(ndjson_path, "wt", compresslevel=6)
-print(f"Writing rows to {ndjson_path} for bulk load")
+# BigQuery can't split a gzipped NDJSON file, so it refuses one larger than 4 GiB (the full table was 4.5 GB in one
+# file in December 2026). The rows are written to several files of NUM_ROWS_PER_UPLOAD_FILE rows (about 1.2 GB each
+# then), which are loaded into the table one after another.
+NUM_ROWS_PER_UPLOAD_FILE = 1_500_000
+upload_file_paths = []
+atexit.register(lambda: [os.remove(path) for path in upload_file_paths if os.path.exists(path)])
+
+
+def open_next_upload_file(upload_file_paths, table_id):
+    """Adds the path of a new gzipped NDJSON file for the bulk load of table_id to upload_file_paths, and returns the
+    file, open for writing."""
+    upload_file_paths.append(
+        os.path.join(tempfile.gettempdir(), f"{table_id}.part{len(upload_file_paths) + 1}.jsonl.gz"))
+    print(f"Writing rows to {upload_file_paths[-1]} for bulk load")
+    return gzip.open(upload_file_paths[-1], "wt", compresslevel=6)
+
+
+ndjson_file = None
 locus_ids_with_added_disease_info = set()
 
 previous_chrom = None
@@ -1033,9 +1085,7 @@ for record_i, record in tqdm.tqdm(enumerate(catalog), unit=" records", unit_scal
         record["TenK10K_Median"] = tenk10k_record["median"]
         record["TenK10K_99thPercentile"] = tenk10k_record["99th_percentile"]
         record["TenK10K_MaxAllele"] = tenk10k_record["max_allele"]
-        if "short_allele_99th_percentile" in tenk10k_record:
-            record["TenK10K_ShortAllele99thPercentile"] = tenk10k_record["short_allele_99th_percentile"]
-            record["TenK10K_ShortAlleleMax"] = tenk10k_record["short_allele_max"]
+        add_short_and_hemizygous_allele_columns(record, "TenK10K_", tenk10k_record)
         record["TenK10K_UniqueAlleleLengths"] = tenk10k_record["unique_allele_lengths"]
         record["TenK10K_NumCalledAlleles"] = tenk10k_record["num_called_alleles"]
         record["TenK10K_StdevRankByMotif"] = tenk10k_record["stdev_rank_by_motif"]
@@ -1053,12 +1103,7 @@ for record_i, record in tqdm.tqdm(enumerate(catalog), unit=" records", unit_scal
         record["HPRC256_Median"] = hprc256_record["median"]
         record["HPRC256_99thPercentile"] = hprc256_record["99th_percentile"]
         record["HPRC256_MaxAllele"] = hprc256_record["max_allele"]
-        if "short_allele_99th_percentile" in hprc256_record:
-            record["HPRC256_ShortAllele99thPercentile"] = hprc256_record["short_allele_99th_percentile"]
-            record["HPRC256_ShortAlleleMax"] = hprc256_record["short_allele_max"]
-        if "hemi_allele_99th_percentile" in hprc256_record:
-            record["HPRC256_HemiAllele99thPercentile"] = hprc256_record["hemi_allele_99th_percentile"]
-            record["HPRC256_HemiAlleleMax"] = hprc256_record["hemi_allele_max"]
+        add_short_and_hemizygous_allele_columns(record, "HPRC256_", hprc256_record)
         record["HPRC256_UniqueAlleleLengths"] = hprc256_record["unique_allele_lengths"]
         record["HPRC256_NumCalledAlleles"] = hprc256_record["num_called_alleles"]
         record["HPRC256_StdevRankByMotif"] = hprc256_record["stdev_rank_by_motif"]
@@ -1086,12 +1131,7 @@ for record_i, record in tqdm.tqdm(enumerate(catalog), unit=" records", unit_scal
         record["HPRC256TotalLength_Median"] = total_length_record["median"]
         record["HPRC256TotalLength_99thPercentile"] = total_length_record["99th_percentile"]
         record["HPRC256TotalLength_MaxAllele"] = total_length_record["max_allele"]
-        if "short_allele_99th_percentile" in total_length_record:
-            record["HPRC256TotalLength_ShortAllele99thPercentile"] = total_length_record["short_allele_99th_percentile"]
-            record["HPRC256TotalLength_ShortAlleleMax"] = total_length_record["short_allele_max"]
-        if "hemi_allele_99th_percentile" in total_length_record:
-            record["HPRC256TotalLength_HemiAllele99thPercentile"] = total_length_record["hemi_allele_99th_percentile"]
-            record["HPRC256TotalLength_HemiAlleleMax"] = total_length_record["hemi_allele_max"]
+        add_short_and_hemizygous_allele_columns(record, "HPRC256TotalLength_", total_length_record)
         record["HPRC256TotalLength_UniqueAlleleLengths"] = total_length_record["unique_allele_lengths"]
         record["HPRC256TotalLength_NumCalledAlleles"] = total_length_record["num_called_alleles"]
         record["HPRC256TotalLength_StdevRankByMotif"] = total_length_record["stdev_rank_by_motif"]
@@ -1125,6 +1165,7 @@ for record_i, record in tqdm.tqdm(enumerate(catalog), unit=" records", unit_scal
         record["AoU1_StdevRankByMotif"] = aou1_record["stdev_rank_by_motif"]
         record["AoU1_StdevRankTotalNumberByMotif"] = aou1_record["stdev_rank_total_number_by_motif"]
         record["AoU1_StdevRankPercentile"] = aou1_record["stdev_rank_percentile"]
+        record["AoU1_VariationClusterSpan"] = aou1_record["variation_cluster_span"]
 
         #record["AoU1_CombinedLPSStdev"] = aou1_record["combined_lps_stdev"]
         #record["AoU1_ExpectedLPSStdev"] = aou1_record["expected_lps_stdev"]
@@ -1233,21 +1274,34 @@ for record_i, record in tqdm.tqdm(enumerate(catalog), unit=" records", unit_scal
 
     # Convert any None values to None (BigQuery will handle NULL)
     row = {k: v for k, v in record.items() if k in field_names}
+    if ndjson_file is None:
+        ndjson_file = open_next_upload_file(upload_file_paths, new_table_id)
     ndjson_file.write(json.dumps(row) + "\n")
+    if counters["total_rows"] % NUM_ROWS_PER_UPLOAD_FILE == 0:
+        ndjson_file.close()
+        ndjson_file = None
 
-ndjson_file.close()
+if ndjson_file is not None:
+    ndjson_file.close()
 
-print(f"Loading {new_table_id} from {ndjson_path}")
 load_job_config = bigquery.LoadJobConfig(
     schema=schema,
     source_format=bigquery.SourceFormat.NEWLINE_DELIMITED_JSON,
     write_disposition=bigquery.WriteDisposition.WRITE_APPEND,
 )
-with open(ndjson_path, "rb") as ndjson_file_obj:
-    load_job = client.load_table_from_file(ndjson_file_obj, new_table_ref, job_config=load_job_config)
-load_job.result()
-os.remove(ndjson_path)
-print(f"Loaded {load_job.output_rows:,d} rows into {new_table_id}")
+num_rows_loaded = 0
+for upload_file_number, upload_file_path in enumerate(upload_file_paths, start=1):
+    print(f"Loading {upload_file_path} into {new_table_id} (file {upload_file_number} of {len(upload_file_paths)}, "
+          f"{os.path.getsize(upload_file_path) / 1e9:.2f} GB)", flush=True)
+    with open(upload_file_path, "rb") as upload_file:
+        load_job = client.load_table_from_file(upload_file, new_table_ref, job_config=load_job_config)
+    load_job.result()
+    os.remove(upload_file_path)
+    num_rows_loaded += load_job.output_rows
+print(f"Loaded {num_rows_loaded:,d} rows into {new_table_id}")
+if num_rows_loaded != counters["total_rows"]:
+    sys.exit(f"ERROR: wrote {counters['total_rows']:,d} rows but loaded {num_rows_loaded:,d} into {new_table_id}, so "
+             f"TABLE_ID was left unchanged")
 
 if counters["rows_with_overlap_group_id"] == 0:
     print("WARNING: No rows had a non-NULL OverlapGroupId. The upstream catalog was likely not run through "

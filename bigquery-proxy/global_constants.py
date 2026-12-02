@@ -77,12 +77,119 @@ AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION = (
 # chrX and chrY, where they leave out the females. Only the high-coverage tier has them.
 AOU2_HIGH_SHORT_ALLELE_LPS_MEASURE_DESCRIPTION = (
     "using the longest pure segment (LPS) of any motif (not only the catalog motif)")
-AOU2_HIGH_SHORT_ALLELE_TOTAL_LENGTH_MEASURE_DESCRIPTION = (
-    "using each allele's total length (the TRGT allele length) divided by the motif length and rounded down")
+AOU2_HIGH_SHORT_ALLELE_TOTAL_LENGTH_MEASURE_DESCRIPTION = "using each allele's total length (the TRGT allele length)"
+
+
+# The short-allele and hemizygous statistics other than the 99th percentile and max: (BigQuery type, statistic, display
+# name)
+SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS_OTHER_THAN_99TH_PERCENTILE_AND_MAX = [
+    ("INTEGER", "Min", "Min"),
+    ("INTEGER", "Mode", "Mode"),
+    ("FLOAT", "Stdev", "Stdev"),
+    ("FLOAT", "Median", "Median"),
+    ("INTEGER", "NumCalledAlleles", "Num Called"),
+]
+
+
+def list_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max(
+        sizes_are_base_pair_lengths_in_repeats=False, short_allele_on_chrx_and_chry_is_the_male_allele=False):
+    """Returns the ShortAllele* and HemiAllele* columns of
+    SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS_OTHER_THAN_99TH_PERCENTILE_AND_MAX, without the dataset's context, which the
+    caller adds to each description.
+
+    Args:
+        sizes_are_base_pair_lengths_in_repeats: whether the sizes are lengths in base pairs divided by the motif length
+            and rounded down (as for the AoU phase 2 datasets), so that the mode is that of the lengths in base pairs.
+        short_allele_on_chrx_and_chry_is_the_male_allele: whether the shorter-allele statistics of chrX and chrY loci
+            count only the male samples' allele (as in the AoU phase 2 shorter-allele tables).
+
+    Returns:
+        list of (BigQuery type, column name suffix, display name suffix, description) tuples.
+    """
+    in_repeats = ", in repeats" if sizes_are_base_pair_lengths_in_repeats else ""
+    short_allele_size_note = (" (on chrX and chrY, of the male samples' allele)"
+                              if short_allele_on_chrx_and_chry_is_the_male_allele else "")
+    short_allele_count_note = (" (on chrX and chrY, male samples only)"
+                               if short_allele_on_chrx_and_chry_is_the_male_allele else "")
+    if sizes_are_base_pair_lengths_in_repeats:
+        short_allele_mode = ("Mode of the shorter allele size per sample: the most common length in base pairs, divided "
+                             "by the motif length and rounded down")
+        hemizygous_allele_mode = ("Mode allele size among male samples only: the most common length in base pairs, "
+                                  "divided by the motif length and rounded down")
+    else:
+        short_allele_mode = "Most common shorter allele size per sample (the smallest, when several are equally common)"
+        hemizygous_allele_mode = ("Most common allele size among male samples only (the smallest, when several are "
+                                  "equally common)")
+    description_by_statistic = {
+        "Min": (f"Minimum shorter allele size per sample{in_repeats}{short_allele_size_note}",
+                f"Minimum allele size among male samples only{in_repeats}"),
+        "Mode": (f"{short_allele_mode}{short_allele_size_note}", hemizygous_allele_mode),
+        "Stdev": (f"Standard deviation of the shorter allele size per sample{in_repeats}{short_allele_size_note}",
+                  f"Standard deviation of the allele sizes of male samples only{in_repeats}"),
+        "Median": (f"Median shorter allele size per sample{in_repeats}{short_allele_size_note}",
+                   f"Median allele size among male samples only{in_repeats}"),
+        "NumCalledAlleles": (f"Number of samples counted, one shorter allele each{short_allele_count_note}",
+                             "Number of male samples counted, one allele each"),
+    }
+    return [
+        (column_type, f"ShortAllele{statistic}", f"Short Allele {display_name}",
+         f"{description_by_statistic[statistic][0]}.")
+        for column_type, statistic, display_name
+        in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS_OTHER_THAN_99TH_PERCENTILE_AND_MAX
+    ] + [
+        (column_type, f"HemiAllele{statistic}", f"Hemi Allele {display_name}",
+         f"{description_by_statistic[statistic][1]}, for loci on chrX or chrY (hemizygous calls). Null for autosomal loci.")
+        for column_type, statistic, display_name
+        in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS_OTHER_THAN_99TH_PERCENTILE_AND_MAX
+    ]
+
+
+def build_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max(column_prefix, dataset_label, group,
+                                                                                add_dataset_context):
+    """Returns the MAIN_BIGQUERY_TABLE_COLUMNS entries of
+    list_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max for one dataset.
+
+    Args:
+        column_prefix: prefix of the dataset's column names, e.g. "HPRC256_".
+        dataset_label: the dataset's label on the website, e.g. "HPRC256:LPS".
+        group: the column group of the export and custom filter dialogs.
+        add_dataset_context: function that returns a column's full description from its description without context.
+
+    Returns:
+        list of column dicts.
+    """
+    return [{
+        "type": column_type,
+        "name": f"{column_prefix}{name_suffix}",
+        "description": add_dataset_context(description),
+        "displayName": f"{dataset_label} {display_name_suffix}",
+        "allowCustomFilter": True,
+        "allowExport": True,
+        "group": group,
+    } for column_type, name_suffix, display_name_suffix, description
+        in list_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max()]
+
+
+def describe_aou_variation_cluster_span_column(dataset_label, has_any_motif_short_and_hemizygous_allele_columns=False):
+    """Returns the description of the VariationClusterSpan column of an AoU LPS dataset (AoU1:LPS, AoU2Mid:LPS or
+    AoU2High:LPS), whose value comes from ../data-prep/AoU_LPS_row_to_locus_assignment.compute_variation_cluster_span.
+
+    Args:
+        dataset_label: the dataset's label on the website, e.g. "AoU2High:LPS".
+        has_any_motif_short_and_hemizygous_allele_columns: whether the dataset's short-allele and hemizygous columns
+            come from the same TRID but measure the LPS of any motif (as for AoU2High:LPS).
+    """
+    any_motif_note = (" The shorter-allele and hemizygous statistics come from the same cluster but use the LPS of any "
+                      "motif." if has_any_motif_short_and_hemizygous_allele_columns else "")
+    return (f"When the {dataset_label} statistics of this locus come from a variation cluster rather than from the "
+            "locus alone, the cluster's span (chrom:start-end, from the start of its first locus to the end of its last "
+            "one). The statistics then describe the longest pure segment (LPS) of this locus's motif anywhere in the "
+            f"cluster, so other loci of the cluster with the same motif can have the same statistics.{any_motif_note} "
+            "NULL when they come from the locus alone.")
 
 
 def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description, measure_description, group,
-                               short_allele_measure_description=None):
+                               short_allele_measure_description=None, include_variation_cluster_span=False):
     """Returns the MAIN_BIGQUERY_TABLE_COLUMNS entries of one AoU phase 2 dataset.
 
     The four AoU phase 2 datasets (two coverage tiers, each measured two ways) have the same statistics as AoU1, other
@@ -97,6 +204,7 @@ def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description
         group: the column group of the export and custom filter dialogs.
         short_allele_measure_description: how the allele sizes of the short-allele and hemizygous columns were
             measured, or None for a dataset without those columns.
+        include_variation_cluster_span: whether the dataset has a VariationClusterSpan column (the LPS datasets do).
 
     Returns:
         list of column dicts.
@@ -122,6 +230,12 @@ def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description
     ]
     columns = [(column_type, name_suffix, display_name_suffix, f"{description} {based_on}")
                for column_type, name_suffix, display_name_suffix, description in columns]
+    # Only the LPS datasets have the span, and an LPS dataset's short-allele table (lpsAllMotifStats) is by any motif
+    if include_variation_cluster_span:
+        columns.append(("STRING", "VariationClusterSpan", "Variation Cluster Span",
+                        describe_aou_variation_cluster_span_column(
+                            dataset_label, has_any_motif_short_and_hemizygous_allele_columns=bool(
+                                short_allele_measure_description))))
     if short_allele_measure_description:
         short_allele_based_on = f"Based on TRGT calls in {samples_description}, {short_allele_measure_description}."
         columns += [
@@ -138,6 +252,8 @@ def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description
                 ("INTEGER", "HemiAlleleMax", "Hemi Allele Max",
                  "Maximum allele size among male samples only, in repeats, for loci on chrX or chrY (hemizygous "
                  "calls). Null for autosomal loci."),
+                *list_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max(
+                    sizes_are_base_pair_lengths_in_repeats=True, short_allele_on_chrx_and_chry_is_the_male_allele=True),
             ]]
     result = []
     for column_type, name_suffix, display_name_suffix, description in columns:
@@ -149,9 +265,9 @@ def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description
             "allowExport": True,
             "group": group,
         }
-        # As for AoU1, the total number of loci with the motif can be exported but not filtered on
-        if name_suffix != "StdevRankTotalNumberByMotif":
-            column["allowCustomFilter"] = True
+        # As for AoU1, the total number of loci with the motif and the variation cluster span can be exported but not
+        # filtered on
+        column["allowCustomFilter"] = name_suffix not in ("StdevRankTotalNumberByMotif", "VariationClusterSpan")
         if name_suffix == "StdevRankByMotif":
             column["plotAxisType"] = PLOT_AXIS_TYPE_NUMERICAL
         result.append(column)
@@ -887,6 +1003,9 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "allowExport": True,
         "group": GROUP_POLYMORPHISM_HPRC256,
     },
+    *build_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max(
+        "HPRC256_", "HPRC256:LPS", GROUP_POLYMORPHISM_HPRC256,
+        lambda description: f"{description} Based on the HPRC256 longest pure segment (LPS) calls."),
     {
         "type": "INTEGER",
         "name": "HPRC256_UniqueAlleleLengths",
@@ -1086,6 +1205,9 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "allowExport": True,
         "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
     },
+    *build_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max(
+        "HPRC256TotalLength_", "HPRC256:Length", GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
+        lambda description: f"{HPRC256_TOTAL_LENGTH_DESCRIPTION} {description}"),
     {
         "type": "INTEGER",
         "name": "HPRC256TotalLength_UniqueAlleleLengths",
@@ -1232,6 +1354,15 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "group": GROUP_POLYMORPHISM_AOU1,
     },
     {
+        "type": "STRING",
+        "name": "AoU1_VariationClusterSpan",
+        "description": describe_aou_variation_cluster_span_column("AoU1:LPS"),
+        "displayName": "AoU1:LPS Variation Cluster Span",
+        "allowCustomFilter": False,
+        "allowExport": True,
+        "group": GROUP_POLYMORPHISM_AOU1,
+    },
+    {
         "type": "FLOAT",
         "name": "AoU1_OE_Length",
         "description": "Observed / Expected TR length metric from the TR constraint model (Danzi et al. 2025).",
@@ -1252,12 +1383,14 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
 
     # AoU2Mid, AoU2MidTotalLength, AoU2High and AoU2HighTotalLength (All of Us phase 2) data
     *build_aou2_dataset_columns("AoU2Mid_", "AoU2Mid:LPS", AOU2_MID_SAMPLES_DESCRIPTION,
-                                AOU2_LPS_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID),
+                                AOU2_LPS_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID,
+                                include_variation_cluster_span=True),
     *build_aou2_dataset_columns("AoU2MidTotalLength_", "AoU2Mid:Length", AOU2_MID_SAMPLES_DESCRIPTION,
                                 AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH),
     *build_aou2_dataset_columns("AoU2High_", "AoU2High:LPS", AOU2_HIGH_SAMPLES_DESCRIPTION,
                                 AOU2_LPS_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_HIGH,
-                                short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_LPS_MEASURE_DESCRIPTION),
+                                short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_LPS_MEASURE_DESCRIPTION,
+                                include_variation_cluster_span=True),
     *build_aou2_dataset_columns("AoU2HighTotalLength_", "AoU2High:Length", AOU2_HIGH_SAMPLES_DESCRIPTION,
                                 AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_HIGH_TOTAL_LENGTH,
                                 short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_TOTAL_LENGTH_MEASURE_DESCRIPTION),

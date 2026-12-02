@@ -1,4 +1,4 @@
 {
-    "data_last_updated_date": "12/1/2026",
-    "data_last_updated_details": "Added the All of Us phase 2 datasets (AoU2Mid and AoU2High, by LPS and by total length) and renamed AoU1027 to AoU1"
+    "data_last_updated_date": "12/2/2026",
+    "data_last_updated_details": "Assigned AoU LPS rows shared by several loci of a variation cluster to all of them, added the AoU variation cluster span columns and the full short-allele and hemizygous statistics"
 }

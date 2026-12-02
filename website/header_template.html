@@ -145,7 +145,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // The BigQuery tables that the queries sent to the query_db Cloud Function read from
     const PROJECT_ID = 'cmg-analysis'
     const DATASET_ID = 'tandem_repeat_explorer'
-    const TABLE_ID = 'catalog_20261201_182838'
+    const TABLE_ID = 'catalog_20261202_171722'
     const HPRC256_LPS_STRATIFIED_TABLE_ID = 'hprc256_stratified_lps_20260902_143605'
     // Rewritten by bigquery-proxy/load_bigquery_HPRC256_stratified_LPS_frequency_data.py --allele-size-measure total-length
     const HPRC256_TOTAL_LENGTH_STRATIFIED_TABLE_ID = 'hprc256_stratified_total_allele_length_20261016_004909'
@@ -1166,6 +1166,26 @@ gtag('config', 'G-6R8FPBQRFH');
     // short-read ExpansionHunter datasets, each group in the order of SUMMARY_STATS_DATASETS
     const SUMMARY_STATS_MEASURES_IN_TABLE_ORDER = ['totalLength', 'lps', 'expansionHunter']
 
+    // The datasets whose summary statistics table rows are followed by a row for the shorter allele of each sample and a
+    // row for the male samples' alleles on chrX and chrY, from their ShortAllele* and HemiAllele* columns
+    const DATASET_PREFIXES_WITH_SHORT_AND_HEMIZYGOUS_ALLELE_ROWS = ['HPRC256_', 'HPRC256TotalLength_', 'AoU2High_', 'AoU2HighTotalLength_']
+    // The statistics of the ShortAllele* and HemiAllele* columns, e.g. HPRC256_ShortAlleleMin, and the summary statistics
+    // table column each one is shown in
+    const SUMMARY_STATS_COLUMN_SUFFIX_BY_SHORT_AND_HEMIZYGOUS_ALLELE_STATISTIC = {
+        Min: 'MinAllele', Mode: 'ModeAllele', Stdev: 'Stdev', Median: 'Median', '99thPercentile': '99thPercentile',
+        Max: 'MaxAllele', NumCalledAlleles: 'NumCalledAlleles',
+    }
+    // Added to the descriptions of a dataset's shorter-allele and hemizygous rows when they measure alleles differently
+    // from the dataset's main row: the AoU2High shorter-allele LPS table has the longest pure segment of any motif
+    const SHORT_AND_HEMIZYGOUS_ALLELE_ROW_NOTE_BY_PREFIX = {
+        'AoU2High_': ', by the longest pure segment of any motif (not only the catalog motif)',
+    }
+    // The ShortAllele* and HemiAllele* columns the locus page fetches for the summary statistics table
+    const SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS = DATASET_PREFIXES_WITH_SHORT_AND_HEMIZYGOUS_ALLELE_ROWS.flatMap(prefix =>
+        ['ShortAllele', 'HemiAllele'].flatMap(allele =>
+            Object.keys(SUMMARY_STATS_COLUMN_SUFFIX_BY_SHORT_AND_HEMIZYGOUS_ALLELE_STATISTIC).map(
+                statistic => `${prefix}${allele}${statistic}`)))
+
     const SUMMARY_STATS_DATASETS = [
         { prefix: 'HPRC256_', name: 'HPRC256:LPS', measure: 'lps', description: '256 long-read PacBio samples (depth ~30x) from HPRC genotyped using TRGT followed by TRGT-LPS' },
         { prefix: 'HPRC256TotalLength_', name: 'HPRC256:Length', measure: 'totalLength', description: `${TOTAL_LENGTH_SUMMARY_DESCRIPTION} in 256 HPRC PacBio samples` },
@@ -1173,6 +1193,38 @@ gtag('config', 'G-6R8FPBQRFH');
         ...AOU2_DATASETS.map(dataset => ({ prefix: dataset.prefix, name: dataset.label, measure: dataset.isLps ? 'lps' : 'totalLength', description: dataset.summaryDescription })),
         { prefix: 'TenK10K_', name: 'TenK10K Phase 1', measure: 'expansionHunter', description: '1,925 short-read genomes from TenK10K genotyped using ExpansionHunter' },
     ]
+
+    // The summary statistics table rows of a dataset's shorter alleles and of its male samples' alleles on chrX and chrY,
+    // from its ShortAllele* and HemiAllele* columns, mapped onto the dataset's column names (sourceRow) so the table
+    // renders them like any other row. A row is left out when the locus has no values for it, and the shorter-allele row
+    // is also left out when it repeats the hemizygous row (the AoU2High shorter-allele tables hold the male calls on chrX
+    // and chrY).
+    // ``name`` is the label the rows' names start with (the dataset's, or that of the HPRC256 interval row that the catalog's
+    // HPRC256 values come from, when the table shows one row per interval).
+    const buildShortAndHemizygousAlleleDatasetRows = (dataset, row, name = dataset.name) => {
+        if (!DATASET_PREFIXES_WITH_SHORT_AND_HEMIZYGOUS_ALLELE_ROWS.includes(dataset.prefix)) return []
+        const buildSourceRow = (allele) => Object.fromEntries(
+            Object.entries(SUMMARY_STATS_COLUMN_SUFFIX_BY_SHORT_AND_HEMIZYGOUS_ALLELE_STATISTIC).map(
+                ([statistic, columnSuffix]) => [`${dataset.prefix}${columnSuffix}`, row[`${dataset.prefix}${allele}${statistic}`]]))
+        const shortAlleleSourceRow = buildSourceRow('ShortAllele')
+        const hemizygousAlleleSourceRow = buildSourceRow('HemiAllele')
+        const hasValues = (sourceRow) => sourceRow[`${dataset.prefix}Stdev`] != null
+        const repeatsTheHemizygousRow = Object.keys(shortAlleleSourceRow).every(
+            column => shortAlleleSourceRow[column] === hemizygousAlleleSourceRow[column])
+        const note = SHORT_AND_HEMIZYGOUS_ALLELE_ROW_NOTE_BY_PREFIX[dataset.prefix] || ''
+        return [
+            ...(hasValues(shortAlleleSourceRow) && !repeatsTheHemizygousRow ? [{
+                prefix: dataset.prefix, measure: dataset.measure, sourceRow: shortAlleleSourceRow,
+                name: `${name} — shorter allele`,
+                description: `The shorter allele of each sample (for a male sample on chrX or chrY, its one allele)${note}`,
+            }] : []),
+            ...(hasValues(hemizygousAlleleSourceRow) ? [{
+                prefix: dataset.prefix, measure: dataset.measure, sourceRow: hemizygousAlleleSourceRow,
+                name: `${name} — male (hemizygous) alleles`,
+                description: `The one allele of each male sample on chrX or chrY${note}`,
+            }] : []),
+        ]
+    }
 
     // Format number: show as integer (with commas) if it's a whole number, otherwise show 1 decimal place
     const formatIntOrDecimal = (v) => v == null ? '-' : (Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1))
@@ -1201,6 +1253,15 @@ gtag('config', 'G-6R8FPBQRFH');
     const describeVariationClusterOrStandaloneTRInterval = (interval, isVariationCluster) => isVariationCluster
         ? `Variation cluster ${interval}`
         : `Standalone TR ${interval}`
+
+    // A dataset's name, followed by the variation cluster its statistics came from when an AoU LPS row came from one
+    // rather than from the locus alone
+    const describeDatasetWithItsVariationCluster = (dataset, sourceRow) => {
+        const variationClusterSpan = sourceRow[dataset.prefix + 'VariationClusterSpan']
+        return variationClusterSpan
+            ? `${dataset.name} — ${describeVariationClusterOrStandaloneTRInterval(variationClusterSpan, true)}`
+            : dataset.name
+    }
 
     // A generateSummaryStatsTable dataset for a stratified-LPS row's per-interval summary stats, which are mapped onto
     // the HPRC256_* catalog-row shape (sourceRow) so the table renders them without duplicating column-handling logic.
@@ -1246,14 +1307,26 @@ gtag('config', 'G-6R8FPBQRFH');
         // "Dataset" column only when there are multiple HPRC256 rows side-by-side.
         const useIntervalRows = Array.isArray(hprc256IntervalRows) && hprc256IntervalRows.length > 0
         const showIntervalInName = useIntervalRows && hprc256IntervalRows.length > 1
-        const datasets = (useIntervalRows
-            ? [
-                ...hprc256IntervalRows.map(stratifiedRow => buildHprc256IntervalDatasetRow(stratifiedRow, showIntervalInName)),
-                ...SUMMARY_STATS_DATASETS.filter(d => d.prefix !== 'HPRC256_'),
-            ]
-            : [...SUMMARY_STATS_DATASETS]
-        ).sort((a, b) => SUMMARY_STATS_MEASURES_IN_TABLE_ORDER.indexOf(a.measure) -
-                         SUMMARY_STATS_MEASURES_IN_TABLE_ORDER.indexOf(b.measure))
+        // Each dataset (HPRC256:LPS as one row per interval when there are interval rows) followed by its shorter-allele
+        // and hemizygous rows, then sorted by measure
+        // The shorter-allele and hemizygous rows carry the label of the row their values come from: the AoU2High LPS
+        // row's variation cluster, or, in the one row per interval layout, the HPRC256_NarrowestInterval row.
+        const buildDatasetRows = (dataset) => {
+            if (!(useIntervalRows && dataset.prefix === 'HPRC256_')) {
+                return [dataset, ...buildShortAndHemizygousAlleleDatasetRows(
+                    dataset, row, describeDatasetWithItsVariationCluster(dataset, row))]
+            }
+            const intervalDatasetRows = hprc256IntervalRows.map(
+                stratifiedRow => buildHprc256IntervalDatasetRow(stratifiedRow, showIntervalInName))
+            const narrowestIntervalIndex = Math.max(0, hprc256IntervalRows.findIndex(
+                stratifiedRow => stratifiedRow['Interval'] === row['HPRC256_NarrowestInterval']))
+            return intervalDatasetRows.flatMap((intervalDatasetRow, i) => i === narrowestIntervalIndex
+                ? [intervalDatasetRow, ...buildShortAndHemizygousAlleleDatasetRows(dataset, row, intervalDatasetRow.name)]
+                : [intervalDatasetRow])
+        }
+        const datasets = SUMMARY_STATS_DATASETS.flatMap(buildDatasetRows).sort(
+            (a, b) => SUMMARY_STATS_MEASURES_IN_TABLE_ORDER.indexOf(a.measure) -
+                      SUMMARY_STATS_MEASURES_IN_TABLE_ORDER.indexOf(b.measure))
 
         // Check if any dataset has Stdev data. Read from sourceRow when present
         // (per-interval mode), otherwise from the catalog row.
@@ -1285,13 +1358,8 @@ gtag('config', 'G-6R8FPBQRFH');
                 continue
             }
 
-            // An AoU LPS row whose statistics came from a variation cluster rather than from the locus alone says which
-            const variationClusterSpan = sourceRow[dataset.prefix + 'VariationClusterSpan']
-            const name = variationClusterSpan
-                ? `${dataset.name} — ${describeVariationClusterOrStandaloneTRInterval(variationClusterSpan, true)}`
-                : dataset.name
             html += `<tr>`
-            html += `<td style="background-color: ${SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE[dataset.measure]};"><b style="white-space: nowrap;">${name}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
+            html += `<td style="background-color: ${SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE[dataset.measure]};"><b style="white-space: nowrap;">${describeDatasetWithItsVariationCluster(dataset, sourceRow)}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
             for (const col of SUMMARY_STATS_COLUMNS) {
                 const value = sourceRow[dataset.prefix + col.suffix]
                 const bgStyle = col.highlight ? 'background-color: #e8f4fc;' : ''

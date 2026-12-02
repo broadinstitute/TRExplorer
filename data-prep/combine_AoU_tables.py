@@ -7,7 +7,8 @@ This script merges three input tables:
 
 It filters to keep only rows whose longest pure segment motif matches the locus motif on the same
 strand, and only rows that cover more than half of their locus's called alleles, computes additional
-statistics, and outputs a combined table with OE_len_percentile and StdevRankByMotif columns.
+statistics, and outputs a combined table with OE_len_percentile, StdevRankByMotif and
+VariationClusterSpan (the span of the variation cluster TRID that a locus's row came from) columns.
 """
 
 import pathlib
@@ -16,7 +17,8 @@ import sys
 import pandas as pd
 from str_analysis.utils.canonical_repeat_unit import compute_canonical_motif
 
-from AoU_LPS_row_to_locus_assignment import assign_lps_rows_to_the_locus_with_their_motif
+from AoU_LPS_row_to_locus_assignment import assign_lps_rows_to_the_loci_with_their_motif, \
+    compute_variation_cluster_span, map_unique_values
 
 # The stdev ranking that the loader also uses for the other population datasets
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "bigquery-proxy"))
@@ -43,9 +45,10 @@ df = df[df.Stdev.notna()]
 
 # Each input row summarizes only the N_motif alleles whose longest pure segment had its motif, so a
 # locus can have several rows, e.g. one for a single allele with an odd pure run hundreds of bp long.
-# A row is assigned to the locus of its TRID with the row's motif on the same strand, and kept only if
-# it covers more than half of the TRID's called alleles, since only then does it describe the cohort
-# (see AoU_LPS_row_to_locus_assignment.py). The output keeps the strand-merged canonical motif. The
+# A row is assigned to the loci of its TRID with the row's motif on the same strand (every one of them
+# when several loci of a variation cluster share the motif), and kept only if it covers more than half
+# of the TRID's called alleles, since only then does it describe the cohort (see
+# AoU_LPS_row_to_locus_assignment.py). The output keeps the strand-merged canonical motif. The
 # input also sometimes summarizes the same locus more than once for the whole cohort (its rows' N_motif
 # add up to more than numCalledAlleles). When only one of those summaries has a row covering more than
 # half of the alleles, that row is kept: in the cases checked, it is the summary of the locus itself,
@@ -54,7 +57,7 @@ df = df[df.Stdev.notna()]
 # variation cluster whose longest pure segment is another locus's motif in most alleles, gets no All of
 # Us statistics rather than a minority's.
 alleles_per_locus = df_list[1].set_index("TRID")["numCalledAlleles"]
-df = assign_lps_rows_to_the_locus_with_their_motif(
+df = assign_lps_rows_to_the_loci_with_their_motif(
     df.rename(columns={"longestPureSegmentMotif": "LPS_Motif"}), alleles_per_locus)
 df = df.rename(columns={"LPS_Motif": "longestPureSegmentMotif", "LocusId": "TRID2", "Motif": "motif"}).drop(
     columns=["NumCalledAlleles"])
@@ -112,6 +115,8 @@ df["OE_len_percentile"] = df["OE_len"].rank(pct=True)
 
 df['StdevRankByMotif'], df['StdevRankTotalNumberByMotif'], _ = rank_stdev_among_loci_with_the_same_motif(
     df["Stdev"], df["canonical_motif"])
+
+df["VariationClusterSpan"] = map_unique_values(df["TRID"], compute_variation_cluster_span)
 
 output_filename = "AoULR_phase1_TRGT_Weisburd_v1_combined.txt.gz"
 df.to_csv(output_filename, sep="\t", index=False, header=True)

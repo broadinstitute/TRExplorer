@@ -19,12 +19,12 @@ cluster. A locus can have its own TRID, be listed in one or more clusters (every
 both. Clusters can be nested or overlap, so a locus can be in several of them.
 
 LPS datasets (AoU2Mid, AoU2High): rows are assigned to loci by the rule that combine_AoU_tables.py also uses for phase 1
-(AoU_LPS_row_to_locus_assignment.py). A row is assigned to the locus of its TRID whose motif matches the LPS motif on the
-same strand, and dropped if more than one locus of the TRID matches. A row is kept only if it covers more than half of
-the TRID's called alleles. A locus whose LPS is described by several TRIDs gets the narrowest one, as the HPRC256 LPS
+(AoU_LPS_row_to_locus_assignment.py). A row is assigned to every locus of its TRID whose motif matches the LPS motif on
+the same strand (several loci of a variation cluster can share a motif). A row is kept only if it covers more than half
+of the TRID's called alleles. A locus whose LPS is described by several TRIDs gets the narrowest one, as the HPRC256 LPS
 columns use each locus's narrowest TRGT interval, and of a cluster and the locus's own TRID with the same span, its own
 TRID. A locus with different rows in its narrowest TRIDs (two rows in one TRID, or rows in several clusters of the same
-span) gets no statistics.
+span) gets no statistics. The VariationClusterSpan column gives the span of the cluster that a locus's row came from.
 
 Total length datasets (AoU2MidTotalLength, AoU2HighTotalLength): as for the HPRC256TotalLength columns, a locus inside a
 variation cluster gets the total length of the whole cluster divided by its own motif length, since TRGT's single-locus
@@ -35,10 +35,10 @@ cluster's own interval, which can extend further. A locus whose narrowest cluste
 different statistics gets none. A locus in no cluster gets its own TRID.
 
 The highCov datasets (AoU2High, AoU2HighTotalLength) also get short-allele and hemizygous columns from Danzi's
-shorter-allele tables (SHORT_ALLELE_TABLE_BY_DATASET_NAME), which summarize one allele per sample: the 99th percentile
-and max of the shorter allele (ShortAllele99thPercentile, ShortAlleleMax), from the row of the same TRID as the locus's
-other statistics, and on chrX and chrY, where those tables hold the male (hemizygous) calls, the same values as
-HemiAllele99thPercentile and HemiAlleleMax. The midCov tier has no shorter-allele tables.
+shorter-allele tables (SHORT_ALLELE_TABLE_BY_DATASET_NAME), which summarize one allele per sample: the min, mode,
+standard deviation, median, 99th percentile, max and number of the shorter alleles (ShortAllele* columns), from the row
+of the same TRID as the locus's other statistics, and on chrX and chrY, where those tables hold the male (hemizygous)
+calls, the same values as HemiAllele* columns. The midCov tier has no shorter-allele tables.
 
 Sizes are converted to repeats as for AoU1: the min, mode, median, 99th percentile and max are divided by the locus's
 motif length and rounded down, and the standard deviation is divided by the motif length. The standard deviation is
@@ -56,8 +56,8 @@ import pandas as pd
 
 from str_analysis.utils.canonical_repeat_unit import compute_canonical_motif
 
-from AoU_LPS_row_to_locus_assignment import assign_lps_rows_to_the_locus_with_their_motif, explode_trids_into_loci, \
-    map_unique_values
+from AoU_LPS_row_to_locus_assignment import assign_lps_rows_to_the_loci_with_their_motif, \
+    compute_trid_chrom_start_and_end, compute_variation_cluster_span, explode_trids_into_loci, map_unique_values
 
 # The stdev ranking that the loader also uses for the other population datasets
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "bigquery-proxy"))
@@ -101,8 +101,8 @@ def compute_trid_span(trid):
     Returns:
         int
     """
-    starts_and_ends = [locus_id.split("-")[1:3] for locus_id in trid.split(",")]
-    return max(int(end) for _, end in starts_and_ends) - min(int(start) for start, _ in starts_and_ends)
+    _, start, end = compute_trid_chrom_start_and_end(trid)
+    return end - start
 
 
 def read_table_without_duplicate_rows(path, columns):
@@ -178,7 +178,7 @@ def assign_lps_rows_to_loci(lps_per_motif_stats, called_alleles_by_trid):
         ValueError: if a TRID of the LPS table has no number of called alleles, or more than one.
     """
     # A row with one allele (or none with a standard deviation) can't describe the cohort
-    df = assign_lps_rows_to_the_locus_with_their_motif(
+    df = assign_lps_rows_to_the_loci_with_their_motif(
         lps_per_motif_stats[lps_per_motif_stats["std"].notna()], called_alleles_by_trid)
 
     # The narrowest TRID first, and of TRIDs with the same span, the locus's own TRID (False sorts before True)
@@ -219,6 +219,33 @@ def assign_total_length_rows_to_loci(allele_length_stats):
     return df.drop(columns=["is_single_locus", "trid_span"])
 
 
+def convert_size_statistics_to_repeats(size_statistics, num_alleles, motif_length):
+    """Converts the size statistics of Danzi's tables from base pairs to repeats.
+
+    The min, mode, median, 99th percentile and max are divided by the motif length and rounded down, and the standard
+    deviation is divided by the motif length.
+
+    Args:
+        size_statistics: table with the SIZE_STATISTIC_COLUMNS, in base pairs, one row per locus. Missing values stay
+            missing.
+        num_alleles: Series of the number of alleles each row summarizes.
+        motif_length: Series of each locus's motif length, with the same index as size_statistics.
+
+    Returns:
+        dict of Series, in the order Min, Mode, Stdev, Median, 99thPercentile, Max, NumCalledAlleles. Min, Mode, Max and
+        NumCalledAlleles are nullable integers.
+    """
+    return {
+        "Min": (size_statistics["0thPercentile"] // motif_length).astype("Int64"),
+        "Mode": (size_statistics["mode"] // motif_length).astype("Int64"),
+        "Stdev": size_statistics["std"] / motif_length,
+        "Median": size_statistics["50thPercentile"] // motif_length,
+        "99thPercentile": size_statistics["99thPercentile"] // motif_length,
+        "Max": (size_statistics["100thPercentile"] // motif_length).astype("Int64"),
+        "NumCalledAlleles": num_alleles.astype("Int64"),
+    }
+
+
 def convert_to_repeats_and_rank_stdev_by_motif(df):
     """Converts the statistics of each locus from base pairs to repeats and ranks the standard deviations.
 
@@ -226,23 +253,18 @@ def convert_to_repeats_and_rank_stdev_by_motif(df):
         df: one row per LocusId, with the columns LocusId, Motif, TRID, NumCalledAlleles and SIZE_STATISTIC_COLUMNS.
 
     Returns:
-        DataFrame sorted by LocusId, with the columns LocusId, Motif, TRID, MinAllele, ModeAllele, Stdev, Median,
-        99thPercentile, MaxAllele, NumCalledAlleles, StdevRankByMotif, StdevRankTotalNumberByMotif and
-        StdevRankPercentile. All but LocusId, Motif and TRID are loaded into BigQuery under the dataset's prefix.
+        DataFrame sorted by LocusId, with the columns LocusId, Motif, TRID, VariationClusterSpan (the span of the TRID
+        when it's a variation cluster, else empty), MinAllele, ModeAllele, Stdev, Median, 99thPercentile, MaxAllele,
+        NumCalledAlleles, StdevRankByMotif, StdevRankTotalNumberByMotif and StdevRankPercentile. All but LocusId, Motif
+        and TRID are loaded into BigQuery under the dataset's prefix (VariationClusterSpan only for the LPS datasets).
     """
-    motif_length = df["Motif"].str.len()
     result = pd.DataFrame({
         "LocusId": df["LocusId"],
         "Motif": df["Motif"],
         "TRID": df["TRID"],
-        "MinAllele": (df["0thPercentile"] // motif_length).astype(int),
-        "ModeAllele": (df["mode"] // motif_length).astype(int),
-        "Stdev": df["std"] / motif_length,
-        "Median": df["50thPercentile"] // motif_length,
-        "99thPercentile": df["99thPercentile"] // motif_length,
-        "MaxAllele": (df["100thPercentile"] // motif_length).astype(int),
-        "NumCalledAlleles": df["NumCalledAlleles"].astype(int),
-    })
+        "VariationClusterSpan": map_unique_values(df["TRID"], compute_variation_cluster_span),
+        **convert_size_statistics_to_repeats(df, df["NumCalledAlleles"], df["Motif"].str.len()),
+    }).rename(columns={"Min": "MinAllele", "Mode": "ModeAllele", "Max": "MaxAllele"})
     # Ranked after rounding, so that loci with the same distribution get the same rank
     result["StdevRankByMotif"], result["StdevRankTotalNumberByMotif"], result["StdevRankPercentile"] = \
         rank_stdev_among_loci_with_the_same_motif(result["Stdev"].round(STDEV_DECIMAL_PLACES_FOR_COMPARISONS),
@@ -251,40 +273,39 @@ def convert_to_repeats_and_rank_stdev_by_motif(df):
 
 
 def add_short_and_hemizygous_allele_columns(per_locus, short_allele_stats):
-    """Adds the 99th percentile and max of a shorter-allele table, from the row of each locus's TRID.
+    """Adds the statistics of a shorter-allele table, from the row of each locus's TRID.
 
     Each locus gets the shorter-allele row of the same TRID as its other statistics.
 
     Args:
         per_locus: table from convert_to_repeats_and_rank_stdev_by_motif.
-        short_allele_stats: a SHORT_ALLELE_TABLE_BY_DATASET_NAME table, with the columns TRID, N, 99thPercentile and
-            100thPercentile (in base pairs).
+        short_allele_stats: a SHORT_ALLELE_TABLE_BY_DATASET_NAME table from read_table_without_duplicate_rows, with the
+            columns TRID, N and SIZE_STATISTIC_COLUMNS (in base pairs).
 
     Returns:
-        per_locus with the short-allele and hemizygous columns added, in repeats (divided by the motif length and rounded
-        down): ShortAllele99thPercentile and ShortAlleleMax for every locus with a row, and HemiAllele99thPercentile
-        and HemiAlleleMax, the same values, for the loci on chrX and chrY only. Empty for loci with no row, or with
-        more than one different row for their TRID.
+        per_locus with the columns ShortAlleleMin, ShortAlleleMode, ShortAlleleStdev, ShortAlleleMedian,
+        ShortAllele99thPercentile, ShortAlleleMax and ShortAlleleNumCalledAlleles added for every locus with a row,
+        and the HemiAllele* columns, the same values, for the loci on chrX and chrY only. Sizes are in repeats, divided
+        by the motif length and rounded down, as for the dataset's other statistics, and the standard deviation is
+        divided by the motif length. Empty for loci with no row, or with more than one different row for their TRID.
     """
-    df = short_allele_stats.drop_duplicates()
-    chrom = df["TRID"].str.split("-", n=1).str[0]
+    chrom = short_allele_stats["TRID"].str.split("-", n=1).str[0]
     max_alleles = chrom.isin(HEMIZYGOUS_CHROMOSOMES).map(
         {True: MAX_SHORT_ALLELES_ON_HEMIZYGOUS_CHROMOSOMES, False: MAX_SHORT_ALLELES_ON_AUTOSOMES})
-    too_many_alleles = df["N"] > max_alleles
+    too_many_alleles = short_allele_stats["N"] > max_alleles
     print(f"Leaving out {too_many_alleles.sum():,d} shorter-allele rows that count more alleles than there are samples, "
-          f"e.g. {df.loc[too_many_alleles, 'TRID'].head(3).tolist()}")
-    df = drop_loci_with_conflicting_rows(df[~too_many_alleles].rename(columns={"TRID": "LocusId"}),
+          f"e.g. {short_allele_stats.loc[too_many_alleles, 'TRID'].head(3).tolist()}")
+    df = drop_loci_with_conflicting_rows(short_allele_stats[~too_many_alleles].rename(columns={"TRID": "LocusId"}),
                                          "different shorter-allele row for the TRID").set_index("LocusId")
 
-    motif_length = per_locus["Motif"].str.len()
-    short_allele_99th_percentile = per_locus["TRID"].map(df["99thPercentile"]) // motif_length
-    short_allele_max = (per_locus["TRID"].map(df["100thPercentile"]) // motif_length).astype("Int64")
+    # The row of each locus's TRID, in per_locus's order and index
+    rows_of_the_locus_trids = df.reindex(per_locus["TRID"]).set_index(per_locus.index)
+    statistics = convert_size_statistics_to_repeats(
+        rows_of_the_locus_trids, rows_of_the_locus_trids["N"], per_locus["Motif"].str.len())
     is_hemizygous = per_locus["LocusId"].str.split("-", n=1).str[0].isin(HEMIZYGOUS_CHROMOSOMES)
     return per_locus.assign(
-        ShortAllele99thPercentile=short_allele_99th_percentile,
-        ShortAlleleMax=short_allele_max,
-        HemiAllele99thPercentile=short_allele_99th_percentile.where(is_hemizygous),
-        HemiAlleleMax=short_allele_max.where(is_hemizygous),
+        **{f"ShortAllele{statistic}": values for statistic, values in statistics.items()},
+        **{f"HemiAllele{statistic}": values.where(is_hemizygous) for statistic, values in statistics.items()},
     )
 
 
@@ -293,9 +314,8 @@ def add_short_and_hemizygous_allele_columns_if_available(per_locus, dataset_name
     dataset has none (see SHORT_ALLELE_TABLE_BY_DATASET_NAME)."""
     if dataset_name not in SHORT_ALLELE_TABLE_BY_DATASET_NAME:
         return per_locus
-    path = input_dir / SHORT_ALLELE_TABLE_BY_DATASET_NAME[dataset_name]
-    print(f"Reading {path}")
-    short_allele_stats = pd.read_table(path, usecols=["TRID", "N", "99thPercentile", "100thPercentile"])
+    short_allele_stats = read_table_without_duplicate_rows(
+        input_dir / SHORT_ALLELE_TABLE_BY_DATASET_NAME[dataset_name], ["TRID", "N"] + SIZE_STATISTIC_COLUMNS)
     return add_short_and_hemizygous_allele_columns(per_locus, short_allele_stats)
 
 
