@@ -2467,7 +2467,9 @@ gtag('config', 'G-6R8FPBQRFH');
     const AOU_LPS_STDEV_DESCRIPTION = `Allele sizes were computed using the longest pure segment (LPS) as described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>]. It summarizes the alleles whose LPS has the catalog motif.`
     const AOU2_TOTAL_LENGTH_STDEV_DESCRIPTION = 'using the total length of each allele (the TRGT allele length) rather than its longest pure segment: the standard deviation of the total lengths in base pairs, divided by the motif length. For a locus in a variation cluster, it uses the total length of the whole cluster divided by the length of the catalog motif.'
     const AOU_LPS_SUMMARY_NOTE = "The allele size statistics use only the alleles whose LPS has the catalog motif; Total Genotyped Alleles includes every called allele, whatever its LPS motif"
-    const AOU2_TOTAL_LENGTH_SUMMARY_NOTE = 'using the total length of each TRGT allele (or of the whole variation cluster if the locus is inside one)'
+    // The start of the summary statistics table descriptions of the total length datasets (HPRC256:Length and the AoU2
+    // Length datasets)
+    const TOTAL_LENGTH_SUMMARY_DESCRIPTION = 'The total length of each TRGT allele (or variation cluster) divided by motif size'
     const AOU2_DATASETS = [
         {
             prefix: 'AoU2Mid_', label: 'AoU2Mid:LPS', isLps: true,
@@ -2477,7 +2479,7 @@ gtag('config', 'G-6R8FPBQRFH');
         {
             prefix: 'AoU2MidTotalLength_', label: 'AoU2Mid:Length', isLps: false,
             stdevHelpText: `This is the standard deviation of the allele frequency distribution ${AOU2_MID_SAMPLES_DESCRIPTION}, ${AOU2_TOTAL_LENGTH_STDEV_DESCRIPTION} <br />`,
-            summaryDescription: `The same 11,150 AoU phase 2 samples, ${AOU2_TOTAL_LENGTH_SUMMARY_NOTE}`,
+            summaryDescription: `${TOTAL_LENGTH_SUMMARY_DESCRIPTION} in 11,150 AoU phase 2 PacBio samples`,
         },
         {
             prefix: 'AoU2High_', label: 'AoU2High:LPS', isLps: true,
@@ -2487,7 +2489,7 @@ gtag('config', 'G-6R8FPBQRFH');
         {
             prefix: 'AoU2HighTotalLength_', label: 'AoU2High:Length', isLps: false,
             stdevHelpText: `This is the standard deviation of the allele frequency distribution ${AOU2_HIGH_SAMPLES_DESCRIPTION}, ${AOU2_TOTAL_LENGTH_STDEV_DESCRIPTION} <br />`,
-            summaryDescription: `The same 1,145 AoU phase 2 samples, ${AOU2_TOTAL_LENGTH_SUMMARY_NOTE}`,
+            summaryDescription: `${TOTAL_LENGTH_SUMMARY_DESCRIPTION} in 1,145 AoU phase 2 PacBio samples`,
         },
     ]
     const AOU2_STDEV_COLUMNS = AOU2_DATASETS.map(dataset => `${dataset.prefix}Stdev`)
@@ -3383,7 +3385,7 @@ gtag('config', 'G-6R8FPBQRFH');
 
     const SUMMARY_STATS_DATASETS = [
         { prefix: 'HPRC256_', name: 'HPRC256:LPS', description: '256 long-read PacBio samples (depth ~30x) from HPRC genotyped using TRGT followed by TRGT-LPS' },
-        { prefix: 'HPRC256TotalLength_', name: 'HPRC256:Length', description: 'The same 256 HPRC samples, using the total length of each TRGT allele (or of the whole variation cluster if the locus is inside one)' },
+        { prefix: 'HPRC256TotalLength_', name: 'HPRC256:Length', description: `${TOTAL_LENGTH_SUMMARY_DESCRIPTION} in 256 HPRC PacBio samples` },
         { prefix: 'AoU1_', name: 'AoU1:LPS', description: `1,027 long-read PacBio samples (depth ~7-10x) from AoU phase 1 genotyped using TRGT followed by TRGT-LPS. ${AOU_LPS_SUMMARY_NOTE}` },
         ...AOU2_DATASETS.map(dataset => ({ prefix: dataset.prefix, name: dataset.label, description: dataset.summaryDescription })),
         { prefix: 'TenK10K_', name: 'TenK10K Phase 1', description: '1,925 short-read samples from TenK10K genotyped using ExpansionHunter' },
@@ -3431,7 +3433,7 @@ gtag('config', 'G-6R8FPBQRFH');
                 ? `HPRC256:LPS — ${describeHprc256Interval(stratifiedRow['Interval'] || '?', stratifiedRow['VC'])}`
                 : 'HPRC256:LPS',
             description: showIntervalInName
-                ? 'Per-interval stats from the HPRC256 stratified LPS table'
+                ? 'Number of repeats in the longest pure segment of the catalog motif in 256 HPRC PacBio samples'
                 : SUMMARY_STATS_DATASETS.find(d => d.prefix === 'HPRC256_').description,
             sourceRow: {
                 HPRC256_MinAllele: stratifiedRow['Min'],
