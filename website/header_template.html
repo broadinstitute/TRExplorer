@@ -1162,6 +1162,9 @@ gtag('config', 'G-6R8FPBQRFH');
         totalLength: '#fdebd6',
         expansionHunter: '#fdf7d4',
     }
+    // The order of the summary statistics table's rows: the total length datasets, then the LPS datasets, then the
+    // short-read ExpansionHunter datasets, each group in the order of SUMMARY_STATS_DATASETS
+    const SUMMARY_STATS_MEASURES_IN_TABLE_ORDER = ['totalLength', 'lps', 'expansionHunter']
 
     const SUMMARY_STATS_DATASETS = [
         { prefix: 'HPRC256_', name: 'HPRC256:LPS', measure: 'lps', description: '256 long-read PacBio samples (depth ~30x) from HPRC genotyped using TRGT followed by TRGT-LPS' },
@@ -1193,9 +1196,9 @@ gtag('config', 'G-6R8FPBQRFH');
         { suffix: 'Stdev', header: 'Stdev', format: (v) => v?.toFixed(2) ?? '-', highlight: true },
     ]
 
-    // The label of an HPRC256 interval: a variation cluster when the interval has a variation cluster id, or else a
-    // standalone TR
-    const describeHprc256Interval = (interval, variationClusterId) => variationClusterId
+    // The label of a genotyped interval (an HPRC256 TRGT interval, or the variation cluster an AoU LPS row came from): a
+    // variation cluster when the interval is one, or else a standalone TR
+    const describeVariationClusterOrStandaloneTRInterval = (interval, isVariationCluster) => isVariationCluster
         ? `Variation cluster ${interval}`
         : `Standalone TR ${interval}`
 
@@ -1211,7 +1214,7 @@ gtag('config', 'G-6R8FPBQRFH');
             // Only annotate the dataset name with the interval when multiple HPRC256
             // rows are present — otherwise it's redundant clutter.
             name: showIntervalInName
-                ? `HPRC256:LPS — ${describeHprc256Interval(stratifiedRow['Interval'] || '?', stratifiedRow['VC'])}`
+                ? `HPRC256:LPS — ${describeVariationClusterOrStandaloneTRInterval(stratifiedRow['Interval'] || '?', stratifiedRow['VC'])}`
                 : 'HPRC256:LPS',
             description: showIntervalInName
                 ? 'Number of repeats in the longest pure segment of the catalog motif in 256 HPRC PacBio samples'
@@ -1243,12 +1246,14 @@ gtag('config', 'G-6R8FPBQRFH');
         // "Dataset" column only when there are multiple HPRC256 rows side-by-side.
         const useIntervalRows = Array.isArray(hprc256IntervalRows) && hprc256IntervalRows.length > 0
         const showIntervalInName = useIntervalRows && hprc256IntervalRows.length > 1
-        const datasets = useIntervalRows
+        const datasets = (useIntervalRows
             ? [
                 ...hprc256IntervalRows.map(stratifiedRow => buildHprc256IntervalDatasetRow(stratifiedRow, showIntervalInName)),
                 ...SUMMARY_STATS_DATASETS.filter(d => d.prefix !== 'HPRC256_'),
             ]
-            : SUMMARY_STATS_DATASETS
+            : [...SUMMARY_STATS_DATASETS]
+        ).sort((a, b) => SUMMARY_STATS_MEASURES_IN_TABLE_ORDER.indexOf(a.measure) -
+                         SUMMARY_STATS_MEASURES_IN_TABLE_ORDER.indexOf(b.measure))
 
         // Check if any dataset has Stdev data. Read from sourceRow when present
         // (per-interval mode), otherwise from the catalog row.
@@ -1280,8 +1285,13 @@ gtag('config', 'G-6R8FPBQRFH');
                 continue
             }
 
+            // An AoU LPS row whose statistics came from a variation cluster rather than from the locus alone says which
+            const variationClusterSpan = sourceRow[dataset.prefix + 'VariationClusterSpan']
+            const name = variationClusterSpan
+                ? `${dataset.name} — ${describeVariationClusterOrStandaloneTRInterval(variationClusterSpan, true)}`
+                : dataset.name
             html += `<tr>`
-            html += `<td style="background-color: ${SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE[dataset.measure]};"><b style="white-space: nowrap;">${dataset.name}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
+            html += `<td style="background-color: ${SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE[dataset.measure]};"><b style="white-space: nowrap;">${name}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
             for (const col of SUMMARY_STATS_COLUMNS) {
                 const value = sourceRow[dataset.prefix + col.suffix]
                 const bgStyle = col.highlight ? 'background-color: #e8f4fc;' : ''
@@ -3780,7 +3790,7 @@ gtag('config', 'G-6R8FPBQRFH');
         const intervals = window.__HPRC256_INTERVALS || []
         if (intervals.length <= 1) return null
         return intervals.map((iv) =>
-            `<option value="${iv['interval']}"${iv['interval'] === currentValue ? ' selected' : ''}>${describeHprc256Interval(iv['interval'], iv['vc'])}</option>`
+            `<option value="${iv['interval']}"${iv['interval'] === currentValue ? ' selected' : ''}>${describeVariationClusterOrStandaloneTRInterval(iv['interval'], iv['vc'])}</option>`
         ).join('')
     }
 
