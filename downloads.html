@@ -24,9 +24,9 @@
     <tbody>
     <tr class="ui table row" style="vertical-align: top;">
         <td style="white-space: nowrap; font-weight: bold;">Catalog Annotations</td>
-        <td style="text-align: center; font-weight: bold;">v2.0</td>
-        <td style="text-align: center">2026-10-15</td>
-        <td style="vertical-align: top;">Annotations for the TRExplorer v2.0 catalog<br />
+        <td style="text-align: center; font-weight: bold;">v2.1</td>
+        <td style="text-align: center">2026-12-02</td>
+        <td style="vertical-align: top;">Annotations for the TRExplorer v2.1 catalog<br />
             <br />
             <a href="#" class="show-details-button" id="show-details-for-2025-10-21">Show details</a>
             <div class="show-details-content" id="details-for-2025-10-21" style="display: none;">
@@ -50,7 +50,7 @@
                         <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">HPRC256_AlleleHistogram</a><br/>
                     </td>
                     <td style="vertical-align: top;">HPRC256 long-read dataset (see FAQ for details). These values represent numbers of repeats rather than base pairs.</td>
-                    <td style="text-align: center; vertical-align: top;">99.98%</td>
+                    <td style="text-align: center; vertical-align: top;">98.9%</td>
                 </tr>
                 <tr class="ui table row">
                     <td style="vertical-align: top;">
@@ -61,7 +61,59 @@
                         <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">HPRC256TotalLength_AlleleHistogram</a><br/>
                     </td>
                     <td style="vertical-align: top;">HPRC256 long-read dataset, using the total length of each allele rather than its longest pure segment (LPS) as in the HPRC256_ fields (see FAQ for details). These values represent numbers of repeats rather than base pairs.</td>
-                    <td style="text-align: center; vertical-align: top;">99.98%</td>
+                    <td style="text-align: center; vertical-align: top;">98.9%</td>
+                </tr>
+                <tr class="ui table row">
+                    <td style="vertical-align: top;">
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">HPRC256_ReferenceLPSRepeatCount</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">HPRC256_MethylationInterval</a><br/>
+                    </td>
+                    <td style="vertical-align: top;">The longest pure segment (LPS) of the motif in the hg38 reference sequence, measured the same way as the HPRC256 alleles, and the TRGT catalog interval that the HPRC256 methylation data comes from.</td>
+                    <td style="text-align: center; vertical-align: top;">98.9%</td>
+                </tr>
+                <tr class="ui table row">
+                    <td style="vertical-align: top;">
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2HighTotalLength_Stdev</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2HighTotalLength_Median</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2HighTotalLength_99thPercentile</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2HighTotalLength_ModeAllele</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2HighTotalLength_ShortAlleleMax</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2HighTotalLength_HemiAlleleMax</a><br/>
+                    </td>
+                    <td style="vertical-align: top;">AoU2High (All of Us phase 2) long-read dataset of 1,145 high-coverage genomes, using the total length of each allele rather than its longest pure segment (LPS) as in the AoU2High_ fields (see FAQ for details). The ShortAllele and HemiAllele fields describe each sample's shorter allele, and the male samples' alleles on chrX and chrY. These values represent numbers of repeats rather than base pairs.</td>
+                    <td style="text-align: center; vertical-align: top;">97.1%</td>
+                </tr>
+                <tr class="ui table row">
+                    <td style="vertical-align: top;">
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2MidTotalLength_Stdev</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2MidTotalLength_Median</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2MidTotalLength_99thPercentile</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2MidTotalLength_ModeAllele</a><br/>
+                    </td>
+                    <td style="vertical-align: top;">AoU2Mid (All of Us phase 2) long-read dataset of 11,150 mid-coverage genomes, using the total length of each allele rather than its longest pure segment (LPS) as in the AoU2Mid_ fields (see FAQ for details). These values represent numbers of repeats rather than base pairs.</td>
+                    <td style="text-align: center; vertical-align: top;">97.0%</td>
+                </tr>
+                <tr class="ui table row">
+                    <td style="vertical-align: top;">
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2Mid_Stdev</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2Mid_Median</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2Mid_99thPercentile</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2Mid_ModeAllele</a><br/>
+                    </td>
+                    <td style="vertical-align: top;">AoU2Mid (All of Us phase 2) long-read dataset of 11,150 mid-coverage genomes (see FAQ for details). These values represent numbers of repeats rather than base pairs.</td>
+                    <td style="text-align: center; vertical-align: top;">90.7%</td>
+                </tr>
+                <tr class="ui table row">
+                    <td style="vertical-align: top;">
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2High_Stdev</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2High_Median</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2High_99thPercentile</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2High_ModeAllele</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2High_ShortAlleleMax</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU2High_HemiAlleleMax</a><br/>
+                    </td>
+                    <td style="vertical-align: top;">AoU2High (All of Us phase 2) long-read dataset of 1,145 high-coverage genomes (see FAQ for details). The ShortAllele and HemiAllele fields describe each sample's shorter allele, and the male samples' alleles on chrX and chrY. These values represent numbers of repeats rather than base pairs.</td>
+                    <td style="text-align: center; vertical-align: top;">90.7%</td>
                 </tr>
                 <tr class="ui table row">
                     <td style="vertical-align: top;">
@@ -72,8 +124,8 @@
                         <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU1_OE_Length</a><br/>
                         <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">AoU1_OE_LengthPercentile</a><br/>
                     </td>
-                    <td style="vertical-align: top;">AoU1 (All of Us phase 1) long-read dataset of 1,027 genomes (see FAQ for details). The files below were made before this dataset was renamed from AoU1027 to AoU1, so in them these fields are named AoU1027_ instead of AoU1_ (e.g. AoU1027_Stdev). These values represent numbers of repeats rather than base pairs.</td>
-                    <td style="text-align: center; vertical-align: top;">78.4%</td>
+                    <td style="vertical-align: top;">AoU1 (All of Us phase 1) long-read dataset of 1,027 genomes (see FAQ for details). These values represent numbers of repeats rather than base pairs.</td>
+                    <td style="text-align: center; vertical-align: top;">77.5%</td>
                 </tr>
                 <tr class="ui table row">
                     <td style="vertical-align: top;">
@@ -84,7 +136,7 @@
                         <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">TenK10K_AlleleHistogram</a><br/>
                     </td>
                     <td style="vertical-align: top;">TenK10K Phase 1 short-read dataset (see FAQ for details). These values represent numbers of repeats rather than base pairs.</td>
-                    <td style="text-align: center; vertical-align: top;">43.9%</td>
+                    <td style="text-align: center; vertical-align: top;">43.5%</td>
                 </tr>
                 <tr class="ui table row">
                     <td style="vertical-align: top;">
@@ -94,7 +146,22 @@
                         <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">SpliceAI_DeltaScoreByRepeatCount</a><br/>
                     </td>
                     <td style="vertical-align: top;">SpliceAI delta scores for simulated repeat expansions and contractions, with allele sizes chosen from the HPRC256 allele size distribution. Only TRs within GENCODE v50 basic transcripts with at least 2 distinct HPRC256 allele sizes were scored.</td>
-                    <td style="text-align: center; vertical-align: top;">37.0%</td>
+                    <td style="text-align: center; vertical-align: top;">36.6%</td>
+                </tr>
+                <tr class="ui table row">
+                    <td style="vertical-align: top;">
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">UCSC_SegDupMaxSequenceIdentity</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">Vollger2022_SegDupMaxSequenceIdentity</a><br/>
+                    </td>
+                    <td style="vertical-align: top;">The highest sequence identity among the segmental duplications (segdups) that overlap the TR, from UCSC's genomicSuperDups track and from [<a href="https://doi.org/10.1126/science.abj6965" target="_blank">Vollger 2022</a>]. The closer it is to 1, the harder it is to tell which copy a sequencing read came from, especially for short reads.</td>
+                    <td style="text-align: center; vertical-align: top;">6.5%</td>
+                </tr>
+                <tr class="ui table row">
+                    <td style="vertical-align: top;">
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">CentromereAndSatelliteRegion</a><br/>
+                    </td>
+                    <td style="vertical-align: top;">The class of the centromeric or pericentromeric satellite region that overlaps the TR (for example a human satellite 3 array, or the alpha satellite array where the centromere forms), from the Miga lab's centromeric satellite annotation [<a href="https://github.com/hloucks/CenSatData" target="_blank">CenSatData</a>].</td>
+                    <td style="text-align: center; vertical-align: top;">3.6%</td>
                 </tr>
                 <tr class="ui table row">
                     <td style="vertical-align: top;">
@@ -107,9 +174,11 @@
                     <td style="vertical-align: top;">
                         <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">Tanudisastro2024_SignificantCellTypes</a><br/>
                         <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">Tanudisastro2024_MinPvalue</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">Tanudisastro2024_FineMappingMaxPIP</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">Tanudisastro2024_<wbr>ChromatinAccessibilityCellTypes</a><br/>
                     </td>
-                    <td style="vertical-align: top;">Immune cell types with significant sc-eTR associations from [<a href="https://www.biorxiv.org/content/10.1101/2024.11.02.621562" target="_blank">Tanudisastro 2024</a>].</td>
-                    <td style="text-align: center; vertical-align: top;">0.9%</td>
+                    <td style="vertical-align: top;">Immune cell types with significant sc-eTR associations from [<a href="https://doi.org/10.1038/s41586-026-10438-2" target="_blank">Tanudisastro 2026</a>], the fine-mapping probability that the TR is the variant causing the expression change, and the cell types in which the TR's length is also associated with chromatin accessibility nearby.</td>
+                    <td style="text-align: center; vertical-align: top;">1.0%</td>
                 </tr>
                 <tr class="ui table row">
                     <td style="vertical-align: top;">
@@ -129,29 +198,48 @@
                     <td style="vertical-align: top;">Massively parallel reporter assay (MPRA) of promoter STRs in HEK293T cells from [<a href="https://www.biorxiv.org/content/10.1101/2025.09.14.676153" target="_blank">Zhang et al. 2025</a>], testing whether changing the repeat copy number changes reporter expression.</td>
                     <td style="text-align: center; vertical-align: top;">0.5%</td>
                 </tr>
+                <tr class="ui table row">
+                    <td style="vertical-align: top;">
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">PseudoautosomalRegion</a><br/>
+                    </td>
+                    <td style="vertical-align: top;">The pseudoautosomal region of chrX (PAR1 or PAR2) that contains the TR. Unlike TRs in the rest of chrX, these have two copies in male genomes.</td>
+                    <td style="text-align: center; vertical-align: top;">0.2%</td>
+                </tr>
+                <tr class="ui table row">
+                    <td style="vertical-align: top;">
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">Garg2019_<wbr>AutismDMRMethylationChange</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">Garg2019_AutismDMRDetails</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">Garg2019_<wbr>SchizophreniaDMRMethylationChange</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">Garg2019_<wbr>SchizophreniaDMRDetails</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">Garg2020_NumIndividualsWithDMR</a><br/>
+                        <a href="https://docs.google.com/spreadsheets/d/1w8XVyfFBW6IC5lDnn3nmp1AGwqARor777g31Y3loO-E/edit?usp=sharing" target="_blank">Garg2020_DMRDetails</a><br/>
+                    </td>
+                    <td style="vertical-align: top;">TRs that overlap rare DMRs (differentially methylated regions, where one person's DNA methylation in blood is far outside the range seen in controls) found in autism or schizophrenia by [<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6801017/" target="_blank">Garg 2019</a>], and TRs that overlap the CG-rich TRs next to rare hypermethylated DMRs that [<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7536611/" target="_blank">Garg 2020</a>] predicted to be unstable. Only TRs whose repeat contains CpG sites are annotated.</td>
+                    <td style="text-align: center; vertical-align: top;">0.008%</td>
+                </tr>
             </table>
             </div>
         </td>
         <td style="text-align: left; vertical-align: top;">
             <div style="padding-top: 2px">
-                <b><a href="https://storage.googleapis.com/tandem-repeat-catalog/v2.0/TR_catalog.5599658_loci.20261016_141520.json.gz" target="_blank"><i class="download icon"></i> &nbsp; JSON</a></b>
+                <b><a href="https://storage.googleapis.com/tandem-repeat-catalog/v2.1/TR_catalog.5660978_loci.20261202_090500.json.gz" target="_blank"><i class="download icon"></i> &nbsp; JSON</a></b>
             </div>
             <div style="padding-top: 10px">
-                <b><a href="https://storage.googleapis.com/tandem-repeat-catalog/v2.0/TR_catalog.5599658_loci.20261016_142302.tsv.gz" target="_blank"><i class="download icon"></i> &nbsp; TSV</a></b>
+                <b><a href="https://storage.googleapis.com/tandem-repeat-catalog/v2.1/TR_catalog.5660978_loci.20261202_090530.tsv.gz" target="_blank"><i class="download icon"></i> &nbsp; TSV</a></b>
             </div>
             <div style="padding-top: 10px">
-                <b><a href="https://storage.googleapis.com/tandem-repeat-catalog/v2.0/TR_catalog.5599658_loci.20261016_142302.tsv.gz.tbi" target="_blank" style="white-space: nowrap"><i class="download icon"></i> &nbsp; TSV index</a></b>
+                <b><a href="https://storage.googleapis.com/tandem-repeat-catalog/v2.1/TR_catalog.5660978_loci.20261202_090530.tsv.gz.tbi" target="_blank" style="white-space: nowrap"><i class="download icon"></i> &nbsp; TSV index</a></b>
             </div>
         </td>
         <td style="text-align: right">
             <div style="padding-top: 2px">
+                2.9 Gb
+            </div>
+            <div style="padding-top: 10px">
                 1.9 Gb
             </div>
             <div style="padding-top: 10px">
-                1.4 Gb
-            </div>
-            <div style="padding-top: 10px">
-                1.8 Mb
+                1.9 Mb
             </div>
         </td>
     </tr>

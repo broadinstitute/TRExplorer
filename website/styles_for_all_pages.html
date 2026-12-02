@@ -8,6 +8,11 @@
 
     #header-stripe {
         background-color: #1b1c1d;
+        /* When the page is wider than the window (e.g. a wide search results table), paint the same black past the
+           stripe's right edge, so it covers the full width of the page. Unlike a wider stripe, the shadow doesn't change
+           the layout or the scroll width, and the clip-path keeps it from spreading above, below and to the left. */
+        box-shadow: 0 0 0 10000px #1b1c1d;
+        clip-path: inset(0 -10000px 0 0);
         color: white;
         text-decoration: none;
         padding-top: 20px;
