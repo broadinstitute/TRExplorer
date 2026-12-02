@@ -3382,12 +3382,20 @@ gtag('config', 'G-6R8FPBQRFH');
         `
     }
 
+    // The background color of each dataset's cell in the summary statistics table's Dataset column, by how its allele
+    // sizes were measured: long-read longest pure segment (LPS), long-read total length, or short-read ExpansionHunter
+    const SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE = {
+        lps: '#e6f4ea',
+        totalLength: '#fdebd6',
+        expansionHunter: '#fdf7d4',
+    }
+
     const SUMMARY_STATS_DATASETS = [
-        { prefix: 'HPRC256_', name: 'HPRC256:LPS', description: '256 long-read PacBio samples (depth ~30x) from HPRC genotyped using TRGT followed by TRGT-LPS' },
-        { prefix: 'HPRC256TotalLength_', name: 'HPRC256:Length', description: `${TOTAL_LENGTH_SUMMARY_DESCRIPTION} in 256 HPRC PacBio samples` },
-        { prefix: 'AoU1_', name: 'AoU1:LPS', description: `1,027 long-read PacBio samples (depth ~7-10x) from AoU phase 1 genotyped using TRGT followed by TRGT-LPS. ${AOU_LPS_SUMMARY_NOTE}` },
-        ...AOU2_DATASETS.map(dataset => ({ prefix: dataset.prefix, name: dataset.label, description: dataset.summaryDescription })),
-        { prefix: 'TenK10K_', name: 'TenK10K Phase 1', description: '1,925 short-read samples from TenK10K genotyped using ExpansionHunter' },
+        { prefix: 'HPRC256_', name: 'HPRC256:LPS', measure: 'lps', description: '256 long-read PacBio samples (depth ~30x) from HPRC genotyped using TRGT followed by TRGT-LPS' },
+        { prefix: 'HPRC256TotalLength_', name: 'HPRC256:Length', measure: 'totalLength', description: `${TOTAL_LENGTH_SUMMARY_DESCRIPTION} in 256 HPRC PacBio samples` },
+        { prefix: 'AoU1_', name: 'AoU1:LPS', measure: 'lps', description: `1,027 long-read PacBio samples (depth ~7-10x) from AoU phase 1 genotyped using TRGT followed by TRGT-LPS. ${AOU_LPS_SUMMARY_NOTE}` },
+        ...AOU2_DATASETS.map(dataset => ({ prefix: dataset.prefix, name: dataset.label, measure: dataset.isLps ? 'lps' : 'totalLength', description: dataset.summaryDescription })),
+        { prefix: 'TenK10K_', name: 'TenK10K Phase 1', measure: 'expansionHunter', description: '1,925 short-read genomes from TenK10K genotyped using ExpansionHunter' },
     ]
 
     // Format number: show as integer (with commas) if it's a whole number, otherwise show 1 decimal place
@@ -3426,6 +3434,7 @@ gtag('config', 'G-6R8FPBQRFH');
     const buildHprc256IntervalDatasetRow = (stratifiedRow, showIntervalInName) => {
         return {
             prefix: 'HPRC256_',
+            measure: 'lps',
             // Only annotate the dataset name with the interval when multiple HPRC256
             // rows are present — otherwise it's redundant clutter.
             name: showIntervalInName
@@ -3499,7 +3508,7 @@ gtag('config', 'G-6R8FPBQRFH');
             }
 
             html += `<tr>`
-            html += `<td><b style="white-space: nowrap;">${dataset.name}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
+            html += `<td style="background-color: ${SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE[dataset.measure]};"><b style="white-space: nowrap;">${dataset.name}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
             for (const col of SUMMARY_STATS_COLUMNS) {
                 const value = sourceRow[dataset.prefix + col.suffix]
                 const bgStyle = col.highlight ? 'background-color: #e8f4fc;' : ''
