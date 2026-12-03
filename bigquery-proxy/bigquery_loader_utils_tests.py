@@ -7,8 +7,10 @@ import unittest
 from bigquery_loader_utils import build_fill_sql, build_staging_rows, compute_interval_span, \
     compute_longest_pure_segment_repeat_count, compute_reference_lps_repeat_count_in_interval, \
     get_catalog_column_schema_fields, get_garg_2019_and_2020_column_values, get_tanudisastro_2024_column_values, \
-    get_zhang_2025_column_values, parse_all_samples_distribution_column, read_staging_rows_from_annotated_catalog_field
-from global_constants import GARG_2019_AND_2020_COLUMN_NAMES, TANUDISASTRO_2024_COLUMN_NAMES, ZHANG_2025_COLUMN_NAMES
+    get_zhang_2025_column_values, parse_all_samples_distribution_column, parse_hprc256_motif_frequencies_tsv, \
+    read_staging_rows_from_annotated_catalog_field
+from global_constants import GARG_2019_AND_2020_COLUMN_NAMES, HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, \
+    TANUDISASTRO_2024_COLUMN_NAMES, ZHANG_2025_COLUMN_NAMES
 
 
 class ComputeLongestPureSegmentRepeatCountTests(unittest.TestCase):
@@ -74,6 +76,71 @@ class ParseAllSamplesDistributionColumnTests(unittest.TestCase):
             "L1": {"distribution": "narrow", "interval": "1:100-150"},
             "L2": {"distribution": "fallback", "interval": "1:300-400"},
         })
+
+
+class ParseHprc256MotifFrequenciesTsvTests(unittest.TestCase):
+
+    HEADER = "\t".join(["LocusId", "interval"] + HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES)
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def write_tsv(self, lines):
+        path = os.path.join(self.temp_dir.name, "motif_frequencies.tsv.gz")
+        with gzip.open(path, "wt") as f:
+            f.write("\n".join(lines) + "\n")
+        return path
+
+    def test_keeps_only_the_row_at_the_narrowest_interval_and_returns_ints_for_the_counts(self):
+        path = self.write_tsv([
+            self.HEADER,
+            "21-39511106-39511115-TG\t21:39511100-39511200\tTG:900,TA:10,other:300\t2\t480",
+            "21-39511106-39511115-TG\t21:39511106-39511115\tTG:1845,other:715\t1\t512",
+        ])
+        motif_frequencies_by_locus = parse_hprc256_motif_frequencies_tsv(
+            path, {"21-39511106-39511115-TG": "21:39511106-39511115"})
+        self.assertEqual(motif_frequencies_by_locus, {
+            "21-39511106-39511115-TG": {
+                "HPRC256_MotifFrequencies": "TG:1845,other:715",
+                "HPRC256_NumUniqueMotifs": 1,
+                "HPRC256_NumHaplotypesCountedInMotifFrequencies": 512,
+            },
+        })
+        values = motif_frequencies_by_locus["21-39511106-39511115-TG"]
+        self.assertIsInstance(values["HPRC256_NumUniqueMotifs"], int)
+        self.assertIsInstance(values["HPRC256_NumHaplotypesCountedInMotifFrequencies"], int)
+
+    def test_skips_loci_not_in_the_map_and_loci_with_no_row_at_their_narrowest_interval(self):
+        path = self.write_tsv([
+            self.HEADER,
+            "1-100-130-CAG\t1:100-130\tCAG:500\t1\t500",
+            # not in the map
+            "1-200-230-CAG\t1:200-230\tCAG:400\t1\t400",
+            # its narrowest interval is 1:290-340, which has no row
+            "1-300-330-CAG\t1:300-330\tCAG:300\t1\t300",
+        ])
+        self.assertEqual(set(parse_hprc256_motif_frequencies_tsv(
+            path, {"1-100-130-CAG": "1:100-130", "1-300-330-CAG": "1:290-340"})), {"1-100-130-CAG"})
+
+    def test_exits_on_a_duplicate_locus_id_and_interval(self):
+        path = self.write_tsv([
+            self.HEADER,
+            "1-100-130-CAG\t1:100-130\tCAG:500\t1\t500",
+            "1-100-130-CAG\t1:100-130\tCAG:400\t1\t400",
+        ])
+        with self.assertRaises(SystemExit):
+            parse_hprc256_motif_frequencies_tsv(path, {"1-100-130-CAG": "1:100-130"})
+
+    def test_exits_on_a_wrong_header(self):
+        path = self.write_tsv([
+            "LocusId\tinterval\tHPRC256_MotifFrequencies\tHPRC256_NumUniqueMotifs",
+            "1-100-130-CAG\t1:100-130\tCAG:500\t1",
+        ])
+        with self.assertRaises(SystemExit):
+            parse_hprc256_motif_frequencies_tsv(path, {"1-100-130-CAG": "1:100-130"})
 
 
 class BuildStagingRowsTests(unittest.TestCase):
@@ -200,6 +267,14 @@ class GetCatalogColumnSchemaFieldsTests(unittest.TestCase):
             ("Garg2019_SchizophreniaDMRDetails", "STRING"),
             ("Garg2020_NumIndividualsWithDMR", "INTEGER"),
             ("Garg2020_DMRDetails", "STRING"),
+        ])
+
+    def test_hprc256_motif_frequency_columns_are_declared_in_global_constants(self):
+        self.assertEqual([(field.name, field.field_type) for field in get_catalog_column_schema_fields(
+            HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES)], [
+            ("HPRC256_MotifFrequencies", "STRING"),
+            ("HPRC256_NumUniqueMotifs", "INTEGER"),
+            ("HPRC256_NumHaplotypesCountedInMotifFrequencies", "INTEGER"),
         ])
 
 

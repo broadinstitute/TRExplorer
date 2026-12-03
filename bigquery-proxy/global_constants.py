@@ -1451,6 +1451,34 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "allowExport": True,
         "group": GROUP_ADDITIONAL_LAYERS2,
     },
+
+    # HPRC256 motif counts, from ../data-prep/hprc-lps/compute_HPRC256_motif_frequencies_by_locus_from_TRViz_decompositions.py
+    {
+        "type": "STRING",
+        "name": "HPRC256_MotifFrequencies",
+        "description": "The motifs found in this locus's allele sequences in HPRC256 (256 samples), and how many times each occurs, as motif:count pairs. TRViz splits each allele into pieces using the locus's motif, and each piece is counted once for every haplotype that carries the allele. A piece is listed as its own motif when its length equals the motif's length (motifs up to 4bp), is within 1bp of it (5 to 17bp motifs) or is within 2bp of it (motifs of 18bp or longer). All other pieces are counted together as “other”. At most the 100 most common motifs are listed, and the counts of the rest are added to “other”. Alleles that TRViz skipped (for example, because they were too long) are left out. The counts come from the interval in HPRC256_NarrowestInterval, so for a locus that HPRC256 genotyped only as part of a variation cluster, they cover the whole cluster.",
+        "displayName": "HPRC256 Motif Frequencies",
+        "allowExport": True,
+        "group": GROUP_ADDITIONAL_LAYERS2,
+    },
+    {
+        "type": "INTEGER",
+        "name": "HPRC256_NumUniqueMotifs",
+        "description": "The number of different motifs in HPRC256_MotifFrequencies, not counting “other”. This includes the motifs beyond the 100 that HPRC256_MotifFrequencies lists.",
+        "displayName": "HPRC256 Num Unique Motifs",
+        "allowCustomFilter": True,
+        "allowExport": True,
+        "group": GROUP_ADDITIONAL_LAYERS2,
+    },
+    {
+        "type": "INTEGER",
+        "name": "HPRC256_NumHaplotypesCountedInMotifFrequencies",
+        "description": "The number of HPRC256 haplotypes whose alleles were counted in HPRC256_MotifFrequencies. Alleles that TRViz skipped, and empty alleles, are left out.",
+        "displayName": "HPRC256 Num Haplotypes In Motif Frequencies",
+        "allowCustomFilter": True,
+        "allowExport": True,
+        "group": GROUP_ADDITIONAL_LAYERS2,
+    },
     {
         "type": "INTEGER",
         "name": "IncludeInVamosCatalog",
@@ -1850,6 +1878,13 @@ ZHANG_2025_COLUMN_NAMES = [c["name"] for c in MAIN_BIGQUERY_TABLE_COLUMNS if c["
 # fills in an existing table
 GARG_2019_AND_2020_COLUMN_NAMES = [
     c["name"] for c in MAIN_BIGQUERY_TABLE_COLUMNS if c["name"].startswith(("Garg2019_", "Garg2020_"))]
+
+# The HPRC256 motif frequency columns, which bigquery_loader_utils.parse_hprc256_motif_frequencies_tsv reads from the
+# TSV written by ../data-prep/hprc-lps/compute_HPRC256_motif_frequencies_by_locus_from_TRViz_decompositions.py, for
+# load_bigquery_main_table.py and for add_or_update_hprc256_motif_frequencies_columns_in_catalog_table.py, which fills
+# them in an existing table
+HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES = [
+    "HPRC256_MotifFrequencies", "HPRC256_NumUniqueMotifs", "HPRC256_NumHaplotypesCountedInMotifFrequencies"]
 
 # The HPRC256 columns that add_or_update_hprc256_reference_lps_and_methylation_interval_columns_in_catalog_table.py
 # fills in an existing table

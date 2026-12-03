@@ -93,15 +93,17 @@
     <div class="ui row">
         <div class="four wide column"></div>
         <div class="eight wide column" style="display: flex; justify-content: center">
-            <div id="locus-page-efficient-motifs"></div>
+            <!-- min-width: 0 lets the section shrink to the column's width when its tables are wider, which then scroll
+                 sideways (see generateMotifVariabilitySectionHtml) -->
+            <div id="locus-page-efficient-motifs" style="min-width: 0"></div>
         </div>
         <div class="four wide column"></div>
     </div>
     <div class="ui row">
         <div class="three wide column"></div>
         <div class="ten wide column">
-            <div id="locus-page-hprc256-selected-samples"></div>
             <div id="locus-page-polymorphism-data" style="position: relative; z-index: 100;"></div>
+            <div id="locus-page-hprc256-selected-samples"></div>
         </div>
         <div class="three wide column"></div>
     </div>
@@ -236,6 +238,12 @@
         "RepeatMaskerIntervals",
 
         "VamosMotifFrequencies",
+        "HPRC256_MotifFrequencies",
+        "HPRC256_NumUniqueMotifs",
+        "HPRC256_NumHaplotypesCountedInMotifFrequencies",
+        // Read by the footnote of the HPRC256 motif table, along with LocusId, VariationCluster and
+        // HPRC256_NarrowestInterval
+        "VariationClusterMotifs",
 
         "ReferenceRepeatSequence",
         "ReferenceLeftFlank",
@@ -435,6 +443,60 @@
         return [generateSpliceAISection(row), generateZhang2025MpraSection(row), generateEncode4MpraSection(row)]
     }
 
+    // Returns whether the locus's HPRC256 motif counts come only from its variation cluster, and that cluster contains
+    // repeats with 2 or more different motifs, so that the counts may include a neighboring repeat's units. That is when
+    // HPRC256_NarrowestInterval differs from the locus's own interval and equals its VariationCluster (without "chr"),
+    // and VariationClusterMotifs lists 2 or more different motifs. This is the same rule as
+    // classify_hprc256_narrowest_interval_for_motif_table_footnote in
+    // bigquery-proxy/add_or_update_hprc256_motif_frequencies_columns_in_catalog_table.py.
+    function checkIfHprc256MotifCountsComeFromVariationClusterWithDifferentMotifs(row) {
+        const narrowestInterval = row['HPRC256_NarrowestInterval']
+        // The LocusId is chrom-start_0based-end_1based-motif, and the locus's own interval is chrom:start_0based-end_1based
+        const [chrom, start0based, end1based] = row['LocusId'].split('-')
+        if (!narrowestInterval || narrowestInterval === `${chrom}:${start0based}-${end1based}`) {
+            return false
+        }
+        if (!row['VariationCluster'] || narrowestInterval !== row['VariationCluster'].replace(/^chr/, '')) {
+            return false
+        }
+        const differentVariationClusterMotifs = new Set(
+            (row['VariationClusterMotifs'] || '').split(',').map(motif => motif.trim()).filter(Boolean))
+        return differentVariationClusterMotifs.size >= 2
+    }
+
+    // Returns the Motif Variability section: for each source in MOTIF_FREQUENCY_SOURCES that has counts for this locus
+    // (Vamos first), a table of its motifs under a "Source: ..." caption, or '' when no source has counts. The HPRC256
+    // table gets a footnote when checkIfHprc256MotifCountsComeFromVariationClusterWithDifferentMotifs.
+    //
+    // Each table is in a box that scrolls sideways when the table is wider than the page column (motifs of up to 100bp
+    // are shown in full), so that a wide table neither sticks out of the page nor hides its Frequency column.
+    function generateMotifVariabilitySectionHtml(row) {
+        const sourceSectionHtmls = []
+        for (const source of [MOTIF_FREQUENCY_SOURCES.Vamos, MOTIF_FREQUENCY_SOURCES.HPRC256]) {
+            const tableHtml = computeMotifFrequenciesTableHtml(row, source)
+            if (!tableHtml) continue
+
+            const spacingAboveHtml = sourceSectionHtmls.length > 0 ? ` style='margin-top: 30px'` : ''
+            let html = `<div data-motif-frequencies-source='${source.sourceName}'${spacingAboveHtml}>`
+            html += `<div style='margin-bottom: 10px; text-align: center'>${escapeHtmlText(computeMotifFrequenciesTableCaptionText(row, source))}`
+            html += `<i class='question circle icon link' style='margin-left: 15px;' data-html="${escapeHtmlText(source.helpText)}"></i></div>`
+            html += `<div style='overflow-x: auto'>${centerMotifTableUnlessItIsWiderThanItsScrollingBox(tableHtml)}</div>`
+            if (source === MOTIF_FREQUENCY_SOURCES.HPRC256 && checkIfHprc256MotifCountsComeFromVariationClusterWithDifferentMotifs(row)) {
+                html += `<div style='max-width: 500px; margin: 10px auto 0 auto; color: #555555; font-size: 0.9em; text-align: justify'>`
+                html += `HPRC256 data for this locus comes only from the variation cluster ${escapeHtmlText(row['HPRC256_NarrowestInterval'])}, `
+                html += `which contains repeats with different motifs, so this table may list a neighboring repeat's units as motifs of this locus.</div>`
+            }
+            html += '</div>'
+            sourceSectionHtmls.push(html)
+        }
+        if (sourceSectionHtmls.length === 0) {
+            return ''
+        }
+        return `<div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">` +
+            `<div class='info-font-size'>` +
+            `<div style='font-weight: bold; margin-bottom: 20px; text-align: center'>Motif Variability</div>${sourceSectionHtmls.join('')}</div></div>`
+    }
+
     const displaySearchResults = async () => {
 
         const row = window.searchResults.rows[0]
@@ -496,13 +558,15 @@
         $("#locus-page-row1-box1").html(locusPageRow1Box1)
 
         let locusPageRow1Box2 = '<table class="locus-info-table">'
+        // A locus outside every segdup shows "not in a segdup" rather than a blank value, in gray so that it stands out
+        // less than a value
+        const notInASegdupHtml = `<span style="color: ${NUMERIC_ZERO_COLOR};">not in a segdup</span>`
         locusPageRow1Box2 += [
             ['Gencode Gene', 'GencodeGeneName'], ['Gencode Region', 'GencodeGeneRegion'], ['Gencode Gene Id', 'GencodeGeneId'],
             ['MANE Gene', 'ManeGeneName'], ['MANE Region', 'ManeGeneRegion'], ['MANE Gene Id', 'ManeGeneId'],
             ['MANE Transcript Id', 'ManeTranscriptId'], ['Repeat Masker', 'RepeatMaskerIntervals'],
-            // A locus outside every segdup shows "not in a segdup" rather than a blank value
-            [TABLE_COLUMNS['UCSC_SegDupMaxSequenceIdentity'].displayName, 'UCSC_SegDupMaxSequenceIdentity', 'not in a segdup'],
-            [TABLE_COLUMNS['Vollger2022_SegDupMaxSequenceIdentity'].displayName, 'Vollger2022_SegDupMaxSequenceIdentity', 'not in a segdup'],
+            [TABLE_COLUMNS['UCSC_SegDupMaxSequenceIdentity'].displayName, 'UCSC_SegDupMaxSequenceIdentity', notInASegdupHtml],
+            [TABLE_COLUMNS['Vollger2022_SegDupMaxSequenceIdentity'].displayName, 'Vollger2022_SegDupMaxSequenceIdentity', notInASegdupHtml],
         ].map(([label, columnName, valueWhenEmpty = '']) =>
             buildLocusInfoRowHtml(label, TABLE_COLUMNS[columnName].getValue(row) || valueWhenEmpty, columnName)).join('')
         locusPageRow1Box2 += '</table> <br />'
@@ -534,16 +598,7 @@
             generateSummaryStatsTable(row, hprc256IntervalRows)
         )
 
-        // Generate motif variability section
-        const motifFrequencyTableRows = computeMotifFrequenciesTableRows(row['VamosMotifFrequencies'])
-        let motifFrequencyTableHtml
-        if (motifFrequencyTableRows.length > 1) {
-            motifFrequencyTableHtml = computeMotifFrequenciesTableHtml(motifFrequencyTableRows, true)
-            motifFrequencyTableHtml = `<div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">${motifFrequencyTableHtml}</div>`
-        } else {
-            motifFrequencyTableHtml = ''
-        }
-        $('#locus-page-efficient-motifs').html(motifFrequencyTableHtml)
+        $('#locus-page-efficient-motifs').html(generateMotifVariabilitySectionHtml(row))
 
         // Generate allele frequency charts section (hide sigma summary since we show the table above). The charts of an
         // earlier render (e.g. before Back) are destroyed first, since replacing their canvases doesn't free them.

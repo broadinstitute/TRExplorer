@@ -167,10 +167,11 @@
 
     // The sampleSelection (see the chart builders in utils_for_polymorphism_charts.html) of a stratified chart of the
     // locus page, for the interval and the Population and Sex filter it shows now: a bar or cell with a count from 1 to
-    // HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN lists its samples in its tooltip, selects them when clicked, and is
-    // highlighted when it holds a selected sample. Returns undefined, for a chart without sample selection, before
-    // initializeHprc256SampleSelection has set up this catalog row's selection (e.g. on the search page), for a chart
-    // kind the safety check turned off, or when the locus has no per-sample data at the chart's interval.
+    // HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN lists its samples in its tooltip, selects them when clicked (or clears the
+    // selection when they are exactly the selected samples), and is highlighted when it holds a selected sample.
+    // Returns undefined, for a chart without sample selection, before initializeHprc256SampleSelection has set up this
+    // catalog row's selection (e.g. on the search page), for a chart kind the safety check turned off, or when the
+    // locus has no per-sample data at the chart's interval.
     const getHprc256SampleSelectionOptionsForChart = (chartKind, mainCatalogRow) => {
         const state = HPRC256_SAMPLE_SELECTION_STATE
         if (!state.isInitialized || state.mainCatalogRow !== mainCatalogRow || state.chartKindsTurnedOff.has(chartKind)) {
@@ -184,8 +185,8 @@
         const isDataPointClickable = (dataPoint) => isHprc256CountSelectable(dataPoint.count)
         return {
             isDataPointClickable,
-            onDataPointClick: (dataPoint) =>
-                setHprc256SelectedSampleCodes(listSamplesInDataPoint(dataPoint).map(sample => sample.code)),
+            onDataPointClick: (dataPoint) => selectClickedHprc256SamplesOrClearIfAlreadySelected(
+                listSamplesInDataPoint(dataPoint).map(sample => sample.code)),
             isDataPointHighlighted: (dataPoint) => isDataPointClickable(dataPoint) && shownSampleValues.some(
                 sampleValues => state.selectedSampleCodes.has(sampleValues.sample.code)
                     && countHprc256SampleContributionsToDataPoint(sampleValues, dataPoint) > 0),
@@ -358,30 +359,26 @@
         showHprc256SampleSelectionInAlleleSequencesTable()
     }
 
-    // Splits typed or saved sample ids at commas and whitespace
+    // Called with the codes of the samples that a clicked bar, heatmap cell or Allele Sequences table row holds: clears
+    // the selection when those samples are exactly the selected ones, so that clicking the same bar, cell or row again
+    // deselects them, and otherwise selects them in place of the current selection
+    const selectClickedHprc256SamplesOrClearIfAlreadySelected = (clickedSampleCodes) => {
+        const selectedSampleCodes = HPRC256_SAMPLE_SELECTION_STATE.selectedSampleCodes
+        const clickedSampleCodeSet = new Set(clickedSampleCodes)
+        const areClickedSamplesExactlyTheSelection = clickedSampleCodeSet.size === selectedSampleCodes.size
+            && [...clickedSampleCodeSet].every(sampleCode => selectedSampleCodes.has(sampleCode))
+        setHprc256SelectedSampleCodes(areClickedSamplesExactlyTheSelection ? [] : clickedSampleCodeSet)
+    }
+
+    // Splits the sample ids saved in the page state at commas and whitespace
     const splitHprc256SampleIdsText = (text) => String(text || '').split(/[\s,]+/).filter(sampleId => sampleId)
 
-    // The codes of the given sample ids that are HPRC256 samples, matched without regard to case, and the ids that
-    // aren't: {sampleCodes, unknownSampleIds}
+    // The codes of the given sample ids that are HPRC256 samples, matched without regard to case. Ids that aren't
+    // HPRC256 samples are left out.
     const findHprc256SampleCodesOfIds = (sampleIds) => {
         const codeByUpperCaseSampleId = new Map(HPRC256_SAMPLE_SELECTION_STATE.locusData.intervals[0].samples.map(
             sample => [sample.sampleId.toUpperCase(), sample.code]))
-        return {
-            sampleCodes: sampleIds.map(sampleId => codeByUpperCaseSampleId.get(sampleId.toUpperCase())).filter(code => code),
-            unknownSampleIds: sampleIds.filter(sampleId => !codeByUpperCaseSampleId.has(sampleId.toUpperCase())),
-        }
-    }
-
-    // Adds the samples typed in the panel's text box to the selection, and lists the typed ids that aren't HPRC256
-    // samples
-    const selectHprc256SampleIdsTypedInPanel = () => {
-        const {sampleCodes, unknownSampleIds} = findHprc256SampleCodesOfIds(
-            splitHprc256SampleIdsText($('#hprc256-sample-ids-input').val()))
-        $('#hprc256-unknown-sample-ids-note').text(unknownSampleIds.length > 0
-            ? `Not among the 256 HPRC256 samples: ${unknownSampleIds.join(', ')}`
-            : '')
-        $('#hprc256-sample-ids-input').val('')
-        setHprc256SelectedSampleCodes([...HPRC256_SAMPLE_SELECTION_STATE.selectedSampleCodes, ...sampleCodes])
+        return sampleIds.map(sampleId => codeByUpperCaseSampleId.get(sampleId.toUpperCase())).filter(code => code)
     }
 
     // The panel lists a sample's alleles shortest first in every column. A sample's LPS values and allele sequences are
@@ -492,31 +489,21 @@
             </table>`)
     }
 
-    // Shows the sample selection panel above the locus page's charts: a text box for sample ids with Select and Clear
-    // buttons, and the selected samples table
+    // Shows the sample selection panel below the locus page's last chart: its title and instructions with a Clear
+    // Selection button beside them, and the selected samples table
     const renderHprc256SampleSelectionPanel = () => {
         $('#locus-page-hprc256-selected-samples').html(`
-            <div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">
-                <div style="margin-bottom: 8px;">
-                    <b>Selected HPRC256 Samples</b><br />
-                    <span style="color: #686868;">Click a bar, cell or allele sequence with a count of ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN} or less to select its samples.</span>
-                </div>
-                <div style="display: flex; align-items: center; gap: 0.5em; flex-wrap: wrap;">
-                    <div class="ui small input"><input type="text" id="hprc256-sample-ids-input" placeholder="Sample IDs, e.g. HG01969, NA21309" style="width: 300px;"></div>
-                    <button id="hprc256-select-sample-ids-button" class="ui small button">Select</button>
-                    <button id="hprc256-clear-selected-samples-button" class="ui small button">Clear</button>
-                    <span id="hprc256-unknown-sample-ids-note" style="color: #9f3a38;"></span>
+            <div style="border-top: 1px dashed #ccc; margin-top: 10px; padding: 23px 20px 15px 15px;">
+                <div style="display: flex; align-items: center; gap: 20px; margin-bottom: 8px;">
+                    <div>
+                        <b>Selected HPRC256 Samples</b><br />
+                        <span style="color: #686868;">Click a bar, cell or allele sequence with a count of ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN} or less to select its samples.</span>
+                    </div>
+                    <button id="hprc256-clear-selected-samples-button" class="ui small button" style="flex-shrink: 0;">Clear Selection</button>
                 </div>
                 <div id="hprc256-selected-samples-table" style="margin-top: 10px;"></div>
             </div>`)
-        $('#hprc256-select-sample-ids-button').on('click', selectHprc256SampleIdsTypedInPanel)
-        $('#hprc256-sample-ids-input').on('keydown', (event) => {
-            if (event.key === 'Enter') selectHprc256SampleIdsTypedInPanel()
-        })
-        $('#hprc256-clear-selected-samples-button').on('click', () => {
-            $('#hprc256-unknown-sample-ids-note').text('')
-            setHprc256SelectedSampleCodes([])
-        })
+        $('#hprc256-clear-selected-samples-button').on('click', () => setHprc256SelectedSampleCodes([]))
     }
 
     // The stratified-chart kinds whose catalog value (mainColumn, which describes the interval getCatalogInterval
@@ -569,18 +556,19 @@
         state.locusData = locusData
         state.chartKindsTurnedOff = findHprc256ChartKindsWhoseCatalogValuesDifferFromPerSampleData(mainCatalogRow, locusData)
         state.selectedSampleCodes = new Set(findHprc256SampleCodesOfIds(
-            splitHprc256SampleIdsText(GLOBAL_PAGE_STATE['hprc256_selected_sample_ids'])).sampleCodes)
+            splitHprc256SampleIdsText(GLOBAL_PAGE_STATE['hprc256_selected_sample_ids'])))
         state.isInitialized = true
 
         renderHprc256SampleSelectionPanel()
-        // A click on a selectable Allele Sequences table row selects the samples that have that allele sequence. A
-        // click that ends a text selection (e.g. to copy a sequence) selects nothing.
+        // A click on a selectable Allele Sequences table row selects the samples that have that allele sequence, or
+        // clears the selection when they are exactly the selected samples. A click that ends a text selection (e.g. to
+        // copy a sequence) does nothing.
         $(document).off('click.hprc256sampleselection').on('click.hprc256sampleselection',
             '#decomposed-alleles-table-container tr.hprc256-selectable-allele-row', function() {
                 if (window.getSelection().toString()) return
                 const intervalData = findHprc256IntervalData(getHprc256AlleleSequencesTableInterval(state.mainCatalogRow))
                 const rowId = parseInt(this.dataset.alleleSequenceRowId, 10)
-                setHprc256SelectedSampleCodes(intervalData.samples
+                selectClickedHprc256SamplesOrClearIfAlreadySelected(intervalData.samples
                     .filter(sample => listHprc256SampleAlleleSequenceRowIds(sample).includes(rowId))
                     .map(sample => sample.code))
             })

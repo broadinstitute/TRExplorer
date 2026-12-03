@@ -25,12 +25,10 @@ from pathlib import Path
 
 import pytest
 
+from browser_context_that_answers_requests_locally import get_host, open_browser_context_that_answers_requests_locally
+
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "hprc256"
 FIXTURES = [json.loads(path.read_text()) for path in sorted(FIXTURES_DIR.glob("*.json"))]
-
-# The hosts whose requests go out: the local server of the generated pages, and the CDNs of the page's libraries
-HOSTS_ALLOWED_TO_REACH_THE_NETWORK = {"127.0.0.1", "localhost", "cdn.jsdelivr.net", "cdnjs.cloudflare.com",
-                                      "code.jquery.com"}
 
 # The stratified-chart kinds (keys of HPRC256_STRATIFIED_CHARTS) whose rows come from each live table
 CHART_KINDS_BY_TABLE = {
@@ -75,11 +73,6 @@ async ({locusId, chartKinds, intervals}) => {
 """
 
 
-def get_host(url):
-    """Returns the host name of a URL."""
-    return urllib.parse.urlparse(url).hostname or ""
-
-
 @pytest.fixture(scope="module")
 def page_and_requests(browser, base_url):
     """Opens the generated locus.html once, with every request answered as the module docstring describes.
@@ -89,35 +82,18 @@ def page_and_requests(browser, base_url):
         the network without being allowed to]}.
     """
     service_responses = {fixture["locusId"]: fixture["serviceResponse"] for fixture in FIXTURES}
-    requests = {"answered": [], "escaped": []}
 
-    def answer_request(route):
-        url = route.request.url
-        host = get_host(url)
-        if host in HOSTS_ALLOWED_TO_REACH_THE_NETWORK:
-            route.continue_()
-            return
-        requests["answered"].append(url)
-        if host.endswith("run.app"):
-            locus_id = urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("locusId", [""])[0]
-            body = service_responses.get(locus_id, {
-                "locusId": locus_id, "sampleIdsInCodeOrder": [], "intervals": [], "errors": []})
-            route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-        elif host.endswith("cloudfunctions.net"):
-            route.fulfill(status=200, content_type="application/json", body=json.dumps({"rows": []}))
-        else:
-            route.fulfill(status=200, body="")
+    def answer_lookup_service_request(route):
+        locus_id = urllib.parse.parse_qs(urllib.parse.urlparse(route.request.url).query).get("locusId", [""])[0]
+        body = service_responses.get(locus_id, {
+            "locusId": locus_id, "sampleIdsInCodeOrder": [], "intervals": [], "errors": []})
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
-    def record_request_that_reached_the_network(request):
-        if urllib.parse.urlparse(request.url).scheme in ("http", "https") \
-                and get_host(request.url) not in HOSTS_ALLOWED_TO_REACH_THE_NETWORK \
-                and request.url not in requests["answered"]:
-            requests["escaped"].append(request.url)
+    def answer_query_db_request(route):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"rows": []}))
 
-    context = browser.new_context()
-    context.route("**/*", answer_request)
-    context.on("requestfinished", record_request_that_reached_the_network)
-    context.on("requestfailed", record_request_that_reached_the_network)
+    context, requests = open_browser_context_that_answers_requests_locally(
+        browser, answer_query_db_request, answer_lookup_service_request)
     page = context.new_page()
     page.goto(f"{base_url}/locus.html", wait_until="load")
     page.wait_for_function("typeof buildHprc256StratifiedRowFromLocusData === 'function'")

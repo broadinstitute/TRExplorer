@@ -11,7 +11,7 @@ import re
 import ijson
 from google.cloud import bigquery
 
-from global_constants import MAIN_BIGQUERY_TABLE_COLUMNS
+from global_constants import HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS
 
 PROJECT_ID = "cmg-analysis"
 DATASET_ID = "tandem_repeat_explorer"
@@ -551,6 +551,59 @@ def parse_all_samples_distribution_column(tsv_path, expected_column, narrowest_i
            if narrowest_interval_by_locus is not None else "")
     )
     return result
+
+
+def parse_hprc256_motif_frequencies_tsv(tsv_path, narrowest_interval_by_locus):
+    """Returns each locus's HPRC256 motif frequency columns, from its row of the HPRC256 motif frequencies TSV at its
+    HPRC256_NarrowestInterval.
+
+    The TSV, written by ../data-prep/hprc-lps/compute_HPRC256_motif_frequencies_by_locus_from_TRViz_decompositions.py,
+    has the columns LocusId, interval and HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, and one row per (LocusId, interval),
+    so a LocusId that HPRC256 genotyped in several TRGT intervals has several rows. Keeping only the row at the locus's
+    narrowest interval makes these columns describe the same interval as the catalog row's other HPRC256 columns.
+
+    Only the kept rows are checked for duplicates: a LocusId has one narrowest interval, so a second kept row for it is
+    a second row with the same (LocusId, interval). Checking every row would mean holding millions of keys in memory,
+    and duplicates among the rows that aren't kept can't change the result.
+
+    Args:
+        tsv_path (str): the gzipped TSV
+        narrowest_interval_by_locus (dict): LocusId -> HPRC256_NarrowestInterval
+
+    Returns:
+        dict: LocusId -> {column name: value} for the columns in HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, with ints for
+            HPRC256_NumUniqueMotifs and HPRC256_NumHaplotypesCountedInMotifFrequencies. Loci that are not in
+            narrowest_interval_by_locus, or that have no row at their narrowest interval, are left out.
+
+    Raises:
+        SystemExit: if the header is not exactly LocusId, interval and HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, or if a
+            (LocusId, interval) that is kept appears more than once
+    """
+    expected_header = ["LocusId", "interval"] + HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES
+    motif_frequencies_column, num_unique_motifs_column, num_haplotypes_column = HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES
+    print(f"Parsing HPRC256 motif frequencies from {tsv_path}")
+    motif_frequencies_by_locus = {}
+    num_rows_read = 0
+    with gzip.open(os.path.expanduser(tsv_path), "rt") as f:
+        header = f.readline().rstrip("\n").split("\t")
+        if header != expected_header:
+            raise SystemExit(f"The header of {tsv_path} is {header}, but should be {expected_header}")
+        for line in f:
+            num_rows_read += 1
+            locus_id, interval, motif_frequencies, num_unique_motifs, num_haplotypes = line.rstrip("\n").split("\t")
+            if interval != narrowest_interval_by_locus.get(locus_id):
+                continue
+            if locus_id in motif_frequencies_by_locus:
+                raise SystemExit(f"{tsv_path} has more than one row for LocusId {locus_id} and interval {interval}")
+            motif_frequencies_by_locus[locus_id] = {
+                motif_frequencies_column: motif_frequencies,
+                num_unique_motifs_column: int(num_unique_motifs),
+                num_haplotypes_column: int(num_haplotypes),
+            }
+    print(f"Read {num_rows_read:,d} rows from {tsv_path}, and kept the row at the HPRC256_NarrowestInterval of "
+          f"{len(motif_frequencies_by_locus):,d} of the {len(narrowest_interval_by_locus):,d} loci with an "
+          f"HPRC256_NarrowestInterval")
+    return motif_frequencies_by_locus
 
 
 def compute_longest_pure_segment_repeat_count(sequence, motif):

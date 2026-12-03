@@ -516,6 +516,7 @@ gtag('config', 'G-6R8FPBQRFH');
         ReferenceRepeatPurity: 'The fraction of bases within the TR locus reference sequence that match perfect repeats of the specified motif. For example, CAG.CAG.CAG has purity = 1.0, while CAG.CAA.CAG has purity = 0.89<br /><br /><b>Range:</b> 0 to 1',
         AoU1_OE_LengthPercentile: `Observed / Expected TR length metric from the TR constraint model described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>], displayed as a percentile rank relative to all other TR loci in the catalog`,
         VamosMotifFrequencies: 'Different motifs detected at this locus by the Vamos v2.1 pipeline when applied to 94 HPRC assemblies',
+        HPRC256_MotifFrequencies: MOTIF_FREQUENCY_SOURCES.HPRC256.helpText,
         FlanksAndLocusMappability: 'UCSC 36-mer mappability scores averaged across the TR locus and +/- 150bp of its flanking sequences<br /><br /><b>Range:</b> 0 to 1',
 
         // UI-only columns (not in BigQuery schema)
@@ -2729,14 +2730,28 @@ gtag('config', 'G-6R8FPBQRFH');
         </div>`
     }
 
-    // Sets up the click popups of the .show-popup elements, and the hover popups of the help icons inside them
-    const initShowPopupsWithNestedHelpIcons = () => {
-        $('.show-popup').popup({
+    // Sets up the click popups of the .show-popup elements (by default all of them on the page), and when one opens, the
+    // hover popups of the help icons (.nested-help-icon) and the click popups of the .show-popup elements inside it (e.g.
+    // the full sequence of a truncated motif in a motif table popup).
+    //
+    // These popups close when the mouse leaves them (hoverable), so a popup opened from inside another one is placed
+    // inside the other one's element (inline): the mouse is then still inside the outer popup while it's on the inner
+    // one. An inline popup is positioned relative to its link's nearest positioned ancestor, so such a link has to be in
+    // an element with position: relative (otherwise, in a table cell, the popup is drawn far from its link). The inner
+    // popup is placed under its link when it fits in the window there, and otherwise in the first other position that
+    // fits; if none fits, it's still shown under its link rather than not at all, since it may be inside a part of the
+    // outer popup that scrolls (which Semantic UI doesn't account for), and the outer popup scrolls to show it.
+    const initShowPopupsWithNestedHelpIcons = ($showPopupElements = $('.show-popup'), isInsideAnotherPopup = false) => {
+        $showPopupElements.popup({
             on: 'click',
             hoverable: true,
+            inline: isInsideAnotherPopup,
+            ...(isInsideAnotherPopup ? { position: 'bottom left', lastResort: 'bottom left' } : {}),
+            // Semantic UI calls this with the opened popup element as this
             onVisible: function() {
-                // Initialize any nested help icons (.nested-help-icon) inside this just-opened popup.
-                $(this).popup('get popup').find('.nested-help-icon').popup({ on: 'hover' })
+                const $openedPopup = $(this)
+                $openedPopup.find('.nested-help-icon').popup({ on: 'hover' })
+                initShowPopupsWithNestedHelpIcons($openedPopup.find('.show-popup'), true)
             }
         })
     }
@@ -2992,13 +3007,25 @@ gtag('config', 'G-6R8FPBQRFH');
             getSortColumns: () => ['NonCodingAnnotations'],
             getRequiredColumns: () => ['NonCodingAnnotations'],
         },
+        // The key is the same as before this column was renamed from "Motifs", so that links and saved column selections
+        // that name it keep working
         VamosMotifFrequencies: {
-            displayName: 'Motifs',
+            displayName: 'Motifs (Vamos)',
             defaultSortDirection: 'DESC',
             helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['VamosMotifFrequencies'],
-            getValue: (row) => parseMotifFrequenciesString(row['VamosMotifFrequencies'], 20),
+            getValue: (row) => computeMotifFrequenciesSearchResultsCellHtml(row, MOTIF_FREQUENCY_SOURCES.Vamos),
             getSortColumns: () => ['VamosNumUniqueMotifs', 'VamosMotifFrequencies'],
             getRequiredColumns: () => ['VamosNumUniqueMotifs', 'VamosMotifFrequencies'],
+        },
+        HPRC256_MotifFrequencies: {
+            displayName: 'Motifs (HPRC256)',
+            defaultSortDirection: 'DESC',
+            helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['HPRC256_MotifFrequencies'],
+            getValue: (row) => computeMotifFrequenciesSearchResultsCellHtml(row, MOTIF_FREQUENCY_SOURCES.HPRC256),
+            getSortColumns: () => ['HPRC256_NumUniqueMotifs', 'HPRC256_MotifFrequencies'],
+            // The number of haplotypes is shown in the popup's "Source: HPRC256 (N haplotypes)" caption
+            getRequiredColumns: () => ['HPRC256_NumUniqueMotifs', 'HPRC256_MotifFrequencies',
+                                       'HPRC256_NumHaplotypesCountedInMotifFrequencies'],
         },
         FlanksAndLocusMappability: {
             displayName: 'Mappability',

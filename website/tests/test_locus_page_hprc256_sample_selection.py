@@ -229,7 +229,37 @@ window.hprc256PageTestHelpers = {
             panelHeaders: [...document.querySelectorAll('#hprc256-selected-samples-table thead th')].map(th => th.innerText.trim()),
             panelRows: [...document.querySelectorAll('#hprc256-selected-samples-table tbody tr')].map(
                 tr => [...tr.children].map(td => td.innerText.trim())),
-            unknownSampleIdsNote: document.querySelector('#hprc256-unknown-sample-ids-note')?.textContent ?? null,
+        }
+    },
+
+    // Where the selected samples panel is and what it holds: its place among the locus page's sections, the last
+    // chart above it, its title and instructions, its buttons and text boxes, and the positions (in page coordinates)
+    // of the panel, the last chart, the title and instructions, and the Clear Selection button
+    readSelectionPanelLayout: () => {
+        const panel = document.querySelector('#locus-page-hprc256-selected-samples')
+        const charts = document.querySelector('#locus-page-polymorphism-data')
+        const literatureReview = document.querySelector('#locus-page-literature-review')
+        const isAfter = (element, otherElement) =>
+            !!(otherElement.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
+        const readPagePosition = (element) => {
+            const rect = element.getBoundingClientRect()
+            return {top: rect.top + window.scrollY, bottom: rect.bottom + window.scrollY, left: rect.left, right: rect.right}
+        }
+        const lastChartCanvas = [...charts.querySelectorAll('canvas')].pop()
+        const title = [...panel.querySelectorAll('b')].find(b => b.textContent === 'Selected HPRC256 Samples')
+        const clearButton = panel.querySelector('#hprc256-clear-selected-samples-button')
+        return {
+            isAfterTheCharts: isAfter(panel, charts),
+            isBeforeTheLiteratureReview: isAfter(literatureReview, panel),
+            lastChartColumn: lastChartCanvas.dataset.frequenciesColumn,
+            lastChartTitle: lastChartCanvas.parentElement.querySelector('b').textContent,
+            titleAndInstructions: title ? title.parentElement.innerText.trim().split('\\n') : [],
+            buttonLabels: [...panel.querySelectorAll('button')].map(button => button.innerText.trim()),
+            numTextBoxes: panel.querySelectorAll('input, textarea').length,
+            panelPosition: readPagePosition(panel),
+            lastChartPosition: readPagePosition(lastChartCanvas),
+            titleAndInstructionsPosition: title ? readPagePosition(title.parentElement) : null,
+            clearButtonPosition: clearButton ? readPagePosition(clearButton) : null,
         }
     },
 
@@ -717,13 +747,26 @@ def click_data_point(page, chart_kind, x_label, y_label=None):
     return position["count"]
 
 
-def type_sample_ids(page, text, press_enter=True):
-    """Types sample ids into the panel's text box and selects them with Enter or the Select button."""
-    page.fill("#hprc256-sample-ids-input", text)
-    if press_enter:
-        page.press("#hprc256-sample-ids-input", "Enter")
-    else:
-        page.click("#hprc256-select-sample-ids-button")
+def click_allele_sequences_row(page, row_id):
+    """Clicks the length cell of an Allele Sequences table row, by allele sequence row id."""
+    page.locator(f'#decomposed-alleles-table-container tbody tr[data-allele-sequence-row-id="{row_id}"] td').nth(1).click()
+
+
+def assert_selection_is_cleared(page):
+    """Fails unless nothing is selected: no selected samples in the state, the page state or the URL, no rows in the
+    panel, and no highlights or selection notes in the charts and the Allele Sequences table."""
+    selection = read_selection(page)
+    assert selection["selectedSampleIds"] == []
+    assert selection["pageStateValue"] == ""
+    assert "hprc256ssi" not in selection["urlHash"]
+    assert selection["panelRows"] == []
+    for chart_kind in CHART_KIND_PROPERTIES:
+        reading = read_chart(page, chart_kind)
+        if reading:
+            assert read_highlighted_data_points(page, chart_kind) == [], chart_kind
+            assert reading["selectionNote"] == "", chart_kind
+    table = read_allele_sequences_table(page)
+    assert table["highlightedRowIds"] == [] and table["note"] == ""
 
 
 def select_interval_above_the_charts(page, interval):
@@ -870,9 +913,9 @@ def test_the_87_92_total_length_cell_selects_its_sample_and_highlights_its_449_a
     assert_no_unexpected_requests_and_no_errors(events)
 
 
-def test_clicking_an_allele_sequences_row_selects_its_sample_and_highlights_its_bars(open_site_page):
+def test_clicking_an_allele_sequences_row_selects_its_sample_and_clicking_it_again_clears_the_selection(open_site_page):
     """Clicking a selectable Allele Sequences row that one sample holds selects that sample, highlights the row and
-    highlights the sample's bars and cells."""
+    highlights the sample's bars and cells. Clicking the row again clears the selection."""
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID)
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
     interval = catalog_row["HPRC256_NarrowestInterval"]
@@ -889,50 +932,104 @@ def test_clicking_an_allele_sequences_row_selects_its_sample_and_highlights_its_
         if len(holders) == 1 and any(lps_allele_counts[size] <= MAX_COUNT_OF_A_SELECTABLE_BIN
                                      for size in holders[0]["lps"][0]))
 
-    page.locator(f'#decomposed-alleles-table-container tbody tr[data-allele-sequence-row-id="{row_id}"] td').nth(1).click()
+    click_allele_sequences_row(page, row_id)
     assert read_selection(page)["selectedSampleIds"] == [holder["sampleId"]]
     assert row_id in read_allele_sequences_table(page)["highlightedRowIds"]
     assert read_highlighted_data_points(page, "allele"), "no LPS bar is highlighted"
     assert not find_highlighting_differences(page, EXAMPLE_LOCUS_ID, catalog_row, [holder["sampleId"]])
+
+    click_allele_sequences_row(page, row_id)
+    assert_selection_is_cleared(page)
     assert_no_unexpected_requests_and_no_errors(events)
 
 
-def test_typed_sample_ids_with_an_unknown_one_then_clear(open_site_page):
-    """Typed ids are matched without regard to case and added to the selection, an unknown id is listed, and Clear
-    empties the selection, its URL parameter, the highlights and the notes."""
+@pytest.mark.parametrize("chart_kind, x_label, y_label, sample_id", [
+    ("allele", 85, None, EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE),
+    ("totalLengthBiallelic", "87-92", "87-92", EXAMPLE_LOCUS_SAMPLE_IN_THE_87_92_TOTAL_LENGTH_CELL),
+])
+def test_clicking_the_same_bar_or_cell_twice_clears_the_selection(open_site_page, chart_kind, x_label, y_label,
+                                                                  sample_id):
+    """Clicking a bar or cell selects its one sample, and clicking it again, while its samples are exactly the
+    selection, clears the selection, its URL parameter, the highlights and the notes."""
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID)
-    catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
-    two_samples = [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE, EXAMPLE_LOCUS_SAMPLE_IN_THE_87_92_TOTAL_LENGTH_CELL]
-    sample_ids_in_code_order = LOCUS_FIXTURES_BY_LOCUS_ID[EXAMPLE_LOCUS_ID]["serviceResponse"]["sampleIdsInCodeOrder"]
-    third_sample = next(sample_id for sample_id in sample_ids_in_code_order if sample_id not in two_samples)
-
-    type_sample_ids(page, f"{two_samples[1].lower()}, NOT_A_SAMPLE  {two_samples[0].lower()}")
+    assert click_data_point(page, chart_kind, x_label, y_label) == 1
     selection = read_selection(page)
-    assert selection["selectedSampleIds"] == sorted(two_samples, key=sample_ids_in_code_order.index)
-    assert selection["unknownSampleIdsNote"] == "Not among the 256 HPRC256 samples: NOT_A_SAMPLE"
-    assert [row[0] for row in selection["panelRows"]] == selection["selectedSampleIds"]
-    assert f"hprc256ssi={','.join(selection['selectedSampleIds'])}" in selection["urlHash"]
-    assert page.input_value("#hprc256-sample-ids-input") == ""
-    assert not find_highlighting_differences(page, EXAMPLE_LOCUS_ID, catalog_row, two_samples)
+    assert selection["selectedSampleIds"] == [sample_id]
+    assert f"hprc256ssi={sample_id}" in selection["urlHash"]
 
-    type_sample_ids(page, third_sample, press_enter=False)
-    assert read_selection(page)["selectedSampleIds"] == sorted(
-        two_samples + [third_sample], key=sample_ids_in_code_order.index)
-    assert read_selection(page)["unknownSampleIdsNote"] == ""
+    assert click_data_point(page, chart_kind, x_label, y_label) == 1
+    assert_selection_is_cleared(page)
+
+    # A third click selects the sample again
+    click_data_point(page, chart_kind, x_label, y_label)
+    assert read_selection(page)["selectedSampleIds"] == [sample_id]
+    assert_no_unexpected_requests_and_no_errors(events)
+
+
+def test_clicking_a_bar_whose_samples_include_but_are_not_exactly_the_selection_replaces_it(open_site_page):
+    """When the selection is one of the two samples of a bar, clicking the bar selects both samples rather than
+    clearing the selection, and clicking it again, now that its samples are exactly the selection, clears it."""
+    catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
+    samples = parse_samples_of_interval(EXAMPLE_LOCUS_ID, catalog_row["HPRC256_NarrowestInterval"])
+    allele_size, holders = next(
+        (allele_size, holders) for allele_size in sorted({size for sample in samples for size in sample["lps"][0]})
+        for holders in [[sample["sampleId"] for sample in samples if allele_size in sample["lps"][0]]]
+        if len(holders) == 2 and sum(sample["lps"][0].count(allele_size) for sample in samples) == 2)
+    page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID, f"&hprc256ssi={holders[0]}")
+    assert read_selection(page)["selectedSampleIds"] == [holders[0]]
+
+    assert click_data_point(page, "allele", allele_size) == 2
+    selection = read_selection(page)
+    assert selection["selectedSampleIds"] == holders
+    assert f"hprc256ssi={','.join(holders)}" in selection["urlHash"]
+    assert not find_highlighting_differences(page, EXAMPLE_LOCUS_ID, catalog_row, holders)
+
+    click_data_point(page, "allele", allele_size)
+    assert_selection_is_cleared(page)
+    assert_no_unexpected_requests_and_no_errors(events)
+
+
+def test_the_clear_selection_button_clears_the_selection_and_its_url_parameter(open_site_page):
+    """The panel's Clear Selection button empties the selection, its URL parameter, the panel, the highlights and the
+    notes."""
+    sample_ids = [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE, EXAMPLE_LOCUS_SAMPLE_IN_THE_87_92_TOTAL_LENGTH_CELL]
+    page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID, f"&hprc256ssi={','.join(sample_ids)}")
+    selection = read_selection(page)
+    assert selection["selectedSampleIds"] == sample_ids
+    assert len(selection["panelRows"]) == 2
+    assert read_highlighted_data_points(page, "allele") == [(85, 1)]
 
     page.click("#hprc256-clear-selected-samples-button")
-    selection = read_selection(page)
-    assert selection["selectedSampleIds"] == []
-    assert selection["pageStateValue"] == ""
-    assert "hprc256ssi" not in selection["urlHash"]
-    assert selection["panelRows"] == []
-    for chart_kind in CHART_KIND_PROPERTIES:
-        reading = read_chart(page, chart_kind)
-        if reading:
-            assert read_highlighted_data_points(page, chart_kind) == [], chart_kind
-            assert reading["selectionNote"] == "", chart_kind
-    table = read_allele_sequences_table(page)
-    assert table["highlightedRowIds"] == [] and table["note"] == ""
+    assert_selection_is_cleared(page)
+    assert_no_unexpected_requests_and_no_errors(events)
+
+
+def test_the_panel_is_below_the_last_chart_with_a_clear_selection_button_beside_its_title_and_no_sample_id_box(
+        open_site_page):
+    """The selected samples panel comes after the last HPRC256 chart (the allele methylation heatmap) and before the
+    Literature Review, in the page and on screen. It has its title and instructions with a Clear Selection button in
+    the same row to their right, and no text box for sample ids or other buttons."""
+    page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID)
+    layout = page.evaluate("() => hprc256PageTestHelpers.readSelectionPanelLayout()")
+    assert layout["isAfterTheCharts"]
+    assert layout["isBeforeTheLiteratureReview"]
+    assert layout["lastChartColumn"] == "HPRC256_AlleleSizeAndMethylationDistribution"
+    assert layout["lastChartTitle"] == "Allele Methylation Heatmap from HPRC 256 PacBio samples"
+    assert layout["panelPosition"]["top"] >= layout["lastChartPosition"]["bottom"]
+
+    assert layout["titleAndInstructions"] == [
+        "Selected HPRC256 Samples",
+        f"Click a bar, cell or allele sequence with a count of {MAX_COUNT_OF_A_SELECTABLE_BIN} or less to select its "
+        "samples."]
+    assert layout["buttonLabels"] == ["Clear Selection"]
+    assert layout["numTextBoxes"] == 0
+    title_position = layout["titleAndInstructionsPosition"]
+    button_position = layout["clearButtonPosition"]
+    assert button_position["left"] >= title_position["right"]
+    # In the same row: the button's middle is within the height of the title and instructions
+    assert title_position["top"] <= (button_position["top"] + button_position["bottom"]) / 2 <= title_position["bottom"]
+    assert page.evaluate("""() => ['#hprc256-sample-ids-input', '#hprc256-select-sample-ids-button',
+        '#hprc256-unknown-sample-ids-note'].filter(selector => document.querySelector(selector))""") == []
     assert_no_unexpected_requests_and_no_errors(events)
 
 
@@ -991,12 +1088,11 @@ def test_a_bar_that_shows_3_under_a_filter_but_holds_more_than_5_overall_is_clic
 def test_the_panel_lists_each_lps_value_at_the_position_of_its_own_allele(open_site_page):
     """The panel lists a sample's allele sequence lengths shortest first and its LPS values in that same allele order,
     so a sample whose shorter allele has the larger LPS (HG00096 at the example locus) shows "16, 13", not "13, 16"."""
-    page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID)
+    page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID, "&hprc256ssi=HG00096")
     interval = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))["HPRC256_NarrowestInterval"]
     sample = find_sample(EXAMPLE_LOCUS_ID, interval, "HG00096")
     assert list_lps_alleles_in_panel_order(EXAMPLE_LOCUS_ID, interval, sample) == [16, 13]
 
-    type_sample_ids(page, "HG00096")
     panel_row = read_selection(page)["panelRows"][0]
     # The 83 bp allele has LPS 16 and the 116 bp allele LPS 13 (the variation cluster interval's lengths are 176, 210)
     assert (panel_row[3], panel_row[5]) == ("16, 13", "83, 116")
@@ -1008,8 +1104,7 @@ def test_the_panel_sorts_total_length_and_purity_stored_largest_first(open_site_
     the LPS values and allele sequences: HG00741 at the example locus has total length "33,28" and purity
     "14/0.98,9/0.96" stored largest first, and LPS "9,14" stored smallest first. The panel lists every column smallest
     first."""
-    page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID)
-    type_sample_ids(page, "HG00741")
+    page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID, "&hprc256ssi=HG00741")
     assert read_selection(page)["panelRows"][0][3:8] == ["9, 14", "28, 33", "47, 73", "0.96 (9x), 0.98 (14x)", "-"]
     assert_no_unexpected_requests_and_no_errors(events)
 
@@ -1028,11 +1123,10 @@ def test_the_panel_orders_alleles_of_equal_length_by_lps(open_site_page):
 def test_switching_intervals_keeps_the_selection(open_site_page):
     """Switching the charts' interval to the variation cluster and back keeps the selected sample, in the page state and
     the URL, and moves its highlights, the Allele Sequences table and the panel's values to the shown interval."""
-    page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID)
+    sample_id = EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE
+    page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID, f"&hprc256ssi={sample_id}")
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
     standalone_interval, variation_cluster_interval = find_service_intervals(EXAMPLE_LOCUS_ID)
-    sample_id = EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE
-    type_sample_ids(page, sample_id)
 
     for interval, selected_interval in [(variation_cluster_interval, variation_cluster_interval),
                                         (standalone_interval, None)]:
@@ -1062,7 +1156,6 @@ def test_a_hemizygous_chrX_sample_is_placed_on_the_diagonal_cell_of_its_one_alle
     diagonal is highlighted and lists it in its tooltip, while its allele's bar, which holds more than 5 alleles, isn't
     highlighted."""
     locus_id = CHRX_LOCUS_ID_WITH_HEMIZYGOUS_CALLS
-    page, events = open_locus_page(open_site_page, locus_id)
     catalog_row = read_recorded_row(build_locus_page_recording_path(locus_id))
     interval = catalog_row["HPRC256_NarrowestInterval"]
     samples = parse_samples_of_interval(locus_id, interval)
@@ -1078,10 +1171,10 @@ def test_a_hemizygous_chrX_sample_is_placed_on_the_diagonal_cell_of_its_one_alle
         and 1 <= genotype_counts[(sample["lps"][0][0],) * 2] <= MAX_COUNT_OF_A_SELECTABLE_BIN
         and allele_counts[sample["lps"][0][0]] > MAX_COUNT_OF_A_SELECTABLE_BIN)
     allele_size = sample["lps"][0][0]
+    page, events = open_locus_page(open_site_page, locus_id, f"&hprc256ssi={sample['sampleId']}")
     find_label = build_genotype_cell_labeler(read_chart(page, "biallelic")["xLabels"])
     cell_label = find_label(allele_size)
 
-    type_sample_ids(page, sample["sampleId"])
     assert read_highlighted_data_points(page, "biallelic") == [(cell_label, cell_label, genotype_counts[(allele_size,) * 2])]
     assert read_highlighted_data_points(page, "allele") == []
     assert f"1 only in bars with a count above {MAX_COUNT_OF_A_SELECTABLE_BIN}" \
@@ -1142,25 +1235,28 @@ def test_a_catalog_value_that_differs_from_the_per_sample_data_turns_off_only_th
     assert_no_unexpected_requests_and_no_errors(events)
 
 
-def test_reloading_with_hprc256ssi_restores_the_selection(open_site_page):
-    """The selected samples are kept in the URL's hprc256ssi parameter, and reloading the page selects them again."""
-    page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID)
+def test_opening_or_reloading_with_hprc256ssi_restores_the_selection(open_site_page):
+    """The selected samples are kept in the URL's hprc256ssi parameter, whose ids are matched without regard to case
+    and whose ids that aren't HPRC256 samples are ignored. Opening the page with it, and reloading the page, selects
+    its samples."""
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
     sample_ids = [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE, EXAMPLE_LOCUS_SAMPLE_IN_THE_87_92_TOTAL_LENGTH_CELL]
-    type_sample_ids(page, " ".join(sample_ids))
-    assert f"hprc256ssi={','.join(sample_ids)}" in read_selection(page)["urlHash"]
-
-    page.reload()
-    fail_with_unanswered_requests_when_waiting_times_out(events, lambda: wait_for_locus_page_sample_selection(page))
-    selection = read_selection(page)
-    assert selection["selectedSampleIds"] == sample_ids
-    assert [row[0] for row in selection["panelRows"]] == sample_ids
-    assert read_highlighted_data_points(page, "allele") == [(85, 1)]
-    assert ("87-92", "87-92", 1) in read_highlighted_data_points(page, "totalLengthBiallelic")
-    assert not find_highlighting_differences(page, EXAMPLE_LOCUS_ID, catalog_row, sample_ids)
-    assert sorted(read_allele_sequences_table(page)["highlightedRowIds"]) == \
-        find_expected_highlighted_allele_sequence_row_ids(
-            EXAMPLE_LOCUS_ID, catalog_row["HPRC256_NarrowestInterval"], sample_ids)
+    page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID,
+                                   f"&hprc256ssi={sample_ids[1].lower()},NOT_A_SAMPLE,{sample_ids[0].lower()}")
+    for is_reloaded in [False, True]:
+        if is_reloaded:
+            page.reload()
+            fail_with_unanswered_requests_when_waiting_times_out(
+                events, lambda: wait_for_locus_page_sample_selection(page))
+        selection = read_selection(page)
+        assert selection["selectedSampleIds"] == sample_ids, f"reloaded: {is_reloaded}"
+        assert [row[0] for row in selection["panelRows"]] == sample_ids
+        assert read_highlighted_data_points(page, "allele") == [(85, 1)]
+        assert ("87-92", "87-92", 1) in read_highlighted_data_points(page, "totalLengthBiallelic")
+        assert not find_highlighting_differences(page, EXAMPLE_LOCUS_ID, catalog_row, sample_ids)
+        assert sorted(read_allele_sequences_table(page)["highlightedRowIds"]) == \
+            find_expected_highlighted_allele_sequence_row_ids(
+                EXAMPLE_LOCUS_ID, catalog_row["HPRC256_NarrowestInterval"], sample_ids)
     assert_no_unexpected_requests_and_no_errors(events)
 
 
@@ -1194,7 +1290,8 @@ def test_search_page_polymorphism_dialog_dropdowns_work_and_show_no_selection_co
     assert not differences, f"{len(differences)} differences:\n" + "\n".join(differences[:40])
 
     dialog = page.evaluate("""(container) => ({
-        hasPanel: !!document.querySelector('#locus-page-hprc256-selected-samples, #hprc256-sample-ids-input'),
+        hasPanel: !!document.querySelector(
+            '#locus-page-hprc256-selected-samples, #hprc256-selected-samples-table, #hprc256-clear-selected-samples-button'),
         numCharts: [...document.querySelectorAll(`${container} canvas`)].filter(canvas => Chart.getChart(canvas)).length,
         numChartsWithClickHandlers: [...document.querySelectorAll(`${container} canvas`)]
             .filter(canvas => Chart.getChart(canvas)?.config.options.onClick).length,
