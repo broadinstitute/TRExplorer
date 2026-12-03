@@ -1156,7 +1156,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // Added to the descriptions of a dataset's shorter-allele and hemizygous rows when they measure alleles differently
     // from the dataset's main row: the AoU2High shorter-allele LPS table has the longest pure segment of any motif
     const SHORT_AND_HEMIZYGOUS_ALLELE_ROW_NOTE_BY_PREFIX = {
-        'AoU2High_': ', by the longest pure segment of any motif (not only the catalog motif)',
+        'AoU2High_': '. NOTE: These AoU2High:LPS counts represent the longest pure segment of any motif - not necessarily the catalog motif.',
     }
     // The ShortAllele* and HemiAllele* columns the locus page fetches for the summary statistics table
     const SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS = DATASET_PREFIXES_WITH_SHORT_AND_HEMIZYGOUS_ALLELE_ROWS.flatMap(prefix =>
@@ -1203,7 +1203,8 @@ gtag('config', 'G-6R8FPBQRFH');
             ...(hasValues(shortAlleleSourceRow) && !repeatsTheHemizygousRow ? [{
                 prefix: dataset.prefix, measure: dataset.measure, sourceRow: shortAlleleSourceRow,
                 alleleGroup: 'shorterAllele', name,
-                description: `The shorter allele of each sample${note}`,
+                // The datasets with these rows measure alleles by total length or by longest pure segment (LPS)
+                description: `${dataset.measure === 'totalLength' ? 'The total length' : 'The longest pure segment'} of the shorter allele of each sample${note}`,
             }] : []),
             ...(hasValues(hemizygousAlleleSourceRow) ? [{
                 prefix: dataset.prefix, measure: dataset.measure, sourceRow: hemizygousAlleleSourceRow,
