@@ -1,0 +1,31 @@
+LocusId	why_chosen
+4-93448788-93448861-CCCTT	The example locus: a standalone interval and a variation cluster with 241 unique alleles; its standalone interval has no total-length row because the cluster covers it
+X-104460991-104461000-CAA	chrX outside the pseudoautosomal regions: 119 male samples with one allele each
+X-104461944-104461953-T	chrX with hemizygous calls, at a standalone interval and a variation cluster
+X-3665174-3665184-TG	chrX with hemizygous calls and methylation values
+X-11121-11131-ACC	chrX in the first pseudoautosomal region, where the male samples still have one allele each
+X-25013529-25013565-NGC	Allele sequences that TRViz skipped (an N in the motif) among called alleles
+21-41584171-41584292-CACACATATACACACACAT	A variation cluster with more than one motif (so no purity or methylation rows) and a skipped allele sequence, plus a standalone interval with no calls
+21-43636209-43636269-A	A variation cluster with more than one motif as the locus's only interval: LPS and total-length rows but no purity or methylation rows
+X-7702585-7702594-CT	A variation cluster with more than one motif, plus a standalone interval with a few purity cells and no total-length row
+X-115731659-115731668-TG	A single called allele
+X-143656836-143656845-AT	A single called allele at the standalone interval, whose 4.4 kb variation cluster has no calls
+21-5090617-5090626-GAG	A standalone interval with no total-length row because a called variation cluster covers it
+21-14671542-14671569-TATGTATA	Two intervals with different numbers of called alleles (42 and 512); no total-length row at the standalone interval
+X-144475789-144475799-AT	The variation cluster has no calls, so the total-length row comes from the standalone interval
+21-46699956-46699983-GGGTTA	Two intervals with no calls at all: allele sequences with count 0 (one skipped) and no row in any other table
+21-5448586-5448599-T	One interval with no calls: allele sequences with count 0 and no row in any other table
+21-5288175-5288200-TTTATT	Methylation values only at the variation cluster, not at the narrowest interval
+21-7434398-7434409-A	LPS Mean is 10.625 before rounding: Python rounds the exact half to the even digit (10.62), where toFixed gives 10.63
+21-7685661-7685670-GAA	LPS Mean is 2.125 before rounding (Python 2.12, toFixed 2.13), with only 16 called alleles
+21-6672162-6672174-TG	Total-length Mean is 6.125 before rounding (Python 6.12, toFixed 6.13)
+21-46479697-46479705-T	LPS and total-length Stdev are 0.125 before rounding (Python 0.12, toFixed 0.13)
+21-36335926-36335934-T	Total-length Stdev is 0.125 before rounding (Python 0.12, toFixed 0.13)
+21-28940570-28940579-A	LPS Stdev is 0.125 before rounding (Python 0.12, toFixed 0.13), with methylation values
+21-5010569-5010582-TATT	The first locus of chr21 with calls: 172 called alleles of 512
+X-145367790-145367807-T	Chosen at random (pandas sample, random_state 20261202, among loci under 25 kB with LPS calls)
+21-20145185-20145194-TTC	Chosen at random (as above)
+X-39038428-39038450-AGAATCT	Chosen at random (as above)
+21-39511106-39511115-TG	Chosen at random (as above); two intervals
+X-144697608-144697618-ATA	Chosen at random (as above)
+X-91518724-91518739-TATT	Chosen at random (as above)

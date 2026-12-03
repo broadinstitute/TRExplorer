@@ -59,6 +59,87 @@ def bin_value(v):
     return round(round(v / 0.02) * 0.02, 2)
 
 
+def extract_purity_and_methylation_cells_from_sample_field(sample_field, al_index, ap_index, am_index, motif_length):
+    """Returns the purity and methylation cells that one sample's VCF values add to a record's distributions.
+
+    A cell is ``(repeat_count, binned_value)``: an allele's length in repeats and its AP (purity) or AM
+    (methylation) value rounded to the 0.02 grid by ``bin_value``. These rules decide which alleles of a
+    sample count toward the distributions this script writes, including the unusual ones:
+
+    - The genotype is the first ``:``-separated value of the sample field, whatever FORMAT says (TRGT
+      writes GT first). A genotype of exactly ``.`` or ``./.`` skips the sample. Every other genotype,
+      including a partial one such as ``./1``, goes on to the checks below.
+    - If the sample field has too few ``:``-separated values to reach ``al_index`` or ``ap_index``, the
+      sample is skipped. If it reaches those but not ``am_index``, only its methylation cells are left out.
+    - Alleles are the ``,``-separated AL values, in order. An AL value that ``int()`` rejects (such as
+      ``.``) skips that allele, together with its AP and AM values. Otherwise
+      ``repeat_count = AL // motif_length``.
+    - Allele i gets a purity cell when AP has an i-th value and ``float()`` accepts it (``.`` is rejected).
+    - Allele i gets a methylation cell when ``am_index`` is not None, AM has an i-th value, that value is not
+      ``.``, and ``float()`` accepts it. A missing or rejected AP value does not affect the methylation cell,
+      and vice versa.
+    - An AP or AM value of ``nan`` or ``inf`` passes ``float()`` and then makes ``bin_value`` raise
+      ValueError or OverflowError, which is not caught.
+
+    Args:
+        sample_field (str): one sample's column of a VCF record, for example
+            ``"0/1:51,60:51-51,60-60:10,12:10,12:0(0-50),0(0-60):0.95,0.88:0.1,."``.
+        al_index (int): position of AL among the record's FORMAT keys.
+        ap_index (int): position of AP among the record's FORMAT keys.
+        am_index (int or None): position of AM among the record's FORMAT keys, or None when FORMAT has no AM.
+        motif_length (int): length of the record's motif in bp.
+
+    Returns:
+        tuple: ``(purity_cells, methylation_cells)``, two lists of ``(repeat_count, binned_value)`` tuples
+        (int, float) in AL order. Both lists are empty when the sample is skipped.
+    """
+    parts = sample_field.split(":")
+    gt = parts[0]
+    if gt == "." or gt == "./.":
+        return [], []
+
+    try:
+        al_values = parts[al_index].split(",")
+        ap_values = parts[ap_index].split(",")
+    except IndexError:
+        return [], []
+
+    am_values = None
+    if am_index is not None:
+        try:
+            am_values = parts[am_index].split(",")
+        except IndexError:
+            pass
+
+    purity_cells = []
+    methylation_cells = []
+    for i, al_value in enumerate(al_values):
+        try:
+            al = int(al_value)
+        except ValueError:
+            continue
+
+        repeat_count = al // motif_length
+
+        if i < len(ap_values):
+            try:
+                ap = float(ap_values[i])
+            except ValueError:
+                pass
+            else:
+                purity_cells.append((repeat_count, bin_value(ap)))
+
+        if am_values is not None and i < len(am_values) and am_values[i] != ".":
+            try:
+                am = float(am_values[i])
+            except ValueError:
+                pass
+            else:
+                methylation_cells.append((repeat_count, bin_value(am)))
+
+    return purity_cells, methylation_cells
+
+
 def parse_struc_vc_span(struc, trid, chrom, vcf_start_0based, vcf_end_1based):
     """Returns the VC span for a variation cluster record, or ``""`` for an isolated TR row.
 
@@ -208,50 +289,14 @@ def parse_vcf_and_compute_distributions(input_vcf, sample_index_to_strata, num_l
                 if not strata:
                     continue
 
-                parts = sample_field.split(":")
-                gt = parts[0]
-                if gt == "." or gt == "./.":
-                    continue
-
-                try:
-                    al_values = parts[al_idx].split(",")
-                    ap_values = parts[ap_idx].split(",")
-                except IndexError:
-                    continue
-
-                am_values = None
-                if am_idx is not None:
-                    try:
-                        am_values = parts[am_idx].split(",")
-                    except IndexError:
-                        pass
-
-                for i in range(len(al_values)):
-                    try:
-                        al = int(al_values[i])
-                    except (ValueError, IndexError):
-                        continue
-
-                    repeat_count = al // motif_length
-
-                    try:
-                        ap = float(ap_values[i])
-                    except (ValueError, IndexError):
-                        pass
-                    else:
-                        binned_ap = bin_value(ap)
-                        for stratum in strata:
-                            purity_counters[stratum][(repeat_count, binned_ap)] += 1
-
-                    if am_values is not None and i < len(am_values) and am_values[i] != ".":
-                        try:
-                            am = float(am_values[i])
-                        except ValueError:
-                            pass
-                        else:
-                            binned_am = bin_value(am)
-                            for stratum in strata:
-                                methylation_counters[stratum][(repeat_count, binned_am)] += 1
+                purity_cells, methylation_cells = extract_purity_and_methylation_cells_from_sample_field(
+                    sample_field, al_idx, ap_idx, am_idx, motif_length)
+                for cell in purity_cells:
+                    for stratum in strata:
+                        purity_counters[stratum][cell] += 1
+                for cell in methylation_cells:
+                    for stratum in strata:
+                        methylation_counters[stratum][cell] += 1
 
             rows_processed += 1
             if rows_processed % 100000 == 0:

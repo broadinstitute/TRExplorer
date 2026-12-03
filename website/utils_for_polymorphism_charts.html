@@ -56,6 +56,112 @@
         }
     }
 
+    // The chart builders below take an optional chartData.sampleSelection, which lets the user select the samples in a
+    // bar or cell by clicking it, and marks the bars and cells that hold selected samples. It is an object with:
+    //   isDataPointClickable(dataPoint): whether a click on the data point selects its samples (the cursor is then a
+    //       pointer over it)
+    //   onDataPointClick(dataPoint): called when the user clicks a clickable data point
+    //   isDataPointHighlighted(dataPoint): whether the data point is marked as holding a selected sample (a heatmap
+    //       cell gets a yellow border, a bar gets a yellow outline drawn around it)
+    //   describeDataPoint(dataPoint): extra tooltip lines for the data point ([] for none)
+    // A data point describes one bar or cell, with the count the chart shows:
+    //   allele histogram bar: {kind: 'alleleSizeBar', alleleSize, count}
+    //   genotype heatmap cell: {kind: 'genotypeCell', longAlleleSizeRange: [start, endExclusive],
+    //       shortAlleleSizeRange: [start, endExclusive], count}
+    //   purity or methylation heatmap cell: {kind: 'sizeAndValueCell', repeatCount, value, count}, with value on the
+    //       heatmap's 0.02 grid
+    // isDataPointHighlighted is called again on every chart update or draw, so chart.update('none') redraws the
+    // highlights.
+    const HIGHLIGHTED_DATA_POINT_BORDER_COLOR = 'rgb(255, 196, 0)'
+    const HIGHLIGHTED_DATA_POINT_BORDER_WIDTH = 3
+
+    // Adds a sampleSelection's click, cursor and tooltip callbacks (see above) to a chart's configuration: a click on a
+    // clickable data point calls onDataPointClick, the cursor is a pointer over a clickable data point, and the tooltip
+    // ends with the lines from describeDataPoint. Highlighted data points are marked by
+    // addHighlightBorderToCountMatrixCells or buildHighlightedBarOutlinePlugin.
+    //
+    // Args:
+    //   chartConfig: the configuration of a chart with one dataset, changed in place
+    //   sampleSelection: the callbacks
+    //   getDataPoint: (index of a bar or cell in the dataset) -> its data point
+    const addSampleSelectionToChartConfig = (chartConfig, sampleSelection, getDataPoint) => {
+        // The data point of the bar or cell under the mouse, or null if there is none
+        const getDataPointOfActiveElements = (activeElements) =>
+            activeElements.length > 0 ? getDataPoint(activeElements[0].index) : null
+        chartConfig.options.onClick = (event, activeElements) => {
+            const dataPoint = getDataPointOfActiveElements(activeElements)
+            if (dataPoint && sampleSelection.isDataPointClickable(dataPoint)) {
+                sampleSelection.onDataPointClick(dataPoint)
+            }
+        }
+        chartConfig.options.onHover = (event, activeElements, chart) => {
+            const dataPoint = getDataPointOfActiveElements(activeElements)
+            chart.canvas.style.cursor = dataPoint && sampleSelection.isDataPointClickable(dataPoint) ? 'pointer' : ''
+        }
+        chartConfig.options.plugins.tooltip.callbacks.afterBody = (tooltipItems) =>
+            sampleSelection.describeDataPoint(getDataPoint(tooltipItems[0].dataIndex))
+    }
+
+    // Gives the cells of a count matrix chart (see buildCountMatrixDataset) that hold a selected sample the highlight
+    // border. The other cells keep the dataset's border.
+    //
+    // Args:
+    //   dataset: the dataset from buildCountMatrixDataset, changed in place
+    //   sampleSelection: the callbacks (see above)
+    //   getDataPoint: (index of a cell in the dataset) -> its data point
+    const addHighlightBorderToCountMatrixCells = (dataset, sampleSelection, getDataPoint) => {
+        const isHighlighted = (context) => sampleSelection.isDataPointHighlighted(getDataPoint(context.dataIndex))
+        const {borderColor, borderWidth} = dataset
+        dataset.borderColor = (context) => isHighlighted(context) ? HIGHLIGHTED_DATA_POINT_BORDER_COLOR : borderColor
+        dataset.borderWidth = (context) => isHighlighted(context) ? HIGHLIGHTED_DATA_POINT_BORDER_WIDTH : borderWidth(context)
+    }
+
+    // The outline of a highlighted bar: the space in pixels between the bar and the outline, and the dark edge on each
+    // side of the outline's yellow line, which sets it apart from the white background and from the orange reference
+    // allele bar
+    const HIGHLIGHTED_BAR_OUTLINE_GAP = 1
+    const HIGHLIGHTED_BAR_OUTLINE_DARK_EDGE_WIDTH = 1
+    const HIGHLIGHTED_BAR_OUTLINE_DARK_EDGE_COLOR = 'rgba(0, 0, 0, 0.8)'
+
+    // A Chart.js plugin that draws an outline around each highlighted bar of a bar chart, outside the bar, and leaves
+    // the bar drawn as usual. (A yellow border on the bar itself would fill a narrow bar, which would then look like the
+    // orange reference allele bar.) The outline is drawn after the bars, without the chart area's clipping, and is kept
+    // within the canvas so that it stays visible at the chart's edges. A bar with no height still gets an outline as
+    // tall as its gap and lines. isDataPointHighlighted is called on every draw, so chart.update('none') redraws the
+    // outlines.
+    //
+    // Args:
+    //   sampleSelection: the callbacks (see above)
+    //   getDataPoint: (index of a bar in the dataset) -> its data point
+    //
+    // Returns the plugin, for the chart configuration's plugins list
+    const buildHighlightedBarOutlinePlugin = (sampleSelection, getDataPoint) => ({
+        id: 'highlightedBarOutline',
+        afterDatasetsDraw: (chart) => {
+            const ctx = chart.ctx
+            const outlineLineWidth = HIGHLIGHTED_DATA_POINT_BORDER_WIDTH + 2 * HIGHLIGHTED_BAR_OUTLINE_DARK_EDGE_WIDTH
+            // The distance from a bar's edge to the middle of its outline's lines
+            const outlineOffset = HIGHLIGHTED_BAR_OUTLINE_GAP + outlineLineWidth / 2
+            chart.getDatasetMeta(0).data.forEach((bar, index) => {
+                if (!sampleSelection.isDataPointHighlighted(getDataPoint(index))) return
+                const {x, y, base, width} = bar.getProps(['x', 'y', 'base', 'width'], true)
+                const left = Math.max(outlineLineWidth / 2, x - width / 2 - outlineOffset)
+                const right = Math.min(chart.width - outlineLineWidth / 2, x + width / 2 + outlineOffset)
+                const top = Math.max(outlineLineWidth / 2, Math.min(y, base) - outlineOffset)
+                const bottom = Math.min(chart.height - outlineLineWidth / 2, Math.max(y, base) + outlineOffset)
+                ctx.save()
+                // A dark line under a narrower yellow one leaves a dark edge on each side of the yellow line
+                ctx.lineWidth = outlineLineWidth
+                ctx.strokeStyle = HIGHLIGHTED_BAR_OUTLINE_DARK_EDGE_COLOR
+                ctx.strokeRect(left, top, right - left, bottom - top)
+                ctx.lineWidth = HIGHLIGHTED_DATA_POINT_BORDER_WIDTH
+                ctx.strokeStyle = HIGHLIGHTED_DATA_POINT_BORDER_COLOR
+                ctx.strokeRect(left, top, right - left, bottom - top)
+                ctx.restore()
+            })
+        },
+    })
+
     // The bars of an allele size histogram, one per size from minAlleleSize - 1 to maxAlleleSize + 1, with the reference
     // allele's bar in orange, and the y-axis limit: the power of 10 at or above twice the largest count, divided by 2.
     // Used by the polymorphism dialog's charts and the small charts in the results table.
@@ -89,7 +195,7 @@
 
         destroyExistingChart(thisObj)
 
-        new Chart(thisObj, {
+        const chartConfig = {
             type: 'bar',
             data: {
                 labels: xLabels,
@@ -186,7 +292,15 @@
                     }
                 }
             }
-        })
+        }
+        if (chartData.sampleSelection) {
+            const getDataPoint = (index) => ({kind: 'alleleSizeBar', alleleSize: xLabels[index], count: counts[index]})
+            // A click or hover anywhere in a bar's column counts as one on the bar, so that short bars are easy to click
+            chartConfig.options.interaction = {mode: 'index', intersect: false}
+            chartConfig.plugins = [buildHighlightedBarOutlinePlugin(chartData.sampleSelection, getDataPoint)]
+            addSampleSelectionToChartConfig(chartConfig, chartData.sampleSelection, getDataPoint)
+        }
+        new Chart(thisObj, chartConfig)
 
         thisObj.style.minWidth = chartWidth
 
@@ -223,7 +337,9 @@
     // Args:
     //   data: genotype cells, [{x: long allele size, y: short allele size, v: count}], from parseBiallelicHistogramString
     //
-    // Returns {labels, data}: the labels of both axes, and the (binned) cells in the same form
+    // Returns {labels, data, binSize}: the labels of both axes, the (binned) cells in the same form, and the number of
+    // allele sizes in each bin (1 when the genotypes are not binned). A label "start-end" or an unbinned label start
+    // covers the allele sizes from start to start + binSize, end excluded.
     const binGenotypeCounts = (data, minAlleleSize, maxAlleleSize) => {
         const minSize = minAlleleSize - 1
         const maxSize = maxAlleleSize + 1
@@ -237,7 +353,7 @@
             labels.push(needsBinning ? `${binStart}-${binStart + binSize}` : binStart)
         }
         if (!needsBinning) {
-            return {labels, data}
+            return {labels, data, binSize}
         }
 
         // Add each observed genotype to its bin. Genotypes outside the shown range are left out.
@@ -256,7 +372,7 @@
                 binnedData.push({x: longAlleleLabel, y: shortAlleleLabel, v: binCounts[shortBin][longBin]})
             })
         })
-        return {labels, data: binnedData}
+        return {labels, data: binnedData, binSize}
     }
 
     const createBiallelicHistogramChart = (chartData) => {
@@ -264,12 +380,12 @@
         const chartWidth = chartData.chartWidth
         const axisUnits = chartData.axisUnits
 
-        const {labels, data} = binGenotypeCounts(chartData.data, chartData.minAlleleSize, chartData.maxAlleleSize)
+        const {labels, data, binSize} = binGenotypeCounts(chartData.data, chartData.minAlleleSize, chartData.maxAlleleSize)
 
         destroyExistingChart(thisObj)
 
         // Create the chart
-        new Chart(thisObj, {
+        const chartConfig = {
             type: 'matrix',
             data: {
                 datasets: [buildCountMatrixDataset(data, chartData.fixedMaxCount, labels.length, labels.length)]
@@ -345,7 +461,20 @@
                     }
                 }
             }
-        })
+        }
+        if (chartData.sampleSelection) {
+            // The allele sizes a cell's axis value (a bin label "start-end" or an unbinned allele size) covers
+            const getAlleleSizeRange = (axisValue) => [parseInt(axisValue), parseInt(axisValue) + binSize]
+            const getDataPoint = (index) => ({
+                kind: 'genotypeCell',
+                longAlleleSizeRange: getAlleleSizeRange(data[index].x),
+                shortAlleleSizeRange: getAlleleSizeRange(data[index].y),
+                count: data[index].v,
+            })
+            addHighlightBorderToCountMatrixCells(chartConfig.data.datasets[0], chartData.sampleSelection, getDataPoint)
+            addSampleSelectionToChartConfig(chartConfig, chartData.sampleSelection, getDataPoint)
+        }
+        new Chart(thisObj, chartConfig)
 
         setSquareCanvasSize(thisObj, chartWidth)
     }
@@ -399,7 +528,7 @@
 
         destroyExistingChart(thisObj)
 
-        new Chart(thisObj, {
+        const chartConfig = {
             type: 'matrix',
             data: {
                 datasets: [buildCountMatrixDataset(data, chartData.fixedMaxCount, xLabels.length, yLabels.length)]
@@ -464,7 +593,15 @@
                     legend: { display: false }
                 }
             }
-        })
+        }
+        if (chartData.sampleSelection) {
+            const getDataPoint = (index) => ({
+                kind: 'sizeAndValueCell', repeatCount: data[index].x, value: data[index].y, count: data[index].v,
+            })
+            addHighlightBorderToCountMatrixCells(chartConfig.data.datasets[0], chartData.sampleSelection, getDataPoint)
+            addSampleSelectionToChartConfig(chartConfig, chartData.sampleSelection, getDataPoint)
+        }
+        new Chart(thisObj, chartConfig)
 
         setSquareCanvasSize(thisObj, chartWidth)
     }

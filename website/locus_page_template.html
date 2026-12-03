@@ -26,6 +26,16 @@
         padding-left: 20px;
         justify-content: flex-start;    /* left-align, so the box sits next to the center line */
     }
+
+    /* The summary statistics column under a hovered header cell, or the row of a hovered dataset name: a translucent
+       overlay on each cell's own background, which turns the light blue repeat-count cells a darker blue */
+    .summary-stats-table [data-summary-stats-column].summary-stats-highlighted-cell {
+        box-shadow: inset 0 0 0 1000px rgba(0, 110, 220, 0.16);
+    }
+    /* A dataset name cell gets a darker shade of its own color */
+    .summary-stats-table td.summary-stats-dataset-cell.summary-stats-highlighted-cell {
+        box-shadow: inset 0 0 0 1000px rgba(0, 0, 0, 0.07);
+    }
 </style>
 <div class="ui stackable grid">
 
@@ -90,6 +100,7 @@
     <div class="ui row">
         <div class="three wide column"></div>
         <div class="ten wide column">
+            <div id="locus-page-hprc256-selected-samples"></div>
             <div id="locus-page-polymorphism-data" style="position: relative; z-index: 100;"></div>
         </div>
         <div class="three wide column"></div>
@@ -137,7 +148,6 @@
     const REQUIRED_DATA_COLUMNS_FOR_LOCUS_PAGE = [
         "LocusId",
         "ReferenceRegion",
-        "chrom_index",
         "start_0based",
         "end_1based",
 
@@ -175,7 +185,6 @@
         "HPRC256_Median",
         "HPRC256_99thPercentile",
         "HPRC256_MaxAllele",
-        "HPRC256_UniqueAlleleLengths",
         "HPRC256_NumCalledAlleles",
         "HPRC256_NumIntervalsThatIncludeThisLocusId",
         "HPRC256_NarrowestInterval",
@@ -192,7 +201,6 @@
         "HPRC256TotalLength_Median",
         "HPRC256TotalLength_99thPercentile",
         "HPRC256TotalLength_MaxAllele",
-        "HPRC256TotalLength_UniqueAlleleLengths",
         "HPRC256TotalLength_NumCalledAlleles",
         "HPRC256TotalLength_Interval",
 
@@ -204,7 +212,6 @@
         "TenK10K_Median",
         "TenK10K_99thPercentile",
         "TenK10K_MaxAllele",
-        "TenK10K_UniqueAlleleLengths",
         "TenK10K_NumCalledAlleles",
 
         "AoU1_MinAllele",
@@ -265,6 +272,8 @@
     // Empty string = default sort order (no column sort, ranked by haplotype count).
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_decomposed_alleles_sort_column'] = ''
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_decomposed_alleles_sort_direction'] = ''
+    // The ids of the selected HPRC256 samples, comma-separated (see setHprc256SelectedSampleCodes)
+    DEFAULT_GLOBAL_PAGE_STATE['hprc256_selected_sample_ids'] = ''
     // The search page's column selection and uploaded panel id, which this page doesn't use. They are kept in the URL so
     // that the 'Back to search page' link reopens the search page with the same columns, and so that the search page can
     // tell when the panel the search used is no longer available.
@@ -440,6 +449,8 @@
         if (!isInMultipleHprc256Intervals) {
             GLOBAL_PAGE_STATE['hprc256_interval'] = ''
         }
+        // The HPRC256 sample selection is set up again for this locus once its per-sample data arrives (below)
+        resetHprc256SampleSelection()
 
         const getHelpIcon = (columnName) => {
             return TABLE_COLUMNS[columnName]?.helpText ? `<i class="question circle outline icon" style="margin-left:10px" data-html="${escapeHtmlText(TABLE_COLUMNS[columnName].helpText)}"></i>` : ''
@@ -461,14 +472,15 @@
         locusPageRow1Box1 += buildLocusInfoRowHtml('Other TRs Nearby',
             row['TRsInRegion'] > 1 ? TABLE_COLUMNS['TRsInRegion'].getValue(row) : 'no', 'TRsInRegion')
         locusPageRow1Box1 += buildLocusInfoRowHtml('Mappability', TABLE_COLUMNS['FlanksAndLocusMappability'].getValue(row), 'FlanksAndLocusMappability')
-        for (const segDupColumnName of ['UCSC_SegDupMaxSequenceIdentity', 'Vollger2022_SegDupMaxSequenceIdentity']) {
-            locusPageRow1Box1 += buildLocusInfoRowHtml(TABLE_COLUMNS[segDupColumnName].displayName,
-                TABLE_COLUMNS[segDupColumnName].getValue(row) || 'not in a segdup', segDupColumnName)
-        }
         // Only loci in the chrX pseudoautosomal regions have this row
         if (row['PseudoautosomalRegion']) {
             locusPageRow1Box1 += buildLocusInfoRowHtml('Pseudoautosomal Region',
                 TABLE_COLUMNS['PseudoautosomalRegion'].getValue(row), 'PseudoautosomalRegion')
+        }
+        // Only loci with an AoU1 constraint value have this row
+        if (row['AoU1_OE_LengthPercentile'] != null) {
+            locusPageRow1Box1 += buildLocusInfoRowHtml(TABLE_COLUMNS['AoU1_OE_LengthPercentile'].displayName,
+                TABLE_COLUMNS['AoU1_OE_LengthPercentile'].getValue(row), 'AoU1_OE_LengthPercentile')
         }
         locusPageRow1Box1 += buildLocusInfoRowHtml('Variation Cluster', TABLE_COLUMNS['variationCluster'].getValue(row) || 'no', 'variationCluster')
         // The Locus Id row has a smaller font
@@ -486,8 +498,13 @@
         locusPageRow1Box2 += [
             ['Gencode Gene', 'GencodeGeneName'], ['Gencode Region', 'GencodeGeneRegion'], ['Gencode Gene Id', 'GencodeGeneId'],
             ['MANE Gene', 'ManeGeneName'], ['MANE Region', 'ManeGeneRegion'], ['MANE Gene Id', 'ManeGeneId'],
-            ['MANE Transcript Id', 'ManeTranscriptId'], ['Repeat Masker', 'RepeatMaskerIntervals'], ['Source', 'Source'],
-        ].map(([label, columnName]) => buildLocusInfoRowHtml(label, TABLE_COLUMNS[columnName].getValue(row) || '', columnName)).join('')
+            ['MANE Transcript Id', 'ManeTranscriptId'], ['Repeat Masker', 'RepeatMaskerIntervals'],
+            // A locus outside every segdup shows "not in a segdup" rather than a blank value
+            [TABLE_COLUMNS['UCSC_SegDupMaxSequenceIdentity'].displayName, 'UCSC_SegDupMaxSequenceIdentity', 'not in a segdup'],
+            [TABLE_COLUMNS['Vollger2022_SegDupMaxSequenceIdentity'].displayName, 'Vollger2022_SegDupMaxSequenceIdentity', 'not in a segdup'],
+            ['Source', 'Source'],
+        ].map(([label, columnName, valueWhenEmpty = '']) =>
+            buildLocusInfoRowHtml(label, TABLE_COLUMNS[columnName].getValue(row) || valueWhenEmpty, columnName)).join('')
         locusPageRow1Box2 += '</table> <br />'
 
         $("#locus-page-row1-box2").html(locusPageRow1Box2)
@@ -552,32 +569,32 @@
             const locusId = row['LocusId']
             // Show the allele-sequences loader immediately so the section reads
             // "Loading…" continuously through the interval-list fetch and the
-            // subsequent decomposed-alleles fetch (both hit BigQuery).
+            // subsequent decomposed-alleles rendering (both wait for the lookup service).
             $('#locus-page-allele-sequences').html(alleleSequencesLoadingHtml())
-            // Skip the dropdown query entirely when the catalog row says only one
-            // interval exists — saves a BigQuery hit on the typical locus page.
+            // Skip the interval list when the catalog row says only one
+            // interval exists, since there is nothing to select then.
             // The catalog row's HPRC256_NarrowestInterval column carries the only
-            // interval, so the decomposed-alleles fetch can still target it.
-            // Loci with no HPRC256 data skip the query too.
-            const intervals = isInMultipleHprc256Intervals ? await fetchHprc256Intervals(row['chrom_index'], locusId) : []
+            // interval, so the decomposed-alleles rendering can still target it.
+            // Loci with no HPRC256 data skip the fetch too.
+            const intervals = isInMultipleHprc256Intervals ? await fetchHprc256IntervalsFromLookupService(locusId) : []
             // Defensive cross-check: HPRC256_NumIntervalsThatIncludeThisLocusId
-            // is computed from the LPS stratified TSV, while fetchHprc256Intervals
-            // reads the decomposed-alleles table. The two sources should agree on
-            // the per-locus interval count; if they disagree, the BigQuery tables
-            // were likely loaded from different VCFs (or one is stale). Warn but
+            // is computed from the LPS stratified TSV, while fetchHprc256IntervalsFromLookupService
+            // reads the lookup service's per-sample data. The two sources should agree on
+            // the per-locus interval count; if they disagree, they
+            // were likely built from different VCFs (or one is stale). Warn but
             // continue using whichever source gave us interval rows.
             const intervalCount = row['HPRC256_NumIntervalsThatIncludeThisLocusId']
             if (isInMultipleHprc256Intervals && intervalCount !== intervals.length) {
                 console.warn(
                     `HPRC256 interval count mismatch for ${locusId}: ` +
-                    `catalog says ${intervalCount}, decompose table returned ${intervals.length}`
+                    `catalog says ${intervalCount}, lookup service returned ${intervals.length}`
                 )
             }
             if (!intervals.length) {
-                fetchAndRenderDecomposedAlleles(row['chrom_index'], locusId, row['HPRC256_NarrowestInterval'] || null)
+                fetchAndRenderDecomposedAlleles(locusId, row['HPRC256_NarrowestInterval'] || null)
                 return
             }
-            // intervals are sorted narrowest-first by the query.
+            // intervals are sorted narrowest-first by the lookup service.
             const defaultInterval = intervals[0]['interval']
             row.__hprc256DefaultInterval = defaultInterval
             // Restore the interval selected earlier from the URL, if this locus has it. The default (narrowest) interval
@@ -601,7 +618,7 @@
                         handleHprc256DropdownChange(this, row)
                     }
                 })
-                fetchAndRenderDecomposedAlleles(row['chrom_index'], locusId, newInterval)
+                fetchAndRenderDecomposedAlleles(locusId, newInterval)
             }
 
             // The interval selector is rendered next to "Sequence display:" (above
@@ -647,20 +664,24 @@
                     .on('change.hprc256intervaldecomp', '.hprc256-interval-select-decomp', function() {
                         const newValue = this.value
                         window.__HPRC256_DECOMP_INTERVAL = newValue
-                        fetchAndRenderDecomposedAlleles(row['chrom_index'], locusId, newValue)
+                        fetchAndRenderDecomposedAlleles(locusId, newValue)
                     })
             }
             if (selectedInterval === defaultInterval) {
                 // The four stratified panels are already rendered from the catalog
                 // row, which describes the default (narrowest) interval, so only
                 // the decomposed alleles need fetching.
-                fetchAndRenderDecomposedAlleles(row['chrom_index'], locusId, defaultInterval)
+                fetchAndRenderDecomposedAlleles(locusId, defaultInterval)
             } else {
                 // Re-render the panels for the interval restored from the URL; this
                 // also fetches its decomposed alleles.
                 refreshAllPanels(selectedInterval)
             }
-        })()
+        })().then(() => {
+            // The sample selection starts once the interval selection above is settled, since the charts it redraws
+            // follow it
+            if (row['HPRC256_NarrowestInterval']) initializeHprc256SampleSelection(row)
+        })
 
         $('.question').popup({ on: 'click' })
         initShowPopupsWithNestedHelpIcons()
@@ -737,6 +758,20 @@
 
     // handle browser forward & back buttons
     window.addEventListener('popstate', readAndApplyPersistentPageStateFromUrl)
+
+    // Hovering over a summary statistics header cell highlights its column, and hovering over a dataset name highlights
+    // its row. The handlers are on the container, which keeps them when the tables are drawn again for another locus.
+    $('#locus-page-summary-stats')
+        .on('mouseenter', 'th[data-summary-stats-column]', function () {
+            $(this).closest('table').find(`[data-summary-stats-column="${this.dataset.summaryStatsColumn}"]`)
+                .addClass('summary-stats-highlighted-cell')
+        })
+        .on('mouseenter', 'td.summary-stats-dataset-cell', function () {
+            $(this).closest('tr').children('td').addClass('summary-stats-highlighted-cell')
+        })
+        .on('mouseleave', 'th[data-summary-stats-column], td.summary-stats-dataset-cell', function () {
+            $(this).closest('table').find('.summary-stats-highlighted-cell').removeClass('summary-stats-highlighted-cell')
+        })
 
 
 

@@ -1850,6 +1850,112 @@ gtag('config', 'G-6R8FPBQRFH');
         }
     }
 
+    // The chart builders below take an optional chartData.sampleSelection, which lets the user select the samples in a
+    // bar or cell by clicking it, and marks the bars and cells that hold selected samples. It is an object with:
+    //   isDataPointClickable(dataPoint): whether a click on the data point selects its samples (the cursor is then a
+    //       pointer over it)
+    //   onDataPointClick(dataPoint): called when the user clicks a clickable data point
+    //   isDataPointHighlighted(dataPoint): whether the data point is marked as holding a selected sample (a heatmap
+    //       cell gets a yellow border, a bar gets a yellow outline drawn around it)
+    //   describeDataPoint(dataPoint): extra tooltip lines for the data point ([] for none)
+    // A data point describes one bar or cell, with the count the chart shows:
+    //   allele histogram bar: {kind: 'alleleSizeBar', alleleSize, count}
+    //   genotype heatmap cell: {kind: 'genotypeCell', longAlleleSizeRange: [start, endExclusive],
+    //       shortAlleleSizeRange: [start, endExclusive], count}
+    //   purity or methylation heatmap cell: {kind: 'sizeAndValueCell', repeatCount, value, count}, with value on the
+    //       heatmap's 0.02 grid
+    // isDataPointHighlighted is called again on every chart update or draw, so chart.update('none') redraws the
+    // highlights.
+    const HIGHLIGHTED_DATA_POINT_BORDER_COLOR = 'rgb(255, 196, 0)'
+    const HIGHLIGHTED_DATA_POINT_BORDER_WIDTH = 3
+
+    // Adds a sampleSelection's click, cursor and tooltip callbacks (see above) to a chart's configuration: a click on a
+    // clickable data point calls onDataPointClick, the cursor is a pointer over a clickable data point, and the tooltip
+    // ends with the lines from describeDataPoint. Highlighted data points are marked by
+    // addHighlightBorderToCountMatrixCells or buildHighlightedBarOutlinePlugin.
+    //
+    // Args:
+    //   chartConfig: the configuration of a chart with one dataset, changed in place
+    //   sampleSelection: the callbacks
+    //   getDataPoint: (index of a bar or cell in the dataset) -> its data point
+    const addSampleSelectionToChartConfig = (chartConfig, sampleSelection, getDataPoint) => {
+        // The data point of the bar or cell under the mouse, or null if there is none
+        const getDataPointOfActiveElements = (activeElements) =>
+            activeElements.length > 0 ? getDataPoint(activeElements[0].index) : null
+        chartConfig.options.onClick = (event, activeElements) => {
+            const dataPoint = getDataPointOfActiveElements(activeElements)
+            if (dataPoint && sampleSelection.isDataPointClickable(dataPoint)) {
+                sampleSelection.onDataPointClick(dataPoint)
+            }
+        }
+        chartConfig.options.onHover = (event, activeElements, chart) => {
+            const dataPoint = getDataPointOfActiveElements(activeElements)
+            chart.canvas.style.cursor = dataPoint && sampleSelection.isDataPointClickable(dataPoint) ? 'pointer' : ''
+        }
+        chartConfig.options.plugins.tooltip.callbacks.afterBody = (tooltipItems) =>
+            sampleSelection.describeDataPoint(getDataPoint(tooltipItems[0].dataIndex))
+    }
+
+    // Gives the cells of a count matrix chart (see buildCountMatrixDataset) that hold a selected sample the highlight
+    // border. The other cells keep the dataset's border.
+    //
+    // Args:
+    //   dataset: the dataset from buildCountMatrixDataset, changed in place
+    //   sampleSelection: the callbacks (see above)
+    //   getDataPoint: (index of a cell in the dataset) -> its data point
+    const addHighlightBorderToCountMatrixCells = (dataset, sampleSelection, getDataPoint) => {
+        const isHighlighted = (context) => sampleSelection.isDataPointHighlighted(getDataPoint(context.dataIndex))
+        const {borderColor, borderWidth} = dataset
+        dataset.borderColor = (context) => isHighlighted(context) ? HIGHLIGHTED_DATA_POINT_BORDER_COLOR : borderColor
+        dataset.borderWidth = (context) => isHighlighted(context) ? HIGHLIGHTED_DATA_POINT_BORDER_WIDTH : borderWidth(context)
+    }
+
+    // The outline of a highlighted bar: the space in pixels between the bar and the outline, and the dark edge on each
+    // side of the outline's yellow line, which sets it apart from the white background and from the orange reference
+    // allele bar
+    const HIGHLIGHTED_BAR_OUTLINE_GAP = 1
+    const HIGHLIGHTED_BAR_OUTLINE_DARK_EDGE_WIDTH = 1
+    const HIGHLIGHTED_BAR_OUTLINE_DARK_EDGE_COLOR = 'rgba(0, 0, 0, 0.8)'
+
+    // A Chart.js plugin that draws an outline around each highlighted bar of a bar chart, outside the bar, and leaves
+    // the bar drawn as usual. (A yellow border on the bar itself would fill a narrow bar, which would then look like the
+    // orange reference allele bar.) The outline is drawn after the bars, without the chart area's clipping, and is kept
+    // within the canvas so that it stays visible at the chart's edges. A bar with no height still gets an outline as
+    // tall as its gap and lines. isDataPointHighlighted is called on every draw, so chart.update('none') redraws the
+    // outlines.
+    //
+    // Args:
+    //   sampleSelection: the callbacks (see above)
+    //   getDataPoint: (index of a bar in the dataset) -> its data point
+    //
+    // Returns the plugin, for the chart configuration's plugins list
+    const buildHighlightedBarOutlinePlugin = (sampleSelection, getDataPoint) => ({
+        id: 'highlightedBarOutline',
+        afterDatasetsDraw: (chart) => {
+            const ctx = chart.ctx
+            const outlineLineWidth = HIGHLIGHTED_DATA_POINT_BORDER_WIDTH + 2 * HIGHLIGHTED_BAR_OUTLINE_DARK_EDGE_WIDTH
+            // The distance from a bar's edge to the middle of its outline's lines
+            const outlineOffset = HIGHLIGHTED_BAR_OUTLINE_GAP + outlineLineWidth / 2
+            chart.getDatasetMeta(0).data.forEach((bar, index) => {
+                if (!sampleSelection.isDataPointHighlighted(getDataPoint(index))) return
+                const {x, y, base, width} = bar.getProps(['x', 'y', 'base', 'width'], true)
+                const left = Math.max(outlineLineWidth / 2, x - width / 2 - outlineOffset)
+                const right = Math.min(chart.width - outlineLineWidth / 2, x + width / 2 + outlineOffset)
+                const top = Math.max(outlineLineWidth / 2, Math.min(y, base) - outlineOffset)
+                const bottom = Math.min(chart.height - outlineLineWidth / 2, Math.max(y, base) + outlineOffset)
+                ctx.save()
+                // A dark line under a narrower yellow one leaves a dark edge on each side of the yellow line
+                ctx.lineWidth = outlineLineWidth
+                ctx.strokeStyle = HIGHLIGHTED_BAR_OUTLINE_DARK_EDGE_COLOR
+                ctx.strokeRect(left, top, right - left, bottom - top)
+                ctx.lineWidth = HIGHLIGHTED_DATA_POINT_BORDER_WIDTH
+                ctx.strokeStyle = HIGHLIGHTED_DATA_POINT_BORDER_COLOR
+                ctx.strokeRect(left, top, right - left, bottom - top)
+                ctx.restore()
+            })
+        },
+    })
+
     // The bars of an allele size histogram, one per size from minAlleleSize - 1 to maxAlleleSize + 1, with the reference
     // allele's bar in orange, and the y-axis limit: the power of 10 at or above twice the largest count, divided by 2.
     // Used by the polymorphism dialog's charts and the small charts in the results table.
@@ -1883,7 +1989,7 @@ gtag('config', 'G-6R8FPBQRFH');
 
         destroyExistingChart(thisObj)
 
-        new Chart(thisObj, {
+        const chartConfig = {
             type: 'bar',
             data: {
                 labels: xLabels,
@@ -1980,7 +2086,15 @@ gtag('config', 'G-6R8FPBQRFH');
                     }
                 }
             }
-        })
+        }
+        if (chartData.sampleSelection) {
+            const getDataPoint = (index) => ({kind: 'alleleSizeBar', alleleSize: xLabels[index], count: counts[index]})
+            // A click or hover anywhere in a bar's column counts as one on the bar, so that short bars are easy to click
+            chartConfig.options.interaction = {mode: 'index', intersect: false}
+            chartConfig.plugins = [buildHighlightedBarOutlinePlugin(chartData.sampleSelection, getDataPoint)]
+            addSampleSelectionToChartConfig(chartConfig, chartData.sampleSelection, getDataPoint)
+        }
+        new Chart(thisObj, chartConfig)
 
         thisObj.style.minWidth = chartWidth
 
@@ -2017,7 +2131,9 @@ gtag('config', 'G-6R8FPBQRFH');
     // Args:
     //   data: genotype cells, [{x: long allele size, y: short allele size, v: count}], from parseBiallelicHistogramString
     //
-    // Returns {labels, data}: the labels of both axes, and the (binned) cells in the same form
+    // Returns {labels, data, binSize}: the labels of both axes, the (binned) cells in the same form, and the number of
+    // allele sizes in each bin (1 when the genotypes are not binned). A label "start-end" or an unbinned label start
+    // covers the allele sizes from start to start + binSize, end excluded.
     const binGenotypeCounts = (data, minAlleleSize, maxAlleleSize) => {
         const minSize = minAlleleSize - 1
         const maxSize = maxAlleleSize + 1
@@ -2031,7 +2147,7 @@ gtag('config', 'G-6R8FPBQRFH');
             labels.push(needsBinning ? `${binStart}-${binStart + binSize}` : binStart)
         }
         if (!needsBinning) {
-            return {labels, data}
+            return {labels, data, binSize}
         }
 
         // Add each observed genotype to its bin. Genotypes outside the shown range are left out.
@@ -2050,7 +2166,7 @@ gtag('config', 'G-6R8FPBQRFH');
                 binnedData.push({x: longAlleleLabel, y: shortAlleleLabel, v: binCounts[shortBin][longBin]})
             })
         })
-        return {labels, data: binnedData}
+        return {labels, data: binnedData, binSize}
     }
 
     const createBiallelicHistogramChart = (chartData) => {
@@ -2058,12 +2174,12 @@ gtag('config', 'G-6R8FPBQRFH');
         const chartWidth = chartData.chartWidth
         const axisUnits = chartData.axisUnits
 
-        const {labels, data} = binGenotypeCounts(chartData.data, chartData.minAlleleSize, chartData.maxAlleleSize)
+        const {labels, data, binSize} = binGenotypeCounts(chartData.data, chartData.minAlleleSize, chartData.maxAlleleSize)
 
         destroyExistingChart(thisObj)
 
         // Create the chart
-        new Chart(thisObj, {
+        const chartConfig = {
             type: 'matrix',
             data: {
                 datasets: [buildCountMatrixDataset(data, chartData.fixedMaxCount, labels.length, labels.length)]
@@ -2139,7 +2255,20 @@ gtag('config', 'G-6R8FPBQRFH');
                     }
                 }
             }
-        })
+        }
+        if (chartData.sampleSelection) {
+            // The allele sizes a cell's axis value (a bin label "start-end" or an unbinned allele size) covers
+            const getAlleleSizeRange = (axisValue) => [parseInt(axisValue), parseInt(axisValue) + binSize]
+            const getDataPoint = (index) => ({
+                kind: 'genotypeCell',
+                longAlleleSizeRange: getAlleleSizeRange(data[index].x),
+                shortAlleleSizeRange: getAlleleSizeRange(data[index].y),
+                count: data[index].v,
+            })
+            addHighlightBorderToCountMatrixCells(chartConfig.data.datasets[0], chartData.sampleSelection, getDataPoint)
+            addSampleSelectionToChartConfig(chartConfig, chartData.sampleSelection, getDataPoint)
+        }
+        new Chart(thisObj, chartConfig)
 
         setSquareCanvasSize(thisObj, chartWidth)
     }
@@ -2193,7 +2322,7 @@ gtag('config', 'G-6R8FPBQRFH');
 
         destroyExistingChart(thisObj)
 
-        new Chart(thisObj, {
+        const chartConfig = {
             type: 'matrix',
             data: {
                 datasets: [buildCountMatrixDataset(data, chartData.fixedMaxCount, xLabels.length, yLabels.length)]
@@ -2258,12 +2387,1052 @@ gtag('config', 'G-6R8FPBQRFH');
                     legend: { display: false }
                 }
             }
-        })
+        }
+        if (chartData.sampleSelection) {
+            const getDataPoint = (index) => ({
+                kind: 'sizeAndValueCell', repeatCount: data[index].x, value: data[index].y, count: data[index].v,
+            })
+            addHighlightBorderToCountMatrixCells(chartConfig.data.datasets[0], chartData.sampleSelection, getDataPoint)
+            addSampleSelectionToChartConfig(chartConfig, chartData.sampleSelection, getDataPoint)
+        }
+        new Chart(thisObj, chartConfig)
 
         setSquareCanvasSize(thisObj, chartWidth)
     }
 
     /** --------- END of utils for polymorphism charts  ---------- */
+</script>
+<script>
+    /** --------- START of utils for HPRC256 per-sample data  ---------- */
+
+    // The service that returns a locus's HPRC256 per-sample values and allele sequences, one set per TRGT interval
+    const HPRC256_LOCUS_LOOKUP_SERVICE_URL = 'https://hprc256-locus-lookup-422849809944.us-central1.run.app'
+
+    // The promise of each locus's data from the lookup service, by LocusId, so that the charts, the summary table and
+    // the allele sequences of a locus share one request. A failed request is removed, so that a later call retries it.
+    const HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID = new Map()
+
+    // What the rows of each stratified-chart kind (a key of HPRC256_STRATIFIED_CHARTS) are computed from:
+    //   perSampleField:      the sample field that holds each sample's alleles or cells
+    //   distributionColumn:  for the purity and methylation rows, the column that holds the all-samples distribution
+    // An interval where the table has no row has no values in its samples' perSampleField (e.g. every totalLength is
+    // empty at the own interval of a locus whose variation cluster record has calls), so no row is computed there.
+    const HPRC256_ROW_SOURCE_BY_CHART_KIND = {
+        allele:               {perSampleField: 'lps'},
+        biallelic:            {perSampleField: 'lps'},
+        totalLengthAllele:    {perSampleField: 'totalLength'},
+        totalLengthBiallelic: {perSampleField: 'totalLength'},
+        purity:               {perSampleField: 'purityCells', distributionColumn: 'AlleleSizeAndPurityDistribution'},
+        methylation:          {perSampleField: 'methylationCells', distributionColumn: 'AlleleSizeAndMethylationDistribution'},
+    }
+
+    // numpy reduces an array in blocks of its buffer size (8192 elements), summing each block pairwise and adding the
+    // block sums in order
+    const NUMPY_REDUCTION_BLOCK_SIZE = 8192
+
+    // numpy's pairwise summation of values[start] to values[start + count - 1] (pairwise_sum in
+    // numpy/_core/src/umath/loops_utils.h.src): fewer than 8 values are added in order; up to 128 values go into 8
+    // running sums that are then combined in a fixed order, followed by the values left over; more values are split
+    // in two at a multiple of 8 and each part is summed the same way
+    const sumRangeLikeNumpyPairwiseSum = (values, start, count) => {
+        if (count < 8) {
+            let sum = 0
+            for (let i = start; i < start + count; i++) {
+                sum += values[i]
+            }
+            return sum
+        }
+        if (count <= 128) {
+            const runningSums = values.slice(start, start + 8)
+            let i = 8
+            for (; i < count - (count % 8); i += 8) {
+                for (let j = 0; j < 8; j++) {
+                    runningSums[j] += values[start + i + j]
+                }
+            }
+            let sum = ((runningSums[0] + runningSums[1]) + (runningSums[2] + runningSums[3]))
+                + ((runningSums[4] + runningSums[5]) + (runningSums[6] + runningSums[7]))
+            for (; i < count; i++) {
+                sum += values[start + i]
+            }
+            return sum
+        }
+        const firstPartCount = Math.floor(count / 2) - (Math.floor(count / 2) % 8)
+        return sumRangeLikeNumpyPairwiseSum(values, start, firstPartCount)
+            + sumRangeLikeNumpyPairwiseSum(values, start + firstPartCount, count - firstPartCount)
+    }
+
+    // The sum numpy computes for an array of numbers (np.sum, np.add.reduce), bit for bit
+    const sumLikeNumpy = (values) => {
+        let sum = 0
+        for (let start = 0; start < values.length; start += NUMPY_REDUCTION_BLOCK_SIZE) {
+            sum += sumRangeLikeNumpyPairwiseSum(values, start, Math.min(NUMPY_REDUCTION_BLOCK_SIZE, values.length - start))
+        }
+        return sum
+    }
+
+    // np.mean of a non-empty array of numbers
+    const computeMeanLikeNumpy = (values) => sumLikeNumpy(values) / values.length
+
+    // np.std of a non-empty array of numbers: the population standard deviation, computed as numpy does, from the sum of
+    // the squared differences from the mean
+    const computeStandardDeviationLikeNumpy = (values) => {
+        const mean = computeMeanLikeNumpy(values)
+        return Math.sqrt(sumLikeNumpy(values.map(value => (value - mean) * (value - mean))) / values.length)
+    }
+
+    // np.median of a non-empty array of numbers sorted in ascending order
+    const computeMedianLikeNumpy = (sortedValues) => {
+        const middleIndex = Math.floor(sortedValues.length / 2)
+        return sortedValues.length % 2 === 1
+            ? sortedValues[middleIndex]
+            : (sortedValues[middleIndex - 1] + sortedValues[middleIndex]) / 2
+    }
+
+    // np.percentile(values, percent) of a non-empty array of numbers sorted in ascending order, with numpy's default
+    // "linear" method, including the way numpy's _lerp interpolates from the upper value when the fraction is 0.5 or more
+    const computePercentileLikeNumpy = (sortedValues, percent) => {
+        const quantile = percent / 100
+        const virtualIndex = (sortedValues.length - 1) * quantile
+        const previousIndex = Math.floor(virtualIndex)
+        const nextIndex = Math.min(previousIndex + 1, sortedValues.length - 1)
+        const fraction = virtualIndex - previousIndex
+        const previousValue = sortedValues[previousIndex]
+        const nextValue = sortedValues[nextIndex]
+        const difference = nextValue - previousValue
+        return fraction >= 0.5
+            ? nextValue - difference * (1 - fraction)
+            : previousValue + difference * fraction
+    }
+
+    // Python's round(value, 2), which is also the number that Python's f"{value:.2f}" writes: the nearest number with 2
+    // decimals, where an exact half goes to the even last digit. toFixed(2) rounds an exact half away from zero (2.125
+    // to "2.13", where Python gives 2.12). Since a number here is a binary fraction, 100 * value ends in exactly .5 only
+    // when 8 * value is an odd integer (value ends in .125, .375, .625 or .875), and only those values need the even
+    // rule.
+    const roundToTwoDecimalsLikePython = (value) => {
+        if (Number.isInteger(value * 8) && Math.abs(value * 8) % 2 === 1) {
+            const hundredthsRoundedDown = Math.floor(value * 100)
+            return (hundredthsRoundedDown % 2 === 0 ? hundredthsRoundedDown : hundredthsRoundedDown + 1) / 100
+        }
+        return Number(value.toFixed(2))
+    }
+
+    // A value as the allele size statistics tables hold it: a whole number as it is, any other number rounded to 2
+    // decimals like Python's round(value, 2)
+    const formatDecimalLikePython = (value) => Number.isInteger(value) ? value : roundToTwoDecimalsLikePython(value)
+
+    // The labels of the 17 strata that the Population and Sex dropdowns select (see HPRC256_STRATUM_FROM_SELECTION):
+    // each population, each sex, and each population and sex together
+    const listHprc256StratumLabels = () => [
+        ...HPRC256_POPULATIONS,
+        'female',
+        'male',
+        ...HPRC256_POPULATIONS.flatMap(population => [`${population}_female`, `${population}_male`]),
+    ]
+
+    // The strata a sample counts toward: its population and sex together, its population, and its sex
+    const listHprc256StratumLabelsOfSample = (sample) => [`${sample.population}_${sample.sex}`, sample.population, sample.sex]
+
+    // Parses one interval's per-sample entries: one entry per sample, in code order, joined by ";", each entry
+    // "code|population|sex|lps|total_length|allele_sequence_row_ids|purity|methylation", for example
+    // "3f|AMR|XY|15,85|17,89|3,0|17/0.92,89/0.4|17/0.1,89/0.12". The code is the sample's position in
+    // sampleIdsInCodeOrder as 2 lowercase hex digits, sex is XX or XY, and purity and methylation are
+    // "repeatCount/value" cells joined by ",".
+    const parseHprc256PerSampleEntries = (perSampleEntriesString, sampleIdsInCodeOrder) => {
+        const entries = perSampleEntriesString.split(';')
+        if (entries.length !== sampleIdsInCodeOrder.length) {
+            throw new Error(`Expected ${sampleIdsInCodeOrder.length} HPRC256 sample entries, found ${entries.length}`)
+        }
+        return entries.map((entry, sampleIndex) => {
+            const fields = entry.split('|')
+            if (fields.length !== 8) {
+                throw new Error(`Expected 8 fields in the HPRC256 sample entry "${entry}", found ${fields.length}`)
+            }
+            const [code, population, karyotype, lps, totalLength, alleleSequenceRowIds, purity, methylation] = fields
+            if (code !== sampleIndex.toString(16).padStart(2, '0')) {
+                throw new Error(`HPRC256 sample entry #${sampleIndex} has the code "${code}"`)
+            }
+            if (!HPRC256_POPULATIONS.includes(population) || (karyotype !== 'XX' && karyotype !== 'XY')) {
+                throw new Error(`Unexpected population or sex in the HPRC256 sample entry "${entry}"`)
+            }
+            return {
+                code,
+                sampleId: sampleIdsInCodeOrder[sampleIndex],
+                population,
+                sex: karyotype === 'XX' ? 'female' : 'male',
+                lps,
+                totalLength,
+                alleleSequenceRowIds,
+                purityCells: purity ? purity.split(',') : [],
+                methylationCells: methylation ? methylation.split(',') : [],
+            }
+        })
+    }
+
+    // Parses the lookup service's response for a locus into {locusId, sampleIdsInCodeOrder, intervals}, with each
+    // interval's samples parsed, or null when the locus has no HPRC256 intervals
+    const parseHprc256LocusLookupServiceResponse = (response, locusId) => {
+        if (response.locusId !== locusId) {
+            throw new Error(`The HPRC256 locus lookup service returned data for ${response.locusId} instead of ${locusId}`)
+        }
+        if (response.intervals.length === 0) return null
+        return {
+            locusId,
+            sampleIdsInCodeOrder: response.sampleIdsInCodeOrder,
+            intervals: response.intervals.map(intervalData => {
+                const intervalMatch = /^([^:]+):(\d+)-(\d+)$/.exec(intervalData.interval)
+                if (!intervalMatch) {
+                    throw new Error(`Unexpected HPRC256 interval "${intervalData.interval}" for ${locusId}`)
+                }
+                return {
+                    interval: intervalData.interval,
+                    vc: intervalData.vc,
+                    trid: intervalData.trid,
+                    chrom: intervalMatch[1],
+                    vcfStart0based: parseInt(intervalMatch[2], 10),
+                    vcfEnd1based: parseInt(intervalMatch[3], 10),
+                    uniqueAllelesString: intervalData.uniqueAlleles,
+                    samples: parseHprc256PerSampleEntries(intervalData.perSampleEntries, response.sampleIdsInCodeOrder),
+                }
+            }),
+        }
+    }
+
+    // Fetches a locus's HPRC256 per-sample data from the lookup service. Returns a promise of null when the locus has
+    // no HPRC256 intervals, or else of {locusId, sampleIdsInCodeOrder, intervals}, where intervals are narrowest first,
+    // each {interval, vc, trid, chrom, vcfStart0based, vcfEnd1based, uniqueAllelesString, samples}, and samples are in
+    // code order, each {code, sampleId, population, sex, lps, totalLength, alleleSequenceRowIds, purityCells,
+    // methylationCells}. The promise rejects when the service doesn't answer with HTTP 200 or reports errors.
+    const fetchHprc256LocusDataFromLookupService = (locusId) => {
+        if (HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.has(locusId)) {
+            return HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.get(locusId)
+        }
+        const locusDataPromise = (async () => {
+            const response = await fetch(
+                `${HPRC256_LOCUS_LOOKUP_SERVICE_URL}/?locusId=${encodeURIComponent(locusId)}`, {credentials: 'omit'})
+            if (response.status !== 200) {
+                throw new Error(`The HPRC256 locus lookup service returned HTTP ${response.status} for ${locusId}`)
+            }
+            const responseJson = await response.json()
+            if (responseJson.errors && responseJson.errors.length > 0) {
+                throw new Error(`The HPRC256 locus lookup service reported errors for ${locusId}: ${responseJson.errors.join('; ')}`)
+            }
+            return parseHprc256LocusLookupServiceResponse(responseJson, locusId)
+        })()
+        HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.set(locusId, locusDataPromise)
+        locusDataPromise.catch(() => {
+            if (HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.get(locusId) === locusDataPromise) {
+                HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.delete(locusId)
+            }
+        })
+        return locusDataPromise
+    }
+
+    // Parses a sample's allele sizes, e.g. "9,15", "85" (a hemizygous call), "15,." (one allele was not measured),
+    // ".,." or ".". Returns {alleleSizes, isPartiallyCalled}, where isPartiallyCalled says that one of the alleles is
+    // ".". An empty value (the sample has no value at this interval) has no alleles.
+    const parseHprc256AlleleSizes = (value) => {
+        const alleleSizes = []
+        let isPartiallyCalled = false
+        if (!value || value === '.') return {alleleSizes, isPartiallyCalled}
+        for (const allele of value.split(',')) {
+            if (allele === '.') {
+                isPartiallyCalled = true
+                continue
+            }
+            if (!/^\d+$/.test(allele)) {
+                throw new Error(`Expected an integer allele size, found "${allele}" in "${value}"`)
+            }
+            alleleSizes.push(parseInt(allele, 10))
+        }
+        return {alleleSizes, isPartiallyCalled}
+    }
+
+    // A sample's genotype as the genotype histograms and heatmaps count it, from its parsed allele sizes (see
+    // parseHprc256AlleleSizes): [shorter allele, longer allele], with a single allele (a hemizygous call) counted twice.
+    // null when the genotype is unknown: the sample is partially called, or has no alleles (or more than 2, which
+    // buildHprc256AlleleSizeRow rejects).
+    const buildHprc256GenotypeFromAlleleSizes = (alleleSizes, isPartiallyCalled) => {
+        if (isPartiallyCalled || alleleSizes.length === 0 || alleleSizes.length > 2) return null
+        return [Math.min(...alleleSizes), Math.max(...alleleSizes)]
+    }
+
+    // The allele size histogram ("9x:3,15x:1", by size) and the genotype histogram ("9/9:1,9/15:1", by shorter then
+    // longer allele) of a group of samples, each {alleleSizes, isPartiallyCalled} with at least one allele. Both are ""
+    // when the group is empty. A sample with one allele (a hemizygous call) counts as that allele twice in the genotype
+    // histogram, and a partially called sample counts only in the allele size histogram, since its genotype is unknown
+    // (see buildHprc256GenotypeFromAlleleSizes).
+    const computeHprc256AlleleSizeAndGenotypeHistograms = (samplesWithAlleles) => {
+        const countByAlleleSize = new Map()
+        const genotypeCountByKey = new Map()
+        for (const {alleleSizes, isPartiallyCalled} of samplesWithAlleles) {
+            for (const alleleSize of alleleSizes) {
+                countByAlleleSize.set(alleleSize, (countByAlleleSize.get(alleleSize) || 0) + 1)
+            }
+            const genotype = buildHprc256GenotypeFromAlleleSizes(alleleSizes, isPartiallyCalled)
+            if (!genotype) continue
+            const [shortAllele, longAllele] = genotype
+            const genotypeKey = `${shortAllele}/${longAllele}`
+            const genotypeCount = genotypeCountByKey.get(genotypeKey) || {shortAllele, longAllele, count: 0}
+            genotypeCount.count += 1
+            genotypeCountByKey.set(genotypeKey, genotypeCount)
+        }
+        return {
+            alleleSizeHistogram: [...countByAlleleSize.entries()]
+                .sort((a, b) => a[0] - b[0])
+                .map(([alleleSize, count]) => `${alleleSize}x:${count}`)
+                .join(','),
+            genotypeHistogram: [...genotypeCountByKey.values()]
+                .sort((a, b) => a.shortAllele - b.shortAllele || a.longAllele - b.longAllele)
+                .map(({shortAllele, longAllele, count}) => `${shortAllele}/${longAllele}:${count}`)
+                .join(','),
+        }
+    }
+
+    // The row the HPRC256 stratified LPS or total allele length table holds for one interval of a locus, computed from
+    // each sample's perSampleField ('lps' or 'totalLength'): the histograms of all samples and of each stratum, and the
+    // statistics of all alleles. Returns null when no sample has an allele there.
+    const buildHprc256AlleleSizeRow = (locusId, intervalData, perSampleField) => {
+        const samplesWithAlleles = []
+        for (const sample of intervalData.samples) {
+            const {alleleSizes, isPartiallyCalled} = parseHprc256AlleleSizes(sample[perSampleField])
+            if (!isPartiallyCalled && alleleSizes.length > 2) {
+                throw new Error(`Found ${alleleSizes.length} alleles for ${sample.sampleId} at ${locusId} ${intervalData.interval}`)
+            }
+            if (alleleSizes.length > 0) {
+                samplesWithAlleles.push({alleleSizes, isPartiallyCalled, stratumLabels: listHprc256StratumLabelsOfSample(sample)})
+            }
+        }
+        if (samplesWithAlleles.length === 0) return null
+
+        const sortedAlleleSizes = samplesWithAlleles.flatMap(sample => sample.alleleSizes).sort((a, b) => a - b)
+        const countByAlleleSize = new Map()
+        for (const alleleSize of sortedAlleleSizes) {
+            countByAlleleSize.set(alleleSize, (countByAlleleSize.get(alleleSize) || 0) + 1)
+        }
+        // The mode is the smallest of the most common sizes: sizes are visited in ascending order, and a later size
+        // replaces the mode only when it is more common
+        let mode = null
+        for (const [alleleSize, count] of countByAlleleSize) {
+            if (mode === null || count > countByAlleleSize.get(mode)) mode = alleleSize
+        }
+
+        const {alleleSizeHistogram, genotypeHistogram} = computeHprc256AlleleSizeAndGenotypeHistograms(samplesWithAlleles)
+        const row = {
+            LocusId: locusId,
+            Interval: intervalData.interval,
+            VC: intervalData.vc,
+            TRID: intervalData.trid,
+            AlleleSizeHistogram: alleleSizeHistogram,
+            BiallelicHistogram: genotypeHistogram,
+            Min: sortedAlleleSizes[0],
+            Mode: mode,
+            Mean: roundToTwoDecimalsLikePython(computeMeanLikeNumpy(sortedAlleleSizes)),
+            Stdev: roundToTwoDecimalsLikePython(computeStandardDeviationLikeNumpy(sortedAlleleSizes)),
+            Median: formatDecimalLikePython(computeMedianLikeNumpy(sortedAlleleSizes)),
+            '99thPercentile': formatDecimalLikePython(computePercentileLikeNumpy(sortedAlleleSizes, 99)),
+            Max: sortedAlleleSizes[sortedAlleleSizes.length - 1],
+            UniqueAlleleLengths: countByAlleleSize.size,
+            NumCalledAlleles: sortedAlleleSizes.length,
+        }
+        for (const stratumLabel of listHprc256StratumLabels()) {
+            const stratumHistograms = computeHprc256AlleleSizeAndGenotypeHistograms(
+                samplesWithAlleles.filter(sample => sample.stratumLabels.includes(stratumLabel)))
+            row[`AlleleSizeHistogram__${stratumLabel}`] = stratumHistograms.alleleSizeHistogram
+            row[`BiallelicHistogram__${stratumLabel}`] = stratumHistograms.genotypeHistogram
+        }
+        return row
+    }
+
+    // Formats counts of "repeatCount/value" cells as "repeatCount/value:count,...", sorted by repeat count, then value
+    const formatHprc256SizeAndValueDistribution = (countByCell) => [...countByCell.entries()]
+        .map(([cell, count]) => {
+            const [repeatCount, value] = cell.split('/')
+            if (!/^\d+$/.test(repeatCount) || !Number.isFinite(Number(value))) {
+                throw new Error(`Unexpected HPRC256 purity or methylation cell "${cell}"`)
+            }
+            return {cell, count, repeatCount: parseInt(repeatCount, 10), value: Number(value)}
+        })
+        .sort((a, b) => a.repeatCount - b.repeatCount || a.value - b.value)
+        .map(({cell, count}) => `${cell}:${count}`)
+        .join(',')
+
+    // The row the HPRC256 purity or methylation table holds for one interval of a locus, computed from each sample's
+    // perSampleField cells ('purityCells' or 'methylationCells'): the distribution of all samples' cells in
+    // distributionColumn, and that of each stratum in distributionColumn followed by "__" and the stratum. Returns null
+    // when no sample has a cell there.
+    const buildHprc256SizeAndValueDistributionRow = (locusId, intervalData, perSampleField, distributionColumn) => {
+        const countByCellByStratum = new Map([['', new Map()], ...listHprc256StratumLabels().map(label => [label, new Map()])])
+        for (const sample of intervalData.samples) {
+            for (const stratumLabel of ['', ...listHprc256StratumLabelsOfSample(sample)]) {
+                const countByCell = countByCellByStratum.get(stratumLabel)
+                for (const cell of sample[perSampleField]) {
+                    countByCell.set(cell, (countByCell.get(cell) || 0) + 1)
+                }
+            }
+        }
+        if (countByCellByStratum.get('').size === 0) return null
+        const row = {
+            locus_id: locusId,
+            interval: intervalData.interval,
+            vc: intervalData.vc,
+        }
+        for (const [stratumLabel, countByCell] of countByCellByStratum) {
+            row[stratumLabel ? `${distributionColumn}__${stratumLabel}` : distributionColumn] =
+                formatHprc256SizeAndValueDistribution(countByCell)
+        }
+        return row
+    }
+
+    // The row that a stratified-chart kind's BigQuery table (see HPRC256_STRATIFIED_CHARTS) holds for a locus and one of
+    // its intervals, computed from the locus's per-sample data (see fetchHprc256LocusDataFromLookupService), or null
+    // where that table has no row. A falsy interval means the narrowest interval that has a row. The rows of the LPS and
+    // total allele length kinds also have a TRID field, which those tables don't have.
+    const buildHprc256StratifiedRowFromLocusData = (chartKind, locusData, interval) => {
+        const rowSource = HPRC256_ROW_SOURCE_BY_CHART_KIND[chartKind]
+        if (!rowSource) throw new Error(`Unknown HPRC256 chart kind: ${chartKind}`)
+        if (!locusData) return null
+        const candidateIntervals = interval
+            ? locusData.intervals.filter(intervalData => intervalData.interval === interval)
+            : locusData.intervals
+        for (const intervalData of candidateIntervals) {
+            const row = rowSource.distributionColumn
+                ? buildHprc256SizeAndValueDistributionRow(
+                    locusData.locusId, intervalData, rowSource.perSampleField, rowSource.distributionColumn)
+                : buildHprc256AlleleSizeRow(locusData.locusId, intervalData, rowSource.perSampleField)
+            if (row) return row
+        }
+        return null
+    }
+
+    // The row the HPRC256 decomposed alleles table holds for a locus and one of its intervals, as
+    // renderDecomposedAllelesSection reads it: {chrom, vcf_start_0based, vcf_end_1based, total_allele_number,
+    // total_unique_alleles, allele_data}. allele_data is the interval's TRViz records ("seq|composition|count|isRef",
+    // with "|skipReason" for a skipped allele, joined by ";"), total_allele_number the sum of their counts, and
+    // total_unique_alleles the number of records. Returns null when the interval has no allele sequences. A falsy
+    // interval means the narrowest interval that has them.
+    const buildHprc256DecomposedAllelesRowFromLocusData = (locusData, interval) => {
+        if (!locusData) return null
+        const intervalData = locusData.intervals.find(
+            intervalData => (!interval || intervalData.interval === interval) && intervalData.uniqueAllelesString)
+        if (!intervalData) return null
+        const alleleRecords = intervalData.uniqueAllelesString.split(';')
+        let totalAlleleNumber = 0
+        for (const alleleRecord of alleleRecords) {
+            const count = alleleRecord.split('|')[2]
+            if (!/^\d+$/.test(count || '')) {
+                throw new Error(`Unexpected count in the HPRC256 allele record "${alleleRecord}"`)
+            }
+            totalAlleleNumber += parseInt(count, 10)
+        }
+        return {
+            chrom: intervalData.chrom,
+            vcf_start_0based: intervalData.vcfStart0based,
+            vcf_end_1based: intervalData.vcfEnd1based,
+            total_allele_number: totalAlleleNumber,
+            total_unique_alleles: alleleRecords.length,
+            allele_data: intervalData.uniqueAllelesString,
+        }
+    }
+
+    /** --------- END of utils for HPRC256 per-sample data  ---------- */
+</script>
+<style>
+    /* An HPRC256 Allele Sequences table row that can be clicked to select its samples */
+    .hprc256-selectable-allele-row {
+        cursor: pointer;
+    }
+    /* An HPRC256 Allele Sequences table row that holds a selected sample, outlined in the color of the highlighted bars
+       and heatmap cells */
+    .hprc256-highlighted-allele-row {
+        outline: 3px solid rgb(255, 196, 0);
+        outline-offset: -3px;
+    }
+</style>
+<script>
+    /** --------- START of utils for HPRC256 sample selection  ---------- */
+
+    // A bar, heatmap cell or Allele Sequences table row can be clicked to select the HPRC256 samples it holds, and is
+    // highlighted when it holds a selected sample, only when the count it shows is from 1 to this number
+    const HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN = 5
+
+    // The title of the Population and Sex dropdowns of a chart whose catalog values don't match the per-sample data
+    const HPRC256_TURNED_OFF_STRATUM_DROPDOWN_TITLE =
+        "The HPRC256 per-sample data does not match this locus's catalog values for this chart"
+
+    // The karyotype that the sample selection panel and tooltips show for each sex
+    const HPRC256_KARYOTYPE_BY_SEX = {female: 'XX', male: 'XY'}
+
+    // The locus page's selection of HPRC256 samples, as built by buildEmptyHprc256SampleSelectionState:
+    //   mainCatalogRow: the catalog row of the locus the selection is for
+    //   locusData: the locus's per-sample data (see fetchHprc256LocusDataFromLookupService)
+    //   selectedSampleCodes: the codes of the selected samples
+    //   chartKindsTurnedOff: the stratified-chart kinds (keys of HPRC256_STRATIFIED_CHARTS) whose catalog values don't
+    //       match the per-sample data, which get no sample selection and whose Population and Sex dropdowns are
+    //       turned off
+    //   parsedAllelesByInterval: the allele sequences of each interval, parsed by parseAlleleData when first needed
+    //   isInitialized: whether initializeHprc256SampleSelection has set up the selection for mainCatalogRow
+    const buildEmptyHprc256SampleSelectionState = () => ({
+        mainCatalogRow: null,
+        locusData: null,
+        selectedSampleCodes: new Set(),
+        chartKindsTurnedOff: new Set(),
+        parsedAllelesByInterval: new Map(),
+        isInitialized: false,
+    })
+    const HPRC256_SAMPLE_SELECTION_STATE = buildEmptyHprc256SampleSelectionState()
+
+    // Empties the sample selection and its panel, before the locus page shows a locus. The selected sample ids in the
+    // page state stay, so that initializeHprc256SampleSelection can restore them.
+    const resetHprc256SampleSelection = () => {
+        Object.assign(HPRC256_SAMPLE_SELECTION_STATE, buildEmptyHprc256SampleSelectionState())
+        $('#locus-page-hprc256-selected-samples').html('')
+    }
+
+    // A count of alleles, samples or haplotypes that a bar, heatmap cell or table row shows, which makes it selectable
+    const isHprc256CountSelectable = (count) => count > 0 && count <= HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN
+
+    // A sample as the tooltips and the panel name it, e.g. "HG01969 (AMR, XX)"
+    const describeHprc256Sample = (sample) =>
+        `${sample.sampleId} (${sample.population}, ${HPRC256_KARYOTYPE_BY_SEX[sample.sex]})`
+
+    // The per-sample data of one of the locus's intervals, or undefined when the locus has none there
+    const findHprc256IntervalData = (interval) =>
+        HPRC256_SAMPLE_SELECTION_STATE.locusData.intervals.find(intervalData => intervalData.interval === interval)
+
+    // The interval whose allele sequences the Allele Sequences table shows: its own interval selector's, or else the
+    // charts' interval
+    const getHprc256AlleleSequencesTableInterval = (mainCatalogRow) =>
+        window.__HPRC256_DECOMP_INTERVAL || getSelectedHprc256Interval(mainCatalogRow)
+
+    // The allele sequences of an interval as the Allele Sequences table parses them, indexed by allele sequence row id
+    const getParsedHprc256AllelesOfInterval = (intervalData) => {
+        const parsedAllelesByInterval = HPRC256_SAMPLE_SELECTION_STATE.parsedAllelesByInterval
+        if (!parsedAllelesByInterval.has(intervalData.interval)) {
+            parsedAllelesByInterval.set(intervalData.interval, parseAlleleData(intervalData.uniqueAllelesString))
+        }
+        return parsedAllelesByInterval.get(intervalData.interval)
+    }
+
+    // The allele sequence row ids of a sample's alleles, in allele order (an allele with no sequence has none)
+    const listHprc256SampleAlleleSequenceRowIds = (sample) => sample.alleleSequenceRowIds.split(',')
+        .filter(rowId => rowId !== '' && rowId !== '.')
+        .map(rowId => parseInt(rowId, 10))
+
+    // A sample's values in the charts of a stratified-chart kind: its allele sizes (LPS or total length), its genotype
+    // as the genotype heatmaps count it (see buildHprc256GenotypeFromAlleleSizes), and its purity or methylation cells
+    // as {repeatCount, value}
+    const parseHprc256SampleValuesForChartKind = (sample, chartKind) => {
+        const perSampleField = HPRC256_ROW_SOURCE_BY_CHART_KIND[chartKind].perSampleField
+        if (HPRC256_STRATIFIED_CHARTS[chartKind].chartType === 'sizeAndValueHeatmap') {
+            return {
+                sample, alleleSizes: [], genotype: null,
+                sizeAndValueCells: sample[perSampleField].map(cell => {
+                    const [repeatCount, value] = cell.split('/')
+                    return {repeatCount: parseInt(repeatCount, 10), value: Number(value)}
+                }),
+            }
+        }
+        const {alleleSizes, isPartiallyCalled} = parseHprc256AlleleSizes(sample[perSampleField])
+        return {
+            sample, alleleSizes,
+            genotype: buildHprc256GenotypeFromAlleleSizes(alleleSizes, isPartiallyCalled),
+            sizeAndValueCells: [],
+        }
+    }
+
+    // The samples that a stratified chart of the locus page shows now, at its interval and with its Population and Sex
+    // filter ('' for All), each with its values in the chart (see parseHprc256SampleValuesForChartKind), or null when
+    // the locus has no per-sample data at the chart's interval
+    const listHprc256SampleValuesShownInChart = (chartKind, mainCatalogRow) => {
+        const cfg = HPRC256_STRATIFIED_CHARTS[chartKind]
+        const intervalData = findHprc256IntervalData(cfg.getSelectedInterval(mainCatalogRow))
+        if (!intervalData) return null
+        const population = GLOBAL_PAGE_STATE[cfg.urlPopField]
+        const sex = GLOBAL_PAGE_STATE[cfg.urlSexField]
+        return intervalData.samples
+            .filter(sample => (!population || sample.population === population) && (!sex || sample.sex === sex))
+            .map(sample => parseHprc256SampleValuesForChartKind(sample, chartKind))
+    }
+
+    // How much a sample adds to the count of a chart's data point (see the chart builders' sampleSelection): the number
+    // of its alleles of a bar's size, 1 when its genotype falls in a genotype heatmap cell, or the number of its purity
+    // or methylation cells equal to a heatmap cell
+    const countHprc256SampleContributionsToDataPoint = (sampleValues, dataPoint) => {
+        if (dataPoint.kind === 'alleleSizeBar') {
+            return sampleValues.alleleSizes.filter(alleleSize => alleleSize === dataPoint.alleleSize).length
+        }
+        if (dataPoint.kind === 'genotypeCell') {
+            const isInRange = (alleleSize, [start, endExclusive]) => start <= alleleSize && alleleSize < endExclusive
+            const genotype = sampleValues.genotype
+            return genotype && isInRange(genotype[0], dataPoint.shortAlleleSizeRange)
+                && isInRange(genotype[1], dataPoint.longAlleleSizeRange) ? 1 : 0
+        }
+        return sampleValues.sizeAndValueCells.filter(cell => cell.repeatCount === dataPoint.repeatCount
+            && Math.abs(cell.value - dataPoint.value) < 1e-9).length
+    }
+
+    // The data points of a chart that hold a sample: the bars of its allele sizes, the heatmap cell of its genotype, or
+    // the heatmap cells of its purity or methylation values. A genotype's cell is found in the binning of the drawn
+    // heatmap, whose axis labels each cover the same number of allele sizes, starting at the label's first number.
+    //
+    // Args:
+    //   sampleValues: the sample's values in the chart (see parseHprc256SampleValuesForChartKind)
+    //   chartType: the chart's chartType in HPRC256_STRATIFIED_CHARTS
+    //   chart: the drawn Chart.js chart, or undefined when none is drawn
+    const listHprc256ChartDataPointsHoldingSample = (sampleValues, chartType, chart) => {
+        if (chartType === 'alleleHistogram') {
+            return [...new Set(sampleValues.alleleSizes)].map(alleleSize => ({kind: 'alleleSizeBar', alleleSize}))
+        }
+        if (chartType === 'biallelicHistogram') {
+            if (!sampleValues.genotype || !chart) return []
+            const axisLabels = chart.config.options.scales.x.labels
+            const firstLabelStart = parseInt(axisLabels[0], 10)
+            const numAlleleSizesPerLabel = parseInt(axisLabels[1], 10) - firstLabelStart
+            const findAlleleSizeRangeOfLabel = (alleleSize) => {
+                const start = firstLabelStart
+                    + Math.floor((alleleSize - firstLabelStart) / numAlleleSizesPerLabel) * numAlleleSizesPerLabel
+                return [start, start + numAlleleSizesPerLabel]
+            }
+            const [shortAllele, longAllele] = sampleValues.genotype
+            return [{
+                kind: 'genotypeCell',
+                shortAlleleSizeRange: findAlleleSizeRangeOfLabel(shortAllele),
+                longAlleleSizeRange: findAlleleSizeRangeOfLabel(longAllele),
+            }]
+        }
+        return sampleValues.sizeAndValueCells.map(({repeatCount, value}) => ({kind: 'sizeAndValueCell', repeatCount, value}))
+    }
+
+    // The sampleSelection (see the chart builders in utils_for_polymorphism_charts.html) of a stratified chart of the
+    // locus page, for the interval and the Population and Sex filter it shows now: a bar or cell with a count from 1 to
+    // HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN lists its samples in its tooltip, selects them when clicked, and is
+    // highlighted when it holds a selected sample. Returns undefined, for a chart without sample selection, before
+    // initializeHprc256SampleSelection has set up this catalog row's selection (e.g. on the search page), for a chart
+    // kind the safety check turned off, or when the locus has no per-sample data at the chart's interval.
+    const getHprc256SampleSelectionOptionsForChart = (chartKind, mainCatalogRow) => {
+        const state = HPRC256_SAMPLE_SELECTION_STATE
+        if (!state.isInitialized || state.mainCatalogRow !== mainCatalogRow || state.chartKindsTurnedOff.has(chartKind)) {
+            return undefined
+        }
+        const shownSampleValues = listHprc256SampleValuesShownInChart(chartKind, mainCatalogRow)
+        if (!shownSampleValues) return undefined
+        const listSamplesInDataPoint = (dataPoint) => shownSampleValues
+            .filter(sampleValues => countHprc256SampleContributionsToDataPoint(sampleValues, dataPoint) > 0)
+            .map(sampleValues => sampleValues.sample)
+        const isDataPointClickable = (dataPoint) => isHprc256CountSelectable(dataPoint.count)
+        return {
+            isDataPointClickable,
+            onDataPointClick: (dataPoint) =>
+                setHprc256SelectedSampleCodes(listSamplesInDataPoint(dataPoint).map(sample => sample.code)),
+            isDataPointHighlighted: (dataPoint) => isDataPointClickable(dataPoint) && shownSampleValues.some(
+                sampleValues => state.selectedSampleCodes.has(sampleValues.sample.code)
+                    && countHprc256SampleContributionsToDataPoint(sampleValues, dataPoint) > 0),
+            describeDataPoint: (dataPoint) => isDataPointClickable(dataPoint)
+                ? listSamplesInDataPoint(dataPoint).map(describeHprc256Sample)
+                : [],
+        }
+    }
+
+    // Joins the reasons why some selected samples aren't highlighted into a note, e.g. "Selected samples not
+    // highlighted: 1 hidden by the Population/Sex filter, 2 only in bars with a count above 5", or '' when there are
+    // none.
+    //
+    // Args:
+    //   reasons: [number of samples, reason] pairs, e.g. [[1, 'hidden by the Population/Sex filter']]
+    const describeHprc256SelectedSamplesNotHighlighted = (reasons) => {
+        const notes = reasons.filter(([numSamples]) => numSamples > 0).map(([numSamples, reason]) => `${numSamples} ${reason}`)
+        return notes.length > 0 ? `Selected samples not highlighted: ${notes.join(', ')}` : ''
+    }
+
+    // The note under a stratified chart about the selected samples it doesn't highlight: those its Population/Sex
+    // filter hides, those only in bars or cells with a count above HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN, and those with
+    // no value in it. '' when there is nothing to say.
+    const describeHprc256SelectedSamplesNotHighlightedInChart = (controlsEl) => {
+        const state = HPRC256_SAMPLE_SELECTION_STATE
+        const chartKind = controlsEl.dataset.chartKind
+        if (state.selectedSampleCodes.size === 0) return ''
+        if (state.chartKindsTurnedOff.has(chartKind)) {
+            return "Selected samples aren't highlighted in this chart, since its per-sample data doesn't match the catalog"
+        }
+        const shownSampleValues = listHprc256SampleValuesShownInChart(chartKind, state.mainCatalogRow)
+        if (!shownSampleValues) return ''
+        const chartType = HPRC256_STRATIFIED_CHARTS[chartKind].chartType
+        const chart = Chart.getChart(controlsEl.parentElement.querySelector('canvas'))
+        const countDataPoint = (dataPoint) => shownSampleValues.reduce(
+            (count, sampleValues) => count + countHprc256SampleContributionsToDataPoint(sampleValues, dataPoint), 0)
+        const selectedShownSampleValues = shownSampleValues.filter(
+            sampleValues => state.selectedSampleCodes.has(sampleValues.sample.code))
+        let numOnlyInCommonerDataPoints = 0
+        let numWithoutValues = 0
+        for (const sampleValues of selectedShownSampleValues) {
+            const dataPoints = listHprc256ChartDataPointsHoldingSample(sampleValues, chartType, chart)
+            if (dataPoints.length === 0) {
+                numWithoutValues += 1
+            } else if (!dataPoints.some(dataPoint => isHprc256CountSelectable(countDataPoint(dataPoint)))) {
+                numOnlyInCommonerDataPoints += 1
+            }
+        }
+        const barsOrCells = chartType === 'alleleHistogram' ? 'bars' : 'cells'
+        return describeHprc256SelectedSamplesNotHighlighted([
+            [state.selectedSampleCodes.size - selectedShownSampleValues.length, 'hidden by the Population/Sex filter'],
+            [numOnlyInCommonerDataPoints, `only in ${barsOrCells} with a count above ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN}`],
+            [numWithoutValues, 'with no value in this chart'],
+        ])
+    }
+
+    // Shows a stratified chart's note about the selected samples it doesn't highlight, next to its Population and Sex
+    // dropdowns
+    const renderHprc256SelectionNoteOfChart = (controlsEl) => {
+        const noteEl = controlsEl.querySelector('.hprc256-selection-note')
+        noteEl.textContent = describeHprc256SelectedSamplesNotHighlightedInChart(controlsEl)
+        noteEl.style.display = noteEl.textContent ? 'inline' : 'none'
+    }
+
+    // The Population/Sex controls of each stratified chart on the locus page
+    const listHprc256StratumControlsOfLocusPage = () =>
+        [...document.querySelectorAll('#locus-page-polymorphism-data .hprc256-stratum-controls')]
+
+    // Called by handleHprc256DropdownChange after it draws (or clears) a stratified chart, whose interval, filter or
+    // binning may have changed: updates the chart's note and the selected samples table
+    const updateHprc256SampleSelectionAfterChartChange = (controlsEl, mainCatalogRow) => {
+        const state = HPRC256_SAMPLE_SELECTION_STATE
+        if (!state.isInitialized || state.mainCatalogRow !== mainCatalogRow) return
+        renderHprc256SelectionNoteOfChart(controlsEl)
+        renderHprc256SelectedSamplesTable()
+    }
+
+    // The Allele Sequences table rows, by allele sequence row id, that hold a selected sample and show a count from 1
+    // to HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN
+    const findHighlightedHprc256AlleleSequenceRowIds = () => {
+        const state = HPRC256_SAMPLE_SELECTION_STATE
+        const highlightedRowIds = new Set()
+        if (!state.isInitialized) return highlightedRowIds
+        const intervalData = findHprc256IntervalData(getHprc256AlleleSequencesTableInterval(state.mainCatalogRow))
+        if (!intervalData) return highlightedRowIds
+        const parsedAlleles = getParsedHprc256AllelesOfInterval(intervalData)
+        for (const sample of intervalData.samples) {
+            if (!state.selectedSampleCodes.has(sample.code)) continue
+            for (const rowId of listHprc256SampleAlleleSequenceRowIds(sample)) {
+                if (isHprc256CountSelectable(parsedAlleles[rowId].count)) highlightedRowIds.add(rowId)
+            }
+        }
+        return highlightedRowIds
+    }
+
+    // The note above the Allele Sequences table about the selected samples it doesn't highlight: those only in rows
+    // with a count above HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN, and those with no allele sequence at the table's interval
+    const describeHprc256SelectedSamplesNotHighlightedInAlleleSequencesTable = (intervalData) => {
+        const parsedAlleles = getParsedHprc256AllelesOfInterval(intervalData)
+        let numOnlyInCommonerRows = 0
+        let numWithoutAlleleSequences = 0
+        for (const sample of intervalData.samples) {
+            if (!HPRC256_SAMPLE_SELECTION_STATE.selectedSampleCodes.has(sample.code)) continue
+            const rowIds = listHprc256SampleAlleleSequenceRowIds(sample)
+            if (rowIds.length === 0) {
+                numWithoutAlleleSequences += 1
+            } else if (!rowIds.some(rowId => isHprc256CountSelectable(parsedAlleles[rowId].count))) {
+                numOnlyInCommonerRows += 1
+            }
+        }
+        return describeHprc256SelectedSamplesNotHighlighted([
+            [numOnlyInCommonerRows, `only in rows with a count above ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN}`],
+            [numWithoutAlleleSequences, 'with no allele sequence in this table'],
+        ])
+    }
+
+    // Marks the Allele Sequences table rows that can be clicked (a count from 1 to
+    // HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN) and those that hold a selected sample, updates the note above the table,
+    // and updates the selected samples table, whose allele lengths follow the table's interval. Called after every
+    // render of the table.
+    const applyHprc256SampleSelectionToAlleleSequencesTable = () => {
+        const state = HPRC256_SAMPLE_SELECTION_STATE
+        if (!state.isInitialized) return
+        const intervalData = findHprc256IntervalData(getHprc256AlleleSequencesTableInterval(state.mainCatalogRow))
+        const parsedAlleles = intervalData ? getParsedHprc256AllelesOfInterval(intervalData) : []
+        const highlightedRowIds = findHighlightedHprc256AlleleSequenceRowIds()
+        $('#decomposed-alleles-table-container tbody tr[data-allele-sequence-row-id]').each(function() {
+            const rowId = parseInt(this.dataset.alleleSequenceRowId, 10)
+            this.classList.toggle('hprc256-selectable-allele-row', isHprc256CountSelectable(parsedAlleles[rowId]?.count))
+            this.classList.toggle('hprc256-highlighted-allele-row', highlightedRowIds.has(rowId))
+        })
+        const noteText = intervalData ? describeHprc256SelectedSamplesNotHighlightedInAlleleSequencesTable(intervalData) : ''
+        $('#locus-page-allele-sequences .hprc256-selection-note').text(noteText).toggle(!!noteText)
+        renderHprc256SelectedSamplesTable()
+    }
+
+    // Shows the selection in the Allele Sequences table. The table is rendered again only when the selection changes
+    // which rows it shows (see getVisibleAlleles), since rendering it again resets the rows' lazily drawn sequences,
+    // which can move the page under the mouse; otherwise its rows are marked in place.
+    const showHprc256SampleSelectionInAlleleSequencesTable = () => {
+        const tableContainer = $('#decomposed-alleles-table-container')
+        const renderedRowIds = tableContainer.find('tbody tr[data-allele-sequence-row-id]').get()
+            .map(tr => tr.dataset.alleleSequenceRowId).join(',')
+        if (tableContainer.length > 0
+                && renderedRowIds !== getVisibleAlleles().map(({allele}) => allele.alleleSequenceRowId).join(',')) {
+            // It calls applyHprc256SampleSelectionToAlleleSequencesTable
+            rerenderDecomposedAllelesTable()
+        } else {
+            applyHprc256SampleSelectionToAlleleSequencesTable()
+        }
+    }
+
+    // Selects exactly these samples: writes their ids to the page state and the URL, and redraws the highlights, the
+    // notes and the selected samples table
+    const setHprc256SelectedSampleCodes = (sampleCodes) => {
+        const state = HPRC256_SAMPLE_SELECTION_STATE
+        if (!state.isInitialized) return
+        state.selectedSampleCodes = new Set(sampleCodes)
+        GLOBAL_PAGE_STATE['hprc256_selected_sample_ids'] = state.locusData.intervals[0].samples
+            .filter(sample => state.selectedSampleCodes.has(sample.code))
+            .map(sample => sample.sampleId)
+            .join(',')
+        // No history entry, as for the Population and Sex dropdowns
+        writePersistentPageStateToUrl(true)
+        for (const controlsEl of listHprc256StratumControlsOfLocusPage()) {
+            // The charts call the sampleSelection callbacks again on update, which redraws their highlights
+            Chart.getChart(controlsEl.parentElement.querySelector('canvas'))?.update('none')
+            renderHprc256SelectionNoteOfChart(controlsEl)
+        }
+        showHprc256SampleSelectionInAlleleSequencesTable()
+    }
+
+    // Splits typed or saved sample ids at commas and whitespace
+    const splitHprc256SampleIdsText = (text) => String(text || '').split(/[\s,]+/).filter(sampleId => sampleId)
+
+    // The codes of the given sample ids that are HPRC256 samples, matched without regard to case, and the ids that
+    // aren't: {sampleCodes, unknownSampleIds}
+    const findHprc256SampleCodesOfIds = (sampleIds) => {
+        const codeByUpperCaseSampleId = new Map(HPRC256_SAMPLE_SELECTION_STATE.locusData.intervals[0].samples.map(
+            sample => [sample.sampleId.toUpperCase(), sample.code]))
+        return {
+            sampleCodes: sampleIds.map(sampleId => codeByUpperCaseSampleId.get(sampleId.toUpperCase())).filter(code => code),
+            unknownSampleIds: sampleIds.filter(sampleId => !codeByUpperCaseSampleId.has(sampleId.toUpperCase())),
+        }
+    }
+
+    // Adds the samples typed in the panel's text box to the selection, and lists the typed ids that aren't HPRC256
+    // samples
+    const selectHprc256SampleIdsTypedInPanel = () => {
+        const {sampleCodes, unknownSampleIds} = findHprc256SampleCodesOfIds(
+            splitHprc256SampleIdsText($('#hprc256-sample-ids-input').val()))
+        $('#hprc256-unknown-sample-ids-note').text(unknownSampleIds.length > 0
+            ? `Not among the 256 HPRC256 samples: ${unknownSampleIds.join(', ')}`
+            : '')
+        $('#hprc256-sample-ids-input').val('')
+        setHprc256SelectedSampleCodes([...HPRC256_SAMPLE_SELECTION_STATE.selectedSampleCodes, ...sampleCodes])
+    }
+
+    // The panel lists a sample's alleles shortest first in every column. A sample's LPS values and allele sequences are
+    // stored in the same (genotype) order, so the LPS column follows the order of the allele sequences' lengths, which
+    // keeps each LPS value at the position of its own allele's length (an interrupted allele can be the longer one and
+    // have the smaller LPS); alleles of equal length are ordered by LPS. Total length, purity and methylation are
+    // stored in another order (that of FORMAT/AL) and are sorted by their own size, the allele's length in whole
+    // repeats. That gives the same order, except between two alleles with the same whole number of repeats, whose
+    // values the data doesn't link to an allele sequence.
+
+    // Returns values sorted by getSize(value), smallest first, then by getTieBreakSize(value) when it is given, with the
+    // sizes that aren't numbers ('.' for an allele that wasn't called, or 'spanning deletion') after the numbers
+    const sortHprc256AllelesSmallestFirst = (values, getSize, getTieBreakSize = () => 0) => {
+        const toNumber = (size) => {
+            const number = parseFloat(size)
+            return Number.isNaN(number) ? Infinity : number
+        }
+        return [...values].sort((a, b) => (toNumber(getSize(a)) - toNumber(getSize(b)))
+            || (toNumber(getTieBreakSize(a)) - toNumber(getTieBreakSize(b))) || 0)
+    }
+
+    // The lengths of a sample's allele sequences at an interval, in genotype order: each allele's length in bp, '.' for
+    // an allele that wasn't called, or 'spanning deletion'
+    const findHprc256AlleleSequenceLengths = (sample, intervalData) => {
+        const parsedAlleles = getParsedHprc256AllelesOfInterval(intervalData)
+        return sample.alleleSequenceRowIds.split(',').map(rowId => {
+            if (rowId === '.') return '.'
+            const allele = parsedAlleles[parseInt(rowId, 10)]
+            return allele.skipReason === 'spanning_del' ? 'spanning deletion' : allele.seq.length
+        })
+    }
+
+    // A sample's LPS alleles as the panel shows them, e.g. "9, 85", in the order of its allele sequences' lengths (then
+    // by LPS), or '-' when it has no value at the interval
+    const formatHprc256LpsAllelesForPanel = (sample, intervalData) => {
+        if (!sample.lps) return '-'
+        const lpsValues = sample.lps.split(',')
+        const lengths = sample.alleleSequenceRowIds ? findHprc256AlleleSequenceLengths(sample, intervalData) : []
+        if (lengths.length !== lpsValues.length) {
+            return sortHprc256AllelesSmallestFirst(lpsValues, lps => lps).join(', ')
+        }
+        return sortHprc256AllelesSmallestFirst(lpsValues.map((lps, position) => ({lps, length: lengths[position]})),
+            allele => allele.length, allele => allele.lps).map(allele => allele.lps).join(', ')
+    }
+
+    // A sample's total length alleles as the panel shows them, e.g. "9, 15", or '-' when it has no value at the interval
+    const formatHprc256TotalLengthAllelesForPanel = (sample) => sample.totalLength
+        ? sortHprc256AllelesSmallestFirst(sample.totalLength.split(','), value => value).join(', ')
+        : '-'
+
+    // A sample's purity or methylation cells as the panel shows them, e.g. "0.92 (17x), 0.4 (89x)": each allele's value
+    // and its repeat count
+    const formatHprc256SizeAndValueCellsForPanel = (cells) => cells.length > 0
+        ? sortHprc256AllelesSmallestFirst(cells, cell => cell.split('/')[0]).map(cell => {
+            const [repeatCount, value] = cell.split('/')
+            return `${value} (${repeatCount}x)`
+        }).join(', ')
+        : '-'
+
+    // The lengths of a sample's allele sequences as the panel shows them, e.g. "449, 458", or '-' when the interval has
+    // no allele sequences
+    const formatHprc256AlleleSequenceLengthsForPanel = (sample, intervalData) => sample.alleleSequenceRowIds
+        ? sortHprc256AllelesSmallestFirst(findHprc256AlleleSequenceLengths(sample, intervalData), length => length).join(', ')
+        : '-'
+
+    // Shows the selected samples in the panel, each with its values at the intervals the charts and the Allele
+    // Sequences table show
+    const renderHprc256SelectedSamplesTable = () => {
+        const state = HPRC256_SAMPLE_SELECTION_STATE
+        const tableContainer = $('#hprc256-selected-samples-table')
+        if (state.selectedSampleCodes.size === 0) {
+            tableContainer.html('')
+            return
+        }
+        const columns = [
+            {header: 'LPS alleles', interval: HPRC256_STRATIFIED_CHARTS.allele.getSelectedInterval(state.mainCatalogRow),
+             format: formatHprc256LpsAllelesForPanel},
+            {header: 'Total length alleles',
+             interval: HPRC256_STRATIFIED_CHARTS.totalLengthAllele.getSelectedInterval(state.mainCatalogRow),
+             format: formatHprc256TotalLengthAllelesForPanel},
+            {header: 'Allele lengths (bp)', interval: getHprc256AlleleSequencesTableInterval(state.mainCatalogRow),
+             format: formatHprc256AlleleSequenceLengthsForPanel},
+            {header: 'Purity', interval: HPRC256_STRATIFIED_CHARTS.purity.getSelectedInterval(state.mainCatalogRow),
+             format: (sample) => formatHprc256SizeAndValueCellsForPanel(sample.purityCells)},
+            {header: 'Methylation',
+             interval: HPRC256_STRATIFIED_CHARTS.methylation.getSelectedInterval(state.mainCatalogRow),
+             format: (sample) => formatHprc256SizeAndValueCellsForPanel(sample.methylationCells)},
+        ].map(column => ({...column, intervalData: findHprc256IntervalData(column.interval)}))
+        // The columns can show different intervals only when the locus has more than one
+        const showsIntervals = state.locusData.intervals.length > 1
+        const headerCellsHtml = ['Sample ID', 'Population', 'Sex'].map(header => `<th>${header}</th>`).join('')
+            + columns.map(column => `<th>${column.header}${showsIntervals && column.interval
+                ? `<br /><span style="font-weight: normal; color: #686868; font-size: 0.9em;">${escapeHtmlText(column.interval)}</span>`
+                : ''}</th>`).join('')
+        // The samples of every interval are in code order
+        const rowsHtml = state.locusData.intervals[0].samples.map((sample, sampleIndex) => {
+            if (!state.selectedSampleCodes.has(sample.code)) return ''
+            const valueCellsHtml = columns.map(column => `<td>${escapeHtmlText(column.intervalData
+                ? column.format(column.intervalData.samples[sampleIndex], column.intervalData)
+                : '-')}</td>`).join('')
+            return `<tr><td>${escapeHtmlText(sample.sampleId)}</td><td>${escapeHtmlText(sample.population)}</td>`
+                + `<td>${HPRC256_KARYOTYPE_BY_SEX[sample.sex]}</td>${valueCellsHtml}</tr>`
+        }).join('')
+        tableContainer.html(`
+            <table class="ui compact celled table" style="font-size: 0.95em;">
+                <thead><tr>${headerCellsHtml}</tr></thead>
+                <tbody>${rowsHtml}</tbody>
+            </table>`)
+    }
+
+    // Shows the sample selection panel above the locus page's charts: a text box for sample ids with Select and Clear
+    // buttons, and the selected samples table
+    const renderHprc256SampleSelectionPanel = () => {
+        $('#locus-page-hprc256-selected-samples').html(`
+            <div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">
+                <div style="margin-bottom: 8px;">
+                    <b>Selected HPRC256 Samples</b><br />
+                    <span style="color: #686868;">Click a bar, cell or allele sequence with a count of ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN} or less to select its samples.</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.5em; flex-wrap: wrap;">
+                    <div class="ui small input"><input type="text" id="hprc256-sample-ids-input" placeholder="Sample IDs, e.g. HG01969, NA21309" style="width: 300px;"></div>
+                    <button id="hprc256-select-sample-ids-button" class="ui small button">Select</button>
+                    <button id="hprc256-clear-selected-samples-button" class="ui small button">Clear</button>
+                    <span id="hprc256-unknown-sample-ids-note" style="color: #9f3a38;"></span>
+                </div>
+                <div id="hprc256-selected-samples-table" style="margin-top: 10px;"></div>
+            </div>`)
+        $('#hprc256-select-sample-ids-button').on('click', selectHprc256SampleIdsTypedInPanel)
+        $('#hprc256-sample-ids-input').on('keydown', (event) => {
+            if (event.key === 'Enter') selectHprc256SampleIdsTypedInPanel()
+        })
+        $('#hprc256-clear-selected-samples-button').on('click', () => {
+            $('#hprc256-unknown-sample-ids-note').text('')
+            setHprc256SelectedSampleCodes([])
+        })
+    }
+
+    // The stratified-chart kinds whose catalog value (mainColumn, which describes the interval getCatalogInterval
+    // returns) differs from the all-samples value computed from the locus's per-sample data at that interval, which
+    // means the two come from different data. A kind whose value can't be computed counts as different.
+    const findHprc256ChartKindsWhoseCatalogValuesDifferFromPerSampleData = (mainCatalogRow, locusData) => new Set(
+        Object.entries(HPRC256_STRATIFIED_CHARTS).filter(([chartKind, cfg]) => {
+            const catalogInterval = cfg.getCatalogInterval(mainCatalogRow)
+            let perSampleValue
+            try {
+                const perSampleRow = catalogInterval
+                    ? buildHprc256StratifiedRowFromLocusData(chartKind, locusData, catalogInterval)
+                    : null
+                perSampleValue = perSampleRow ? perSampleRow[cfg.unsuffixedColumn] : null
+            } catch (error) {
+                console.warn(`Couldn't compute the HPRC256 ${chartKind} values of ${mainCatalogRow.LocusId} from its per-sample data, so its sample selection and Population/Sex dropdowns are turned off:`, error)
+                return true
+            }
+            // The catalog row has null where the per-sample row may have ''
+            if ((perSampleValue || '') === (mainCatalogRow[cfg.mainColumn] || '')) return false
+            console.warn(`The HPRC256 per-sample data of ${mainCatalogRow.LocusId} doesn't match its catalog ${cfg.mainColumn} at ${catalogInterval}, so the ${chartKind} chart's sample selection and Population/Sex dropdowns are turned off`)
+            return true
+        }).map(([chartKind]) => chartKind))
+
+    // Turns off a stratified chart's Population and Sex dropdowns, set back to All, with a title that says why
+    const turnOffHprc256StratumDropdowns = (controlsEl) => {
+        $(controlsEl).find('.hprc256-pop-select, .hprc256-sex-select')
+            .val('')
+            .prop('disabled', true)
+            .attr('title', HPRC256_TURNED_OFF_STRATUM_DROPDOWN_TITLE)
+            .parent('label').attr('title', HPRC256_TURNED_OFF_STRATUM_DROPDOWN_TITLE)
+    }
+
+    // Sets up the sample selection of the locus page once the locus's per-sample data arrives: runs the safety check
+    // (see findHprc256ChartKindsWhoseCatalogValuesDifferFromPerSampleData), restores the selected samples from the page
+    // state (ignoring ids that aren't HPRC256 samples), shows the panel, and redraws every stratified chart with its
+    // sampleSelection and the Allele Sequences table with the selection. Does nothing for a locus without per-sample
+    // data, or when the page has moved on to another locus by the time the data arrives.
+    const initializeHprc256SampleSelection = async (mainCatalogRow) => {
+        const state = HPRC256_SAMPLE_SELECTION_STATE
+        state.mainCatalogRow = mainCatalogRow
+        let locusData
+        try {
+            locusData = await fetchHprc256LocusDataFromLookupService(mainCatalogRow.LocusId)
+        } catch (error) {
+            console.warn(`Couldn't load the HPRC256 per-sample data of ${mainCatalogRow.LocusId}, so samples can't be selected:`, error)
+            return
+        }
+        if (state.mainCatalogRow !== mainCatalogRow || !locusData) return
+        state.locusData = locusData
+        state.chartKindsTurnedOff = findHprc256ChartKindsWhoseCatalogValuesDifferFromPerSampleData(mainCatalogRow, locusData)
+        state.selectedSampleCodes = new Set(findHprc256SampleCodesOfIds(
+            splitHprc256SampleIdsText(GLOBAL_PAGE_STATE['hprc256_selected_sample_ids'])).sampleCodes)
+        state.isInitialized = true
+
+        renderHprc256SampleSelectionPanel()
+        // A click on a selectable Allele Sequences table row selects the samples that have that allele sequence. A
+        // click that ends a text selection (e.g. to copy a sequence) selects nothing.
+        $(document).off('click.hprc256sampleselection').on('click.hprc256sampleselection',
+            '#decomposed-alleles-table-container tr.hprc256-selectable-allele-row', function() {
+                if (window.getSelection().toString()) return
+                const intervalData = findHprc256IntervalData(getHprc256AlleleSequencesTableInterval(state.mainCatalogRow))
+                const rowId = parseInt(this.dataset.alleleSequenceRowId, 10)
+                setHprc256SelectedSampleCodes(intervalData.samples
+                    .filter(sample => listHprc256SampleAlleleSequenceRowIds(sample).includes(rowId))
+                    .map(sample => sample.code))
+            })
+        for (const controlsEl of listHprc256StratumControlsOfLocusPage()) {
+            if (state.chartKindsTurnedOff.has(controlsEl.dataset.chartKind)) turnOffHprc256StratumDropdowns(controlsEl)
+            // The chart was drawn before the per-sample data arrived, so it's drawn again with its sampleSelection
+            handleHprc256DropdownChange(controlsEl, mainCatalogRow)
+        }
+        showHprc256SampleSelectionInAlleleSequencesTable()
+    }
+
+    /** --------- END of utils for HPRC256 sample selection  ---------- */
 </script>
 
 <script>
@@ -2374,20 +3543,7 @@ gtag('config', 'G-6R8FPBQRFH');
     const PROJECT_ID = 'cmg-analysis'
     const DATASET_ID = 'tandem_repeat_explorer'
     const TABLE_ID = 'catalog_20261202_171722'
-    const HPRC256_LPS_STRATIFIED_TABLE_ID = 'hprc256_stratified_lps_20260902_143605'
-    // Rewritten by bigquery-proxy/load_bigquery_HPRC256_stratified_LPS_frequency_data.py --allele-size-measure total-length
-    const HPRC256_TOTAL_LENGTH_STRATIFIED_TABLE_ID = 'hprc256_stratified_total_allele_length_20261016_004909'
-    const HPRC256_METHYLATION_TABLE_ID = 'hprc256_methylation_20260521_033520'
-    const HPRC256_ALLELE_PURITY_TABLE_ID = 'hprc256_allele_purity_20260521_022709'
     const COMPLETE_TABLE_ID = `\`${PROJECT_ID}.${DATASET_ID}.${TABLE_ID}\``
-    const HPRC256_LPS_STRATIFIED_COMPLETE_TABLE_ID  = `\`${PROJECT_ID}.${DATASET_ID}.${HPRC256_LPS_STRATIFIED_TABLE_ID}\``
-    const HPRC256_TOTAL_LENGTH_STRATIFIED_COMPLETE_TABLE_ID = `\`${PROJECT_ID}.${DATASET_ID}.${HPRC256_TOTAL_LENGTH_STRATIFIED_TABLE_ID}\``
-    const HPRC256_ALLELE_PURITY_COMPLETE_TABLE_ID   = `\`${PROJECT_ID}.${DATASET_ID}.${HPRC256_ALLELE_PURITY_TABLE_ID}\``
-    const HPRC256_METHYLATION_COMPLETE_TABLE_ID     = `\`${PROJECT_ID}.${DATASET_ID}.${HPRC256_METHYLATION_TABLE_ID}\``
-
-    // Rewritten by bigquery-proxy/load_bigquery_trviz_allele_decompositions.py
-    // each time the decomposed-alleles parquet is loaded into BigQuery.
-    const HPRC256_DECOMPOSED_ALLELES_TABLE_ID = '`cmg-analysis.tandem_repeat_explorer.hprc256_decomposed_alleles_20260520_210656`'
 
     // Ported from the trviz CACNA1C example. Motifs at a locus are assigned colors
     // by canonical class (rotation + reverse-complement). The top
@@ -2466,7 +3622,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // ../data-prep/combine_AoU_tables.py and ../data-prep/reformat_AoU_phase2_tables.py)
     const AOU_LPS_STDEV_DESCRIPTION = `Allele sizes were computed using the longest pure segment (LPS) as described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>]. It summarizes the alleles whose LPS has the catalog motif.`
     const AOU2_TOTAL_LENGTH_STDEV_DESCRIPTION = 'using the total length of each allele (the TRGT allele length) rather than its longest pure segment: the standard deviation of the total lengths in base pairs, divided by the motif length. For a locus in a variation cluster, it uses the total length of the whole cluster divided by the length of the catalog motif.'
-    const AOU_LPS_SUMMARY_NOTE = "The allele size statistics use only the alleles whose LPS has the catalog motif; Total Genotyped Alleles includes every called allele, whatever its LPS motif"
+    const AOU_LPS_SUMMARY_NOTE = "The allele size statistics use only the alleles whose LPS has the catalog motif"
     // The start of the summary statistics table descriptions of the total length datasets (HPRC256:Length and the AoU2
     // Length datasets)
     const TOTAL_LENGTH_SUMMARY_DESCRIPTION = 'The total length of each TRGT allele (or variation cluster) divided by motif size'
@@ -2621,89 +3777,70 @@ gtag('config', 'G-6R8FPBQRFH');
     // the change handler, and the URL state.
     //
     // mainColumn:        column on the main catalog row (catalog interval, "All" stratum).
-    // unsuffixedColumn:  column on the stratified BQ table that holds the "All" stratum value
+    // unsuffixedColumn:  column of the stratified row (fetchHprc256StratifiedRow) that holds the "All" stratum value
     //                    for a given (LocusId, Interval) — used when the interval shown differs from
-    //                    the one mainColumn describes (getCatalogInterval). Each stratum's column on that table
+    //                    the one mainColumn describes (getCatalogInterval). Each stratum's column on that row
     //                    is this name followed by '__' and the stratum.
     // chartType:         which chart draws it: alleleHistogram, biallelicHistogram or sizeAndValueHeatmap.
-    // locusIdColumn, intervalColumn: the stratified BQ table's names for those two columns.
     // getSelectedInterval, getCatalogInterval: the interval to show, and the one mainColumn describes.
     const HPRC256_STRATIFIED_CHARTS = {
         allele: {
             mainColumn:          'HPRC256_AlleleHistogram',
             unsuffixedColumn:    'AlleleSizeHistogram',
-            completeTableId:     HPRC256_LPS_STRATIFIED_COMPLETE_TABLE_ID,
             cacheKey:            '_hprc256LpsStratifiedRow',
             urlPopField:         'hprc256_allele_pop',
             urlSexField:         'hprc256_allele_sex',
             chartType:           'alleleHistogram',
-            locusIdColumn:       'LocusId',
-            intervalColumn:      'Interval',
             getSelectedInterval: getSelectedHprc256Interval,
             getCatalogInterval:  getHprc256CatalogInterval,
         },
         biallelic: {
             mainColumn:          'HPRC256_BiallelicHistogram',
             unsuffixedColumn:    'BiallelicHistogram',
-            completeTableId:     HPRC256_LPS_STRATIFIED_COMPLETE_TABLE_ID,
             cacheKey:            '_hprc256LpsStratifiedRow',
             urlPopField:         'hprc256_biallelic_pop',
             urlSexField:         'hprc256_biallelic_sex',
             chartType:           'biallelicHistogram',
-            locusIdColumn:       'LocusId',
-            intervalColumn:      'Interval',
             getSelectedInterval: getSelectedHprc256Interval,
             getCatalogInterval:  getHprc256CatalogInterval,
         },
         totalLengthAllele: {
             mainColumn:          'HPRC256TotalLength_AlleleHistogram',
             unsuffixedColumn:    'AlleleSizeHistogram',
-            completeTableId:     HPRC256_TOTAL_LENGTH_STRATIFIED_COMPLETE_TABLE_ID,
             cacheKey:            '_hprc256TotalLengthStratifiedRow',
             urlPopField:         'hprc256_total_length_allele_pop',
             urlSexField:         'hprc256_total_length_allele_sex',
             chartType:           'alleleHistogram',
-            locusIdColumn:       'LocusId',
-            intervalColumn:      'Interval',
             getSelectedInterval: getHprc256TotalLengthInterval,
             getCatalogInterval:  getHprc256TotalLengthInterval,
         },
         totalLengthBiallelic: {
             mainColumn:          'HPRC256TotalLength_BiallelicHistogram',
             unsuffixedColumn:    'BiallelicHistogram',
-            completeTableId:     HPRC256_TOTAL_LENGTH_STRATIFIED_COMPLETE_TABLE_ID,
             cacheKey:            '_hprc256TotalLengthStratifiedRow',
             urlPopField:         'hprc256_total_length_biallelic_pop',
             urlSexField:         'hprc256_total_length_biallelic_sex',
             chartType:           'biallelicHistogram',
-            locusIdColumn:       'LocusId',
-            intervalColumn:      'Interval',
             getSelectedInterval: getHprc256TotalLengthInterval,
             getCatalogInterval:  getHprc256TotalLengthInterval,
         },
         purity: {
             mainColumn:          'HPRC256_AlleleSizeAndPurityDistribution',
             unsuffixedColumn:    'AlleleSizeAndPurityDistribution',
-            completeTableId:     HPRC256_ALLELE_PURITY_COMPLETE_TABLE_ID,
             cacheKey:            '_hprc256PurityStratifiedRow',
             urlPopField:         'hprc256_purity_pop',
             urlSexField:         'hprc256_purity_sex',
             chartType:           'sizeAndValueHeatmap',
-            locusIdColumn:       'locus_id',
-            intervalColumn:      'interval',
             getSelectedInterval: getSelectedHprc256Interval,
             getCatalogInterval:  getHprc256CatalogInterval,
         },
         methylation: {
             mainColumn:          'HPRC256_AlleleSizeAndMethylationDistribution',
             unsuffixedColumn:    'AlleleSizeAndMethylationDistribution',
-            completeTableId:     HPRC256_METHYLATION_COMPLETE_TABLE_ID,
             cacheKey:            '_hprc256MethylationStratifiedRow',
             urlPopField:         'hprc256_methylation_pop',
             urlSexField:         'hprc256_methylation_sex',
             chartType:           'sizeAndValueHeatmap',
-            locusIdColumn:       'locus_id',
-            intervalColumn:      'interval',
             getSelectedInterval: getSelectedHprc256MethylationInterval,
             getCatalogInterval:  getHprc256MethylationCatalogInterval,
         },
@@ -2735,6 +3872,7 @@ gtag('config', 'G-6R8FPBQRFH');
                 <label style="display: inline-flex; align-items: center;"><b>Sex:</b>&nbsp;&nbsp;<select class="hprc256-sex-select">${sexOpts}</select></label>
                 <span class="hprc256-stratum-empty-note" style="display:none; color:#686868; font-style: italic;">No HPRC256 alleles for this stratum at this locus</span>
                 <span class="hprc256-stratum-error-note" style="display:none; color:#9f3a38; font-style: italic;">Couldn't load the alleles for this stratum. Please try again.</span>
+                <span class="hprc256-selection-note" style="display:none; color:#686868; font-style: italic;"></span>
             </div>
         `
     }
@@ -2900,6 +4038,7 @@ gtag('config', 'G-6R8FPBQRFH');
         'hprc256_decomposed_alleles_mode': 'hprc256dam',
         'hprc256_decomposed_alleles_sort_column': 'hprc256dasc',
         'hprc256_decomposed_alleles_sort_direction': 'hprc256dasd',
+        'hprc256_selected_sample_ids': 'hprc256ssi',
     }
 
     // Reverse mapping from URL param names to internal state names
@@ -3038,22 +4177,20 @@ gtag('config', 'G-6R8FPBQRFH');
     const buildHprc256StratifiedRowCacheKey = (cfg, locusId, interval) =>
         cfg.cacheKey + '__' + locusId + (interval ? ('__' + interval) : '')
 
+    // The stratified row of a chart kind for a locus and one of its intervals (the narrowest one that has a row when
+    // interval is falsy), computed from the locus's per-sample data from the HPRC256 locus lookup service, or null
+    // where there is none (see buildHprc256StratifiedRowFromLocusData)
     const fetchHprc256StratifiedRow = async (chartKind, locusId, interval) => {
         const cfg = HPRC256_STRATIFIED_CHARTS[chartKind]
         const cacheKey = buildHprc256StratifiedRowCacheKey(cfg, locusId, interval)
         if (window.searchResults && cacheKey in window.searchResults) {
             return window.searchResults[cacheKey]
         }
-        // Backtick-quoted, since `interval` is a reserved word in BigQuery SQL
-        let where = `\`${cfg.locusIdColumn}\` = '${escapeTextForSqlStringLiteral(locusId)}'`
-        if (interval) {
-            where += ` AND \`${cfg.intervalColumn}\` = '${escapeTextForSqlStringLiteral(interval)}'`
-        }
-        const query = `SELECT * FROM ${cfg.completeTableId} WHERE ${where} LIMIT 1`
-        // The query's promise is cached, so that a call made while it runs (e.g. after a quick second stratum change)
-        // waits for it rather than sending it again. A failed query is removed from the cache, so it can be retried.
-        const stratifiedRowPromise = queryBigQuery(query, 0, 1, null, null).then(
-            result => (result && result.rows && result.rows.length > 0) ? result.rows[0] : null)
+        // The row's promise is cached, so that a call made while the locus's data is being fetched (e.g. after a quick
+        // second stratum change) waits for it rather than computing the row again. A failed fetch is removed from the
+        // cache, so it can be retried.
+        const stratifiedRowPromise = fetchHprc256LocusDataFromLookupService(locusId).then(
+            locusData => buildHprc256StratifiedRowFromLocusData(chartKind, locusData, interval))
         const cache = window.searchResults
         if (cache) {
             cache[cacheKey] = stratifiedRowPromise
@@ -3108,7 +4245,7 @@ gtag('config', 'G-6R8FPBQRFH');
         // The catalog row's columns describe one interval per chart kind (cfg.getCatalogInterval), while the chart
         // shows cfg.getSelectedInterval, e.g. the locus page's interval selection for the HPRC256 (LPS) charts, so
         // stratified fetches always pin to the interval being shown. The "All" stratum view can be sourced from the
-        // catalog row only when the two match; otherwise it comes from the stratified table's unsuffixed column.
+        // catalog row only when the two match; otherwise it comes from the computed stratified row's unsuffixed column.
         const activeInterval = cfg.getSelectedInterval(mainCatalogRow)
         const catalogInterval = cfg.getCatalogInterval(mainCatalogRow)
         const usingNonDefaultInterval = !!(activeInterval && catalogInterval && activeInterval !== catalogInterval)
@@ -3120,7 +4257,8 @@ gtag('config', 'G-6R8FPBQRFH');
                 histogramString = mainCatalogRow[cfg.mainColumn]
             } else {
                 const stratifiedColName = stratum ? `${cfg.unsuffixedColumn}__${stratum}` : cfg.unsuffixedColumn
-                // fetchHprc256StratifiedRow returns a cached row right away, so the spinner is shown only for a query
+                // fetchHprc256StratifiedRow returns a cached row right away, so the spinner is shown only for a row that
+                // isn't cached yet
                 const isRowCached = window.searchResults
                     && buildHprc256StratifiedRowCacheKey(cfg, mainCatalogRow.LocusId, activeInterval) in window.searchResults
                 if (!isRowCached) showHprc256SpinnerOverlay(containerEl)
@@ -3158,12 +4296,13 @@ gtag('config', 'G-6R8FPBQRFH');
                 destroyExistingChart(canvasEl)
                 emptyNoteEl.style.display = 'none'
                 errorNoteEl.style.display = 'inline'
+                updateHprc256SampleSelectionAfterChartChange(controlsEl, mainCatalogRow)
             }
             return
         }
 
         // Stale-fetch guard: if a newer call superseded this one while the
-        // BigQuery fetch was in flight, skip the chart update so the rendered
+        // fetch was in flight, skip the chart update so the rendered
         // data always matches the latest dropdown state.
         if (controlsEl.__hprc256InFlightToken !== myToken) return
 
@@ -3173,16 +4312,20 @@ gtag('config', 'G-6R8FPBQRFH');
         // With no data there is nothing to draw (the purity and methylation heatmaps would throw on an empty dataset)
         if (!safeString) {
             destroyExistingChart(canvasEl)
+            updateHprc256SampleSelectionAfterChartChange(controlsEl, mainCatalogRow)
             return
         }
 
         // The reference allele size comes from the catalog row, so it describes the catalog's interval. For another
         // interval, whose alleles are measured over a different span, the chart shows no reference allele.
         const refAlleleSize = usingNonDefaultInterval ? null : parseInt(canvasEl.dataset.refAlleleSize)
+        // On the locus page, once its per-sample data has arrived, the user can select samples in the chart
+        const sampleSelection = getHprc256SampleSelectionOptionsForChart(chartKind, mainCatalogRow)
         const sharedOpts = {
             thisObj: canvasEl, refAlleleSize,
             axisUnits: canvasEl.dataset.axisUnits,
             chartWidth: canvasEl.dataset.chartWidth, chartHeight: canvasEl.dataset.chartHeight,
+            sampleSelection,
         }
         if (cfg.chartType === 'alleleHistogram') {
             const freqs = parseAlleleFrequenciesString(safeString)
@@ -3209,8 +4352,10 @@ gtag('config', 'G-6R8FPBQRFH');
                 fixedMinX: fixedRanges.minX,
                 fixedMaxX: fixedRanges.maxX,
                 fixedMaxCount: fixedRanges.maxCount,
+                sampleSelection,
             })
         }
+        updateHprc256SampleSelectionAfterChartChange(controlsEl, mainCatalogRow)
     }
 
     // The fixed axis and color ranges of a stratified chart for one of the locus's intervals other than the catalog
@@ -3394,8 +4539,8 @@ gtag('config', 'G-6R8FPBQRFH');
     // short-read ExpansionHunter datasets, each group in the order of SUMMARY_STATS_DATASETS
     const SUMMARY_STATS_MEASURES_IN_TABLE_ORDER = ['totalLength', 'lps', 'expansionHunter']
 
-    // The datasets whose summary statistics table rows are followed by a row for the shorter allele of each sample and a
-    // row for the male samples' alleles on chrX and chrY, from their ShortAllele* and HemiAllele* columns
+    // The datasets that also have a row in the shorter-allele summary statistics table and in the table of the male
+    // samples' alleles on chrX and chrY, from their ShortAllele* and HemiAllele* columns
     const DATASET_PREFIXES_WITH_SHORT_AND_HEMIZYGOUS_ALLELE_ROWS = ['HPRC256_', 'HPRC256TotalLength_', 'AoU2High_', 'AoU2HighTotalLength_']
     // The statistics of the ShortAllele* and HemiAllele* columns, e.g. HPRC256_ShortAlleleMin, and the summary statistics
     // table column each one is shown in
@@ -3422,13 +4567,22 @@ gtag('config', 'G-6R8FPBQRFH');
         { prefix: 'TenK10K_', name: 'TenK10K Phase 1', measure: 'expansionHunter', description: '1,925 short-read genomes from TenK10K genotyped using ExpansionHunter' },
     ]
 
+    // The summary statistics tables, in page order, by the alleles their rows describe: both alleles of every sample, the
+    // shorter allele of each sample, and the one allele of each male sample on chrX and chrY. A row's alleleGroup says
+    // which table it is in.
+    const SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP = {
+        allAlleles: 'All alleles',
+        shorterAllele: 'Shorter allele',
+        maleAlleleOnChrXOrY: 'Shorter allele in males only',
+    }
+
     // The summary statistics table rows of a dataset's shorter alleles and of its male samples' alleles on chrX and chrY,
-    // from its ShortAllele* and HemiAllele* columns, mapped onto the dataset's column names (sourceRow) so the table
-    // renders them like any other row. A row is left out when the locus has no values for it, and the shorter-allele row
+    // from its ShortAllele* and HemiAllele* columns, mapped onto the dataset's column names (sourceRow) so the tables
+    // render them like any other row. A row is left out when the locus has no values for it, and the shorter-allele row
     // is also left out when it repeats the hemizygous row (the AoU2High shorter-allele tables hold the male calls on chrX
     // and chrY).
-    // ``name`` is the label the rows' names start with (the dataset's, or that of the HPRC256 interval row that the catalog's
-    // HPRC256 values come from, when the table shows one row per interval).
+    // ``name`` is the rows' name (the dataset's, or that of the HPRC256 interval row that the catalog's HPRC256 values
+    // come from, when the all-alleles table shows one row per interval).
     const buildShortAndHemizygousAlleleDatasetRows = (dataset, row, name = dataset.name) => {
         if (!DATASET_PREFIXES_WITH_SHORT_AND_HEMIZYGOUS_ALLELE_ROWS.includes(dataset.prefix)) return []
         const buildSourceRow = (allele) => Object.fromEntries(
@@ -3443,12 +4597,12 @@ gtag('config', 'G-6R8FPBQRFH');
         return [
             ...(hasValues(shortAlleleSourceRow) && !repeatsTheHemizygousRow ? [{
                 prefix: dataset.prefix, measure: dataset.measure, sourceRow: shortAlleleSourceRow,
-                name: `${name} — shorter allele`,
-                description: `The shorter allele of each sample (for a male sample on chrX or chrY, its one allele)${note}`,
+                alleleGroup: 'shorterAllele', name,
+                description: `The shorter allele of each sample${note}`,
             }] : []),
             ...(hasValues(hemizygousAlleleSourceRow) ? [{
                 prefix: dataset.prefix, measure: dataset.measure, sourceRow: hemizygousAlleleSourceRow,
-                name: `${name} — male (hemizygous) alleles`,
+                alleleGroup: 'maleAlleleOnChrXOrY', name,
                 description: `The one allele of each male sample on chrX or chrY${note}`,
             }] : []),
         ]
@@ -3470,10 +4624,10 @@ gtag('config', 'G-6R8FPBQRFH');
         { suffix: 'Median', header: 'Median', format: formatIntOrDecimal, highlight: true },
         { suffix: '99thPercentile', header: '99th %', format: formatIntOrDecimal, highlight: true },
         { suffix: 'MaxAllele', header: 'Max', format: formatIntOrDecimal, highlight: true },
-        { suffix: 'UniqueAlleleLengths', header: 'Unique Allele Lengths', format: (v) => v != null ? v.toLocaleString() : '-' },
-        { suffix: 'NumCalledAlleles', header: 'Total Genotyped Alleles', format: (v) => v != null ? v.toLocaleString() : '-' },
         { suffix: 'ModeAllele', header: 'Mode', format: formatIntOrDecimal, highlight: true },
         { suffix: 'Stdev', header: 'Stdev', format: (v) => v?.toFixed(2) ?? '-', highlight: true },
+        // Wider than the other columns, which share the rest of the width equally, so that "Genotyped" fits on one line
+        { suffix: 'NumCalledAlleles', header: 'Total Genotyped Alleles', headerWidth: '11%', format: (v) => v != null ? v.toLocaleString() : '-' },
     ]
 
     // The label of a genotyped interval (an HPRC256 TRGT interval, or the variation cluster an AoU LPS row came from): a
@@ -3500,6 +4654,7 @@ gtag('config', 'G-6R8FPBQRFH');
         return {
             prefix: 'HPRC256_',
             measure: 'lps',
+            alleleGroup: 'allAlleles',
             // Only annotate the dataset name with the interval when multiple HPRC256
             // rows are present — otherwise it's redundant clutter.
             name: showIntervalInName
@@ -3513,7 +4668,6 @@ gtag('config', 'G-6R8FPBQRFH');
                 HPRC256_Median: stratifiedRow['Median'],
                 HPRC256_99thPercentile: stratifiedRow['99thPercentile'],
                 HPRC256_MaxAllele: stratifiedRow['Max'],
-                HPRC256_UniqueAlleleLengths: stratifiedRow['UniqueAlleleLengths'],
                 HPRC256_NumCalledAlleles: stratifiedRow['NumCalledAlleles'],
                 HPRC256_ModeAllele: stratifiedRow['Mode'],
                 HPRC256_Stdev: stratifiedRow['Stdev'],
@@ -3521,16 +4675,9 @@ gtag('config', 'G-6R8FPBQRFH');
         }
     }
 
-    // The "Constraint (O/E Length) percentile" line with its help icon, in a div with the given style
-    const buildConstraintPercentileHtml = (row, divStyle, iconLeftMargin) => `
-        <div style="${divStyle}">
-            Constraint (O/E Length) percentile = ${((100*row.AoU1_OE_LengthPercentile).toFixed(1))}% <i class="question circle icon link" style="margin-left: ${iconLeftMargin};" data-html="${escapeHtmlText(RESULTS_TABLE_COLUMN_HELP_TEXTS['AoU1_OE_LengthPercentile'])}"></i>
-        </div>
-    `
-
     const generateSummaryStatsTable = (row, hprc256IntervalRows) => {
-        // hprc256IntervalRows is optional; when provided (lazy-fetched per-(LocusId, Interval) rows
-        // from the stratified LPS BQ table) the HPRC256 dataset is split into one row per interval,
+        // hprc256IntervalRows is optional; when provided (lazy-fetched per-(LocusId, Interval) stratified
+        // LPS rows, see fetchAllHprc256IntervalRows) the HPRC256 dataset is split into one row per interval,
         // replacing the single catalog-driven HPRC256 row. The interval label is shown inside the
         // "Dataset" column only when there are multiple HPRC256 rows side-by-side.
         const useIntervalRows = Array.isArray(hprc256IntervalRows) && hprc256IntervalRows.length > 0
@@ -3541,7 +4688,7 @@ gtag('config', 'G-6R8FPBQRFH');
         // row's variation cluster, or, in the one row per interval layout, the HPRC256_NarrowestInterval row.
         const buildDatasetRows = (dataset) => {
             if (!(useIntervalRows && dataset.prefix === 'HPRC256_')) {
-                return [dataset, ...buildShortAndHemizygousAlleleDatasetRows(
+                return [{ ...dataset, alleleGroup: 'allAlleles' }, ...buildShortAndHemizygousAlleleDatasetRows(
                     dataset, row, describeDatasetWithItsVariationCluster(dataset, row))]
             }
             const intervalDatasetRows = hprc256IntervalRows.map(
@@ -3567,46 +4714,53 @@ gtag('config', 'G-6R8FPBQRFH');
 
         let html = `<div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">`
         html += `<div style="position: relative; margin-bottom: 15px;"><div style="text-align: center;"><span style="font-weight: bold">Allele Frequency Distribution Summary Statistics</span></div><div style="position: absolute; right: 0; top: 0;"><span style="display: inline-block; width: 14px; height: 14px; background-color: #e8f4fc; border: 1px solid #888; vertical-align: middle;"></span> = number of repeats</div></div>`
-        html += `<table class="ui compact celled table" style="font-size: 0.95em;">`
 
-        // Header row
-        html += `<thead><tr><th>Dataset</th>`
-        for (const col of SUMMARY_STATS_COLUMNS) {
-            html += `<th style="text-align: center;">${col.header}</th>`
-        }
-        html += `</tr></thead>`
+        // One table per allele group that has rows: the all-alleles table always, since it lists the datasets with no data
+        for (const [alleleGroup, title] of Object.entries(SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP)) {
+            const datasetsInTable = datasets.filter(dataset => dataset.alleleGroup === alleleGroup)
+            if (alleleGroup !== 'allAlleles' && !datasetsInTable.length) continue
 
-        // Data rows
-        html += `<tbody>`
-        const unavailableDatasets = []
-        for (const dataset of datasets) {
-            const sourceRow = dataset.sourceRow || row
-            if (!datasetHasStdev(dataset)) {
-                unavailableDatasets.push(dataset.name)
-                continue
-            }
+            html += `<div data-allele-group="${alleleGroup}" style="margin-top: 20px;">`
+            html += `<div style="font-weight: bold; margin-bottom: 6px;">${title}</div>`
+            // A fixed layout with the same Dataset column width lines up the number columns of the three tables
+            html += `<table class="ui compact celled table summary-stats-table" style="font-size: 0.95em; margin-top: 0; table-layout: fixed;">`
 
-            html += `<tr>`
-            html += `<td style="background-color: ${SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE[dataset.measure]};"><b style="white-space: nowrap;">${describeDatasetWithItsVariationCluster(dataset, sourceRow)}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
+            // Header row. Each statistic's header and cells carry data-summary-stats-column, and each dataset name cell
+            // the summary-stats-dataset-cell class, so that hovering over them highlights the column or the row
+            html += `<thead><tr><th style="width: 48%;">Dataset</th>`
             for (const col of SUMMARY_STATS_COLUMNS) {
-                const value = sourceRow[dataset.prefix + col.suffix]
-                const bgStyle = col.highlight ? 'background-color: #e8f4fc;' : ''
-                html += `<td style="text-align: center; ${bgStyle}">${col.format(value)}</td>`
+                html += `<th data-summary-stats-column="${col.suffix}" style="text-align: center;${col.headerWidth ? ` width: ${col.headerWidth};` : ''}">${col.header}</th>`
             }
-            html += `</tr>`
-        }
+            html += `</tr></thead>`
 
-        // Add row for unavailable datasets
-        if (unavailableDatasets.length > 0) {
-            const numCols = SUMMARY_STATS_COLUMNS.length + 1
-            html += `<tr><td colspan="${numCols}" style="text-align: left; color: #686868;">${unavailableDatasets.map(name => `<b>${name}</b>`).join(', ')} data is not available for this locus</td></tr>`
-        }
+            // Data rows
+            html += `<tbody>`
+            const unavailableDatasets = []
+            for (const dataset of datasetsInTable) {
+                const sourceRow = dataset.sourceRow || row
+                if (!datasetHasStdev(dataset)) {
+                    unavailableDatasets.push(dataset.name)
+                    continue
+                }
 
-        html += `</tbody></table>`
+                html += `<tr>`
+                html += `<td class="summary-stats-dataset-cell" style="background-color: ${SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE[dataset.measure]};"><b style="white-space: nowrap;">${describeDatasetWithItsVariationCluster(dataset, sourceRow)}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
+                for (const col of SUMMARY_STATS_COLUMNS) {
+                    const value = sourceRow[dataset.prefix + col.suffix]
+                    const bgStyle = col.highlight ? 'background-color: #e8f4fc;' : ''
+                    html += `<td data-summary-stats-column="${col.suffix}" style="text-align: center; ${bgStyle}">${col.format(value)}</td>`
+                }
+                html += `</tr>`
+            }
 
-        // Add constraint percentile if available
-        if (row.AoU1_OE_LengthPercentile != null) {
-            html += buildConstraintPercentileHtml(row, 'margin-top: 15px; text-align: center;', '10px')
+            // Add row for unavailable datasets
+            if (unavailableDatasets.length > 0) {
+                const numCols = SUMMARY_STATS_COLUMNS.length + 1
+                html += `<tr><td colspan="${numCols}" style="text-align: left; color: #686868;">${unavailableDatasets.map(name => `<b>${name}</b>`).join(', ')} data is not available for this locus</td></tr>`
+            }
+
+            html += `</tbody></table>`
+            html += `</div>`
         }
 
         html += `</div>`
@@ -3647,7 +4801,8 @@ gtag('config', 'G-6R8FPBQRFH');
         return row['NumRepeatsInReference']
     }
 
-    // The stratum dropdowns under a chart, for the main-table columns that have a stratified table
+    // The stratum dropdowns under a chart, for the main-table columns of a stratified-chart kind (see
+    // HPRC256_STRATIFIED_CHARTS)
     const renderHprc256StratumControlsForColumn = (columnName) => HPRC256_STRATIFIED_CHART_KIND_BY_MAIN_COLUMN[columnName]
         ? renderHprc256StratumControls(HPRC256_STRATIFIED_CHART_KIND_BY_MAIN_COLUMN[columnName])
         : ''
@@ -3701,7 +4856,11 @@ gtag('config', 'G-6R8FPBQRFH');
             }
 
             if (row.AoU1_OE_LengthPercentile != null) {
-                polymorphismDialogContent1 +=buildConstraintPercentileHtml(row, 'margin-top: 25px', '15px')
+                polymorphismDialogContent1 += `
+                    <div style="margin-top: 25px">
+                        Constraint (O/E Length) percentile = ${((100*row.AoU1_OE_LengthPercentile).toFixed(1))}% <i class="question circle icon link" style="margin-left: 15px;" data-html="${escapeHtmlText(RESULTS_TABLE_COLUMN_HELP_TEXTS['AoU1_OE_LengthPercentile'])}"></i>
+                    </div>
+                `
             }
 
             polymorphismDialogContent1 += `</div>`
@@ -5540,15 +6699,19 @@ gtag('config', 'G-6R8FPBQRFH');
         }
     }
 
-    // The background color and label of a standard deviation cell, by its rank percentile among loci with the same motif
+    // The background color and label of a standard deviation cell, by its rank percentile among loci with the same motif.
+    // A stdev below MIN_STDEV_TO_SHOW_RANK_PERCENTILE_TIER gets neither, since its allele sizes barely vary.
+    const MIN_STDEV_TO_SHOW_RANK_PERCENTILE_TIER = 0.2
     const STDEV_RANK_PERCENTILE_TIERS = [
         {minPercentile: 0.999, color: '#ff9999', label: 'top 0.1%'},
         {minPercentile: 0.99, color: '#ffcccc', label: 'top 1%'},
         {minPercentile: 0.95, color: '#ffe8cc', label: 'top 5%'},
         {minPercentile: 0.9, color: '#ffffcc', label: 'top 10%'},
     ]
-    const findStdevRankPercentileTier = (rankPercentile) =>
-        rankPercentile == null ? undefined : STDEV_RANK_PERCENTILE_TIERS.find(tier => rankPercentile >= tier.minPercentile)
+    const findStdevRankPercentileTier = (stdev, rankPercentile) =>
+        stdev == null || stdev < MIN_STDEV_TO_SHOW_RANK_PERCENTILE_TIER || rankPercentile == null
+            ? undefined
+            : STDEV_RANK_PERCENTILE_TIERS.find(tier => rankPercentile >= tier.minPercentile)
 
     // A stdev rank percentile with two decimals, where 1.00 only ever means the highest stdev among loci with the motif:
     // a lower percentile that would round up to 1.00 is shown as <1.00
@@ -5578,12 +6741,9 @@ gtag('config', 'G-6R8FPBQRFH');
             displayName: `σ<sub>${STDEV_SIGMA_SUBSCRIPTS[columnName]}</sub>`,
             helpText: STDEV_HELP_TEXTS[columnName],
             getCellStyle: (row) => {
-                const rankPercentile = row[`${columnName}RankPercentile`]
                 const total = row[`${columnName}RankTotalNumberByMotif`]
-                const stdev = row[columnName]
-                if (rankPercentile == null || total == null || total <= 1) return ''
-                if (stdev == null || stdev < 0.2) return ''
-                const tier = findStdevRankPercentileTier(rankPercentile)
+                if (total == null || total <= 1) return ''
+                const tier = findStdevRankPercentileTier(row[columnName], row[`${columnName}RankPercentile`])
                 return tier ? ` background-color: ${tier.color};` : ''
             },
             getValue: (row) => {
@@ -5593,7 +6753,7 @@ gtag('config', 'G-6R8FPBQRFH');
                         const rank = row[`${columnName}RankByMotif`]
                         const total = row[`${columnName}RankTotalNumberByMotif`]
                         const rankPercentile = row[`${columnName}RankPercentile`]
-                        const tier = findStdevRankPercentileTier(rankPercentile)
+                        const tier = findStdevRankPercentileTier(row[columnName], rankPercentile)
                         const tagText = total == 1 ? ' (only)' : ` (${tier ? tier.label : 'rank'})`
 
                         const stdevHelp = `The standard deviation of allele lengths (in repeat units) observed at this locus in the ${STDEV_SIGMA_SUBSCRIPTS[columnName]} dataset, computed using ${alleleLengthDescription}.`
@@ -5644,7 +6804,7 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // State of the allele sequences section. renderDecomposedAllelesSection resets it for each locus.
     const DECOMPOSED_ALLELES_STATE = {
-        alleles: [],            // parsed { seq, count, isRef, skipReason, motifUnits } records
+        alleles: [],            // parsed { seq, count, isRef, skipReason, motifUnits, alleleSequenceRowId } records
         totalCalledHaplotypes: 0,
         visibleCount: 0,
         observer: null,         // IntersectionObserver instance (recreated per fetch)
@@ -5716,59 +6876,38 @@ gtag('config', 'G-6R8FPBQRFH');
             .map(o => o.a)
     }
 
-    // Fetch every stratified-LPS row for a given LocusId, ordered narrowest-interval
-    // first. Used by the locus page summary stats table to render one HPRC256 row
-    // per (LocusId, Interval) pair. The full rows (per-stratum + summary stats) are
-    // also cached for the LPS allele and genotype charts, so switching the interval
-    // doesn't query them again.
+    // The stratified-LPS row of every interval of a given LocusId that has LPS values, ordered narrowest-interval
+    // first, computed from the locus's per-sample data from the HPRC256 locus lookup service. Used by the locus page
+    // summary stats table to render one HPRC256 row per (LocusId, Interval) pair. The full rows (per-stratum + summary
+    // stats) come from fetchHprc256StratifiedRow, which caches them for the LPS allele and genotype charts, so switching
+    // the interval doesn't compute them again. Returns [] when the service can't be reached.
     const fetchAllHprc256IntervalRows = async (locusId) => {
         if (!locusId) return []
-        const sql = `
-            SELECT * FROM ${HPRC256_LPS_STRATIFIED_COMPLETE_TABLE_ID}
-            WHERE LocusId = '${escapeTextForSqlStringLiteral(locusId)}'`
         try {
-            const result = await queryBigQuery(sql, 0, 256, null, null)
-            const rows = result?.rows || []
-            if (window.searchResults) {
-                for (const row of rows) {
-                    window.searchResults[buildHprc256StratifiedRowCacheKey(HPRC256_STRATIFIED_CHARTS.allele, locusId, row['Interval'])] = row
-                }
-            }
-            const intervalSpan = (iv) => {
-                const span = iv ? computeIntervalSize(iv) : NaN
-                return Number.isFinite(span) ? span : Infinity
-            }
-            return rows.slice().sort((a, b) => {
-                const da = intervalSpan(a['Interval'])
-                const db = intervalSpan(b['Interval'])
-                if (da !== db) return da - db
-                return (a['Interval'] || '').localeCompare(b['Interval'] || '')
-            })
+            const locusData = await fetchHprc256LocusDataFromLookupService(locusId)
+            // The service sends the intervals narrowest first, and Promise.all keeps that order
+            const rows = await Promise.all((locusData ? locusData.intervals : []).map(
+                intervalData => fetchHprc256StratifiedRow('allele', locusId, intervalData.interval)))
+            return rows.filter(row => row)
         } catch (e) {
-            console.warn('All-intervals stratified fetch failed:', e)
+            console.warn('All-intervals stratified LPS rows failed:', e)
             return []
         }
     }
 
-    // Query the distinct TRGT intervals that genotyped a given LocusId, ordered
-    // narrowest-first (smallest vcf_end_1based - vcf_start_0based span). Used to
+    // The TRGT intervals that genotyped a given LocusId, as [{interval, vc}] ordered narrowest-first, from the HPRC256
+    // locus lookup service, or [] when the service can't be reached. Used to
     // populate the interval selector on the locus page so the user can switch
     // between e.g. the standalone-TR genotyping and the variation-cluster
     // genotyping of the same locus.
-    const fetchHprc256Intervals = async (chromIndex, locusId) => {
-        if (chromIndex == null || !locusId) return []
-        // `interval` is a reserved word in BigQuery SQL (INTERVAL <n> <part>
-        // literal), so the column reference must be backtick-quoted in every
-        // SELECT / WHERE / ORDER BY context.
-        const sql = `
-            SELECT DISTINCT \`interval\`, vc, vcf_start_0based, vcf_end_1based
-            FROM ${HPRC256_DECOMPOSED_ALLELES_TABLE_ID}
-            WHERE chrom_index = ${chromIndex}
-              AND locus_id = '${locusId}'
-            ORDER BY (vcf_end_1based - vcf_start_0based) ASC, \`interval\` ASC`
+    const fetchHprc256IntervalsFromLookupService = async (locusId) => {
+        if (!locusId) return []
         try {
-            const result = await queryBigQuery(sql, 0, 256, null, null)
-            return result?.rows || []
+            const locusData = await fetchHprc256LocusDataFromLookupService(locusId)
+            return (locusData ? locusData.intervals : []).map(intervalData => ({
+                interval: intervalData.interval,
+                vc: intervalData.vc,
+            }))
         } catch (e) {
             console.warn('Interval list fetch failed:', e)
             return []
@@ -5776,7 +6915,7 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     // Loading placeholder for the HPRC256 Allele Sequences section, shown while the
-    // (sometimes slow) interval-list / decomposed-alleles BigQuery fetches run.
+    // (sometimes slow) fetch of the locus's per-sample data from the lookup service runs.
     const alleleSequencesLoadingHtml = () => `
         <div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">
             <h3 style="margin:0 0 12px 0;">HPRC256 Allele Sequences</h3>
@@ -5787,36 +6926,30 @@ gtag('config', 'G-6R8FPBQRFH');
     // slow response for an interval the user has since switched away from can't replace the current interval's sequences
     let latestDecomposedAllelesRequestId = 0
 
-    const fetchAndRenderDecomposedAlleles = async (chromIndex, locusId, interval) => {
+    // Renders the HPRC256 Allele Sequences section of a locus for one of its intervals, from the locus's per-sample data
+    // from the HPRC256 locus lookup service (see buildHprc256DecomposedAllelesRowFromLocusData). The section is left
+    // empty when that interval has no allele sequences.
+    const fetchAndRenderDecomposedAlleles = async (locusId, interval) => {
         const requestId = ++latestDecomposedAllelesRequestId
-        if (chromIndex == null || !locusId || !interval) {
-            // Catalog row missing the join key — render nothing.
+        if (!locusId || !interval) {
+            // No interval to show (e.g. a locus with no HPRC256 data): render nothing
             $('#locus-page-allele-sequences').html('')
             return
         }
-        // `interval` is a reserved word in BigQuery — backtick-quote the column.
-        const sql = `
-            SELECT chrom, vcf_start_0based, vcf_end_1based,
-                   total_allele_number, total_unique_alleles, allele_data
-            FROM ${HPRC256_DECOMPOSED_ALLELES_TABLE_ID}
-            WHERE chrom_index = ${chromIndex}
-              AND locus_id = '${locusId}'
-              AND \`interval\` = '${interval}'
-            LIMIT 1`
         try {
-            // Show a loading indicator while the (sometimes slow) BigQuery fetch runs.
+            // Show a loading indicator while the (sometimes slow) fetch from the lookup service runs.
             $('#locus-page-allele-sequences').html(alleleSequencesLoadingHtml())
-            const result = await queryBigQuery(sql, 0, 1, null, null)
+            const decomposedAllelesRow = buildHprc256DecomposedAllelesRowFromLocusData(
+                await fetchHprc256LocusDataFromLookupService(locusId), interval)
             if (requestId !== latestDecomposedAllelesRequestId) return
-            const queryRow = result?.rows?.[0]
-            if (!queryRow) {
+            if (!decomposedAllelesRow) {
                 $('#locus-page-allele-sequences').html('')
                 return
             }
-            $('#locus-page-allele-sequences').html(renderDecomposedAllelesSection(queryRow))
+            $('#locus-page-allele-sequences').html(renderDecomposedAllelesSection(decomposedAllelesRow))
             rerenderDecomposedAllelesTable()
         } catch (e) {
-            // The allele sequences section is optional: on a query error, log it and leave the section empty
+            // The allele sequences section is optional: on a fetch error, log it and leave the section empty
             console.warn('Decomposed alleles fetch failed:', e)
             if (requestId === latestDecomposedAllelesRequestId) $('#locus-page-allele-sequences').html('')
         }
@@ -5827,9 +6960,11 @@ gtag('config', 'G-6R8FPBQRFH');
     //         `seq|composition|count|isRef|skipReason` (5 fields, skipped).
     // For non-skipped alleles, `skipReason` is undefined; rendering branches
     // (`=== 'spanning_del'`, falsy check) treat undefined the same as ''.
+    // `alleleSequenceRowId` is the record's position in `allele_data`, which is how the HPRC256 per-sample data names
+    // each sample's allele sequences.
     const parseAlleleData = (alleleDataStr) => {
         if (!alleleDataStr) return []
-        return alleleDataStr.split(';').map(rec => {
+        return alleleDataStr.split(';').map((rec, alleleSequenceRowId) => {
             const parts = rec.split('|')
             const compositionCsv = parts[1] || ''
             return {
@@ -5839,6 +6974,7 @@ gtag('config', 'G-6R8FPBQRFH');
                 skipReason: parts[4],
                 // "".split(",") returns [""], which would otherwise inject a fake empty motif.
                 motifUnits: compositionCsv ? compositionCsv.split(',') : [],
+                alleleSequenceRowId,
             }
         })
     }
@@ -6038,7 +7174,7 @@ gtag('config', 'G-6R8FPBQRFH');
             ? `<div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">${seqCell}${refBadge}</div>`
             : seqCell
         const widthFor = key => ALLELE_TABLE_COLUMNS[key].width ? `width:${ALLELE_TABLE_COLUMNS[key].width};` : ''
-        return `<tr>
+        return `<tr data-allele-sequence-row-id="${allele.alleleSequenceRowId}">
             <td style="padding:8px; vertical-align:top;">${cellContent}</td>
             <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; ${widthFor('size')}">${lengthBp.toLocaleString('en-US')} bp</td>
             <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; ${widthFor('repeats')}">${allele.motifUnits.length}</td>
@@ -6066,9 +7202,20 @@ gtag('config', 'G-6R8FPBQRFH');
         return `<thead><tr>${cells}</tr></thead>`
     }
 
-    // Assemble the full <table> for the currently-visible slice.
+    // A table row that stands for the rows of the sort order that the table skips between two rows it shows (see
+    // getVisibleAlleles), so that the shown rows' order isn't misread
+    const renderSkippedAlleleRowsSeparator = (numSkippedRows) => `<tr class="decomposed-alleles-skipped-rows">
+            <td colspan="${Object.keys(ALLELE_TABLE_COLUMNS).length}" style="padding:4px 8px; text-align:center; font-style:italic; color:#888; background:#fafafa;">${numSkippedRows.toLocaleString('en-US')} row${numSkippedRows === 1 ? '' : 's'} not shown</td>
+        </tr>`
+
+    // Assemble the full <table> for the visible alleles (see getVisibleAlleles), with a separator row wherever rows of
+    // the sort order are skipped between two shown ones.
     const renderAlleleTable = (visible, totalCalled, colorMap, mode, sortColumn, sortDirection) => {
-        const rowsHtml = visible.map(a => renderAlleleTableRow(a, totalCalled, colorMap, mode)).join('')
+        const rowsHtml = visible.map(({allele, sortedIndex}, i) => {
+            const numSkippedRows = sortedIndex - (i > 0 ? visible[i - 1].sortedIndex : -1) - 1
+            return (numSkippedRows > 0 ? renderSkippedAlleleRowsSeparator(numSkippedRows) : '')
+                + renderAlleleTableRow(allele, totalCalled, colorMap, mode)
+        }).join('')
         return `<table class="ui sortable celled table" style="margin:0;">
             ${renderAlleleTableHeader(sortColumn, sortDirection)}
             <tbody>${rowsHtml}</tbody>
@@ -6171,19 +7318,24 @@ gtag('config', 'G-6R8FPBQRFH');
         return `<div style="display:flex; flex-wrap:wrap; align-items:center;">${items.join('')}</div>`
     }
 
-    // Helpers for getting the currently-visible slice (after sort) and the
-    // load-more button HTML.
+    // Helpers for getting the visible alleles and the load-more button HTML.
+    // The visible alleles are the first visibleCount alleles of the sort order, plus any allele past them whose row is
+    // highlighted for the selected HPRC256 samples (at most 2 per sample), each as {allele, sortedIndex}, in sort
+    // order. Loading more raises visibleCount, which fills the gaps before the highlighted rows.
     const getVisibleAlleles = () => {
         const state = DECOMPOSED_ALLELES_STATE
-        const sorted = sortAlleles(state.alleles, state.sortColumn, state.sortDirection)
-        return sorted.slice(0, state.visibleCount)
+        const highlightedRowIds = findHighlightedHprc256AlleleSequenceRowIds()
+        return sortAlleles(state.alleles, state.sortColumn, state.sortDirection)
+            .map((allele, sortedIndex) => ({allele, sortedIndex}))
+            .filter(({allele, sortedIndex}) =>
+                sortedIndex < state.visibleCount || highlightedRowIds.has(allele.alleleSequenceRowId))
     }
-    const renderLoadMoreButton = () => {
+    const renderLoadMoreButton = (numVisibleAlleles) => {
         const state = DECOMPOSED_ALLELES_STATE
-        if (state.visibleCount >= state.alleles.length) return ''
+        if (numVisibleAlleles >= state.alleles.length) return ''
         return `<div style="text-align:center; margin-top:12px;">
                     <button id="decomposed-alleles-load-more" class="ui small button">
-                        Load more (showing ${state.visibleCount} of ${state.alleles.length})
+                        Load more (showing ${numVisibleAlleles} of ${state.alleles.length})
                     </button>
                 </div>`
     }
@@ -6233,6 +7385,7 @@ gtag('config', 'G-6R8FPBQRFH');
                     </div>
                 </div>
                 <div id="decomposed-alleles-legend" style="margin-bottom:12px;"></div>
+                <div class="hprc256-selection-note" style="display:none; margin-bottom:8px; color:#686868; font-style:italic;"></div>
                 <div id="decomposed-alleles-table-container"></div>
                 <div id="decomposed-alleles-load-more-container"></div>
             </div>`
@@ -6306,7 +7459,7 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // Render the table body + legend + load-more button using the current state, and set up their handlers.
     // Called after renderDecomposedAllelesSection's section is inserted, and after any state change (sort,
-    // load-more, sequence-mode change).
+    // load-more, sequence-mode change, HPRC256 sample selection).
     const rerenderDecomposedAllelesTable = () => {
         const state = DECOMPOSED_ALLELES_STATE
         // Legend tally and color map are computed over all alleles (not the visible
@@ -6319,10 +7472,11 @@ gtag('config', 'G-6R8FPBQRFH');
         )
         $('#decomposed-alleles-table-container').html(tableHtml)
         $('#decomposed-alleles-legend').html(renderLegend(colorInfo))
-        $('#decomposed-alleles-load-more-container').html(renderLoadMoreButton())
+        $('#decomposed-alleles-load-more-container').html(renderLoadMoreButton(visible.length))
         initLegendPopup()
         wireDecomposedAllelesHandlers()
         observeCompositionPlaceholders()
+        applyHprc256SampleSelectionToAlleleSequencesTable()
     }
 
     // Cycle sort state for the clicked column (see getSortAfterColumnHeaderClick)

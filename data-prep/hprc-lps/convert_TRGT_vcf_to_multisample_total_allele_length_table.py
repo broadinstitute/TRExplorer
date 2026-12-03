@@ -8,8 +8,10 @@ turns it into allele size histograms, genotype (biallelic) histograms and summar
     4-3074876-3074933-CAG    CAG    17,21    12,18    ...
 
 Each sample value is the allele lengths from FORMAT/AL (the record's length in bp, without the padding base)
-divided by the motif length and rounded down, in genotype order: "17,21" for a diploid call, "4" for a
-hemizygous one, "." for a no-call, and "." in place of an allele TRGT did not measure (e.g. "17,.").
+divided by the motif length and rounded down, in the order of FORMAT/AL: "17,21" for a diploid call, "4" for a
+hemizygous one, "." for a no-call, and "." in place of an allele TRGT did not measure (e.g. "17,."). The
+order of FORMAT/AL is not always the genotype order: a merged TRGT VCF often lists AL in allele index order
+while GT keeps another order (e.g. GT 211/6 with AL 47,431).
 
 Which record a locus's values come from:
 - A locus that is part of a variation cluster gets the cluster's record (INFO/STRUC "<VC..."), so its values
@@ -50,7 +52,7 @@ def convert_sample_field_to_total_lengths_in_repeats(sample_field, motif_length)
         motif_length (int): the motif length in bp
 
     Returns:
-        str: the allele lengths in whole repeats (AL // motif_length) in genotype order, joined by ",",
+        str: the allele lengths in whole repeats (AL // motif_length) in the order of AL, joined by ",",
             with "." for an allele that was not measured, or "." if no allele was called at all
     """
     genotype, lengths = sample_field.split(":")

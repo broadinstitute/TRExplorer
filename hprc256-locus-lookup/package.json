@@ -1,0 +1,18 @@
+{
+  "name": "hprc256-locus-lookup",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloud Run service that returns the HPRC256 per-sample values and allele sequences of one TRExplorer locus",
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@gmod/tabix": "3.8.2"
+  }
+}

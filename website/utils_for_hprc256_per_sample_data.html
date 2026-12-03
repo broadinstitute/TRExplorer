@@ -1,0 +1,436 @@
+<script>
+    /** --------- START of utils for HPRC256 per-sample data  ---------- */
+
+    // The service that returns a locus's HPRC256 per-sample values and allele sequences, one set per TRGT interval
+    const HPRC256_LOCUS_LOOKUP_SERVICE_URL = 'https://hprc256-locus-lookup-422849809944.us-central1.run.app'
+
+    // The promise of each locus's data from the lookup service, by LocusId, so that the charts, the summary table and
+    // the allele sequences of a locus share one request. A failed request is removed, so that a later call retries it.
+    const HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID = new Map()
+
+    // What the rows of each stratified-chart kind (a key of HPRC256_STRATIFIED_CHARTS) are computed from:
+    //   perSampleField:      the sample field that holds each sample's alleles or cells
+    //   distributionColumn:  for the purity and methylation rows, the column that holds the all-samples distribution
+    // An interval where the table has no row has no values in its samples' perSampleField (e.g. every totalLength is
+    // empty at the own interval of a locus whose variation cluster record has calls), so no row is computed there.
+    const HPRC256_ROW_SOURCE_BY_CHART_KIND = {
+        allele:               {perSampleField: 'lps'},
+        biallelic:            {perSampleField: 'lps'},
+        totalLengthAllele:    {perSampleField: 'totalLength'},
+        totalLengthBiallelic: {perSampleField: 'totalLength'},
+        purity:               {perSampleField: 'purityCells', distributionColumn: 'AlleleSizeAndPurityDistribution'},
+        methylation:          {perSampleField: 'methylationCells', distributionColumn: 'AlleleSizeAndMethylationDistribution'},
+    }
+
+    // numpy reduces an array in blocks of its buffer size (8192 elements), summing each block pairwise and adding the
+    // block sums in order
+    const NUMPY_REDUCTION_BLOCK_SIZE = 8192
+
+    // numpy's pairwise summation of values[start] to values[start + count - 1] (pairwise_sum in
+    // numpy/_core/src/umath/loops_utils.h.src): fewer than 8 values are added in order; up to 128 values go into 8
+    // running sums that are then combined in a fixed order, followed by the values left over; more values are split
+    // in two at a multiple of 8 and each part is summed the same way
+    const sumRangeLikeNumpyPairwiseSum = (values, start, count) => {
+        if (count < 8) {
+            let sum = 0
+            for (let i = start; i < start + count; i++) {
+                sum += values[i]
+            }
+            return sum
+        }
+        if (count <= 128) {
+            const runningSums = values.slice(start, start + 8)
+            let i = 8
+            for (; i < count - (count % 8); i += 8) {
+                for (let j = 0; j < 8; j++) {
+                    runningSums[j] += values[start + i + j]
+                }
+            }
+            let sum = ((runningSums[0] + runningSums[1]) + (runningSums[2] + runningSums[3]))
+                + ((runningSums[4] + runningSums[5]) + (runningSums[6] + runningSums[7]))
+            for (; i < count; i++) {
+                sum += values[start + i]
+            }
+            return sum
+        }
+        const firstPartCount = Math.floor(count / 2) - (Math.floor(count / 2) % 8)
+        return sumRangeLikeNumpyPairwiseSum(values, start, firstPartCount)
+            + sumRangeLikeNumpyPairwiseSum(values, start + firstPartCount, count - firstPartCount)
+    }
+
+    // The sum numpy computes for an array of numbers (np.sum, np.add.reduce), bit for bit
+    const sumLikeNumpy = (values) => {
+        let sum = 0
+        for (let start = 0; start < values.length; start += NUMPY_REDUCTION_BLOCK_SIZE) {
+            sum += sumRangeLikeNumpyPairwiseSum(values, start, Math.min(NUMPY_REDUCTION_BLOCK_SIZE, values.length - start))
+        }
+        return sum
+    }
+
+    // np.mean of a non-empty array of numbers
+    const computeMeanLikeNumpy = (values) => sumLikeNumpy(values) / values.length
+
+    // np.std of a non-empty array of numbers: the population standard deviation, computed as numpy does, from the sum of
+    // the squared differences from the mean
+    const computeStandardDeviationLikeNumpy = (values) => {
+        const mean = computeMeanLikeNumpy(values)
+        return Math.sqrt(sumLikeNumpy(values.map(value => (value - mean) * (value - mean))) / values.length)
+    }
+
+    // np.median of a non-empty array of numbers sorted in ascending order
+    const computeMedianLikeNumpy = (sortedValues) => {
+        const middleIndex = Math.floor(sortedValues.length / 2)
+        return sortedValues.length % 2 === 1
+            ? sortedValues[middleIndex]
+            : (sortedValues[middleIndex - 1] + sortedValues[middleIndex]) / 2
+    }
+
+    // np.percentile(values, percent) of a non-empty array of numbers sorted in ascending order, with numpy's default
+    // "linear" method, including the way numpy's _lerp interpolates from the upper value when the fraction is 0.5 or more
+    const computePercentileLikeNumpy = (sortedValues, percent) => {
+        const quantile = percent / 100
+        const virtualIndex = (sortedValues.length - 1) * quantile
+        const previousIndex = Math.floor(virtualIndex)
+        const nextIndex = Math.min(previousIndex + 1, sortedValues.length - 1)
+        const fraction = virtualIndex - previousIndex
+        const previousValue = sortedValues[previousIndex]
+        const nextValue = sortedValues[nextIndex]
+        const difference = nextValue - previousValue
+        return fraction >= 0.5
+            ? nextValue - difference * (1 - fraction)
+            : previousValue + difference * fraction
+    }
+
+    // Python's round(value, 2), which is also the number that Python's f"{value:.2f}" writes: the nearest number with 2
+    // decimals, where an exact half goes to the even last digit. toFixed(2) rounds an exact half away from zero (2.125
+    // to "2.13", where Python gives 2.12). Since a number here is a binary fraction, 100 * value ends in exactly .5 only
+    // when 8 * value is an odd integer (value ends in .125, .375, .625 or .875), and only those values need the even
+    // rule.
+    const roundToTwoDecimalsLikePython = (value) => {
+        if (Number.isInteger(value * 8) && Math.abs(value * 8) % 2 === 1) {
+            const hundredthsRoundedDown = Math.floor(value * 100)
+            return (hundredthsRoundedDown % 2 === 0 ? hundredthsRoundedDown : hundredthsRoundedDown + 1) / 100
+        }
+        return Number(value.toFixed(2))
+    }
+
+    // A value as the allele size statistics tables hold it: a whole number as it is, any other number rounded to 2
+    // decimals like Python's round(value, 2)
+    const formatDecimalLikePython = (value) => Number.isInteger(value) ? value : roundToTwoDecimalsLikePython(value)
+
+    // The labels of the 17 strata that the Population and Sex dropdowns select (see HPRC256_STRATUM_FROM_SELECTION):
+    // each population, each sex, and each population and sex together
+    const listHprc256StratumLabels = () => [
+        ...HPRC256_POPULATIONS,
+        'female',
+        'male',
+        ...HPRC256_POPULATIONS.flatMap(population => [`${population}_female`, `${population}_male`]),
+    ]
+
+    // The strata a sample counts toward: its population and sex together, its population, and its sex
+    const listHprc256StratumLabelsOfSample = (sample) => [`${sample.population}_${sample.sex}`, sample.population, sample.sex]
+
+    // Parses one interval's per-sample entries: one entry per sample, in code order, joined by ";", each entry
+    // "code|population|sex|lps|total_length|allele_sequence_row_ids|purity|methylation", for example
+    // "3f|AMR|XY|15,85|17,89|3,0|17/0.92,89/0.4|17/0.1,89/0.12". The code is the sample's position in
+    // sampleIdsInCodeOrder as 2 lowercase hex digits, sex is XX or XY, and purity and methylation are
+    // "repeatCount/value" cells joined by ",".
+    const parseHprc256PerSampleEntries = (perSampleEntriesString, sampleIdsInCodeOrder) => {
+        const entries = perSampleEntriesString.split(';')
+        if (entries.length !== sampleIdsInCodeOrder.length) {
+            throw new Error(`Expected ${sampleIdsInCodeOrder.length} HPRC256 sample entries, found ${entries.length}`)
+        }
+        return entries.map((entry, sampleIndex) => {
+            const fields = entry.split('|')
+            if (fields.length !== 8) {
+                throw new Error(`Expected 8 fields in the HPRC256 sample entry "${entry}", found ${fields.length}`)
+            }
+            const [code, population, karyotype, lps, totalLength, alleleSequenceRowIds, purity, methylation] = fields
+            if (code !== sampleIndex.toString(16).padStart(2, '0')) {
+                throw new Error(`HPRC256 sample entry #${sampleIndex} has the code "${code}"`)
+            }
+            if (!HPRC256_POPULATIONS.includes(population) || (karyotype !== 'XX' && karyotype !== 'XY')) {
+                throw new Error(`Unexpected population or sex in the HPRC256 sample entry "${entry}"`)
+            }
+            return {
+                code,
+                sampleId: sampleIdsInCodeOrder[sampleIndex],
+                population,
+                sex: karyotype === 'XX' ? 'female' : 'male',
+                lps,
+                totalLength,
+                alleleSequenceRowIds,
+                purityCells: purity ? purity.split(',') : [],
+                methylationCells: methylation ? methylation.split(',') : [],
+            }
+        })
+    }
+
+    // Parses the lookup service's response for a locus into {locusId, sampleIdsInCodeOrder, intervals}, with each
+    // interval's samples parsed, or null when the locus has no HPRC256 intervals
+    const parseHprc256LocusLookupServiceResponse = (response, locusId) => {
+        if (response.locusId !== locusId) {
+            throw new Error(`The HPRC256 locus lookup service returned data for ${response.locusId} instead of ${locusId}`)
+        }
+        if (response.intervals.length === 0) return null
+        return {
+            locusId,
+            sampleIdsInCodeOrder: response.sampleIdsInCodeOrder,
+            intervals: response.intervals.map(intervalData => {
+                const intervalMatch = /^([^:]+):(\d+)-(\d+)$/.exec(intervalData.interval)
+                if (!intervalMatch) {
+                    throw new Error(`Unexpected HPRC256 interval "${intervalData.interval}" for ${locusId}`)
+                }
+                return {
+                    interval: intervalData.interval,
+                    vc: intervalData.vc,
+                    trid: intervalData.trid,
+                    chrom: intervalMatch[1],
+                    vcfStart0based: parseInt(intervalMatch[2], 10),
+                    vcfEnd1based: parseInt(intervalMatch[3], 10),
+                    uniqueAllelesString: intervalData.uniqueAlleles,
+                    samples: parseHprc256PerSampleEntries(intervalData.perSampleEntries, response.sampleIdsInCodeOrder),
+                }
+            }),
+        }
+    }
+
+    // Fetches a locus's HPRC256 per-sample data from the lookup service. Returns a promise of null when the locus has
+    // no HPRC256 intervals, or else of {locusId, sampleIdsInCodeOrder, intervals}, where intervals are narrowest first,
+    // each {interval, vc, trid, chrom, vcfStart0based, vcfEnd1based, uniqueAllelesString, samples}, and samples are in
+    // code order, each {code, sampleId, population, sex, lps, totalLength, alleleSequenceRowIds, purityCells,
+    // methylationCells}. The promise rejects when the service doesn't answer with HTTP 200 or reports errors.
+    const fetchHprc256LocusDataFromLookupService = (locusId) => {
+        if (HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.has(locusId)) {
+            return HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.get(locusId)
+        }
+        const locusDataPromise = (async () => {
+            const response = await fetch(
+                `${HPRC256_LOCUS_LOOKUP_SERVICE_URL}/?locusId=${encodeURIComponent(locusId)}`, {credentials: 'omit'})
+            if (response.status !== 200) {
+                throw new Error(`The HPRC256 locus lookup service returned HTTP ${response.status} for ${locusId}`)
+            }
+            const responseJson = await response.json()
+            if (responseJson.errors && responseJson.errors.length > 0) {
+                throw new Error(`The HPRC256 locus lookup service reported errors for ${locusId}: ${responseJson.errors.join('; ')}`)
+            }
+            return parseHprc256LocusLookupServiceResponse(responseJson, locusId)
+        })()
+        HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.set(locusId, locusDataPromise)
+        locusDataPromise.catch(() => {
+            if (HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.get(locusId) === locusDataPromise) {
+                HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.delete(locusId)
+            }
+        })
+        return locusDataPromise
+    }
+
+    // Parses a sample's allele sizes, e.g. "9,15", "85" (a hemizygous call), "15,." (one allele was not measured),
+    // ".,." or ".". Returns {alleleSizes, isPartiallyCalled}, where isPartiallyCalled says that one of the alleles is
+    // ".". An empty value (the sample has no value at this interval) has no alleles.
+    const parseHprc256AlleleSizes = (value) => {
+        const alleleSizes = []
+        let isPartiallyCalled = false
+        if (!value || value === '.') return {alleleSizes, isPartiallyCalled}
+        for (const allele of value.split(',')) {
+            if (allele === '.') {
+                isPartiallyCalled = true
+                continue
+            }
+            if (!/^\d+$/.test(allele)) {
+                throw new Error(`Expected an integer allele size, found "${allele}" in "${value}"`)
+            }
+            alleleSizes.push(parseInt(allele, 10))
+        }
+        return {alleleSizes, isPartiallyCalled}
+    }
+
+    // A sample's genotype as the genotype histograms and heatmaps count it, from its parsed allele sizes (see
+    // parseHprc256AlleleSizes): [shorter allele, longer allele], with a single allele (a hemizygous call) counted twice.
+    // null when the genotype is unknown: the sample is partially called, or has no alleles (or more than 2, which
+    // buildHprc256AlleleSizeRow rejects).
+    const buildHprc256GenotypeFromAlleleSizes = (alleleSizes, isPartiallyCalled) => {
+        if (isPartiallyCalled || alleleSizes.length === 0 || alleleSizes.length > 2) return null
+        return [Math.min(...alleleSizes), Math.max(...alleleSizes)]
+    }
+
+    // The allele size histogram ("9x:3,15x:1", by size) and the genotype histogram ("9/9:1,9/15:1", by shorter then
+    // longer allele) of a group of samples, each {alleleSizes, isPartiallyCalled} with at least one allele. Both are ""
+    // when the group is empty. A sample with one allele (a hemizygous call) counts as that allele twice in the genotype
+    // histogram, and a partially called sample counts only in the allele size histogram, since its genotype is unknown
+    // (see buildHprc256GenotypeFromAlleleSizes).
+    const computeHprc256AlleleSizeAndGenotypeHistograms = (samplesWithAlleles) => {
+        const countByAlleleSize = new Map()
+        const genotypeCountByKey = new Map()
+        for (const {alleleSizes, isPartiallyCalled} of samplesWithAlleles) {
+            for (const alleleSize of alleleSizes) {
+                countByAlleleSize.set(alleleSize, (countByAlleleSize.get(alleleSize) || 0) + 1)
+            }
+            const genotype = buildHprc256GenotypeFromAlleleSizes(alleleSizes, isPartiallyCalled)
+            if (!genotype) continue
+            const [shortAllele, longAllele] = genotype
+            const genotypeKey = `${shortAllele}/${longAllele}`
+            const genotypeCount = genotypeCountByKey.get(genotypeKey) || {shortAllele, longAllele, count: 0}
+            genotypeCount.count += 1
+            genotypeCountByKey.set(genotypeKey, genotypeCount)
+        }
+        return {
+            alleleSizeHistogram: [...countByAlleleSize.entries()]
+                .sort((a, b) => a[0] - b[0])
+                .map(([alleleSize, count]) => `${alleleSize}x:${count}`)
+                .join(','),
+            genotypeHistogram: [...genotypeCountByKey.values()]
+                .sort((a, b) => a.shortAllele - b.shortAllele || a.longAllele - b.longAllele)
+                .map(({shortAllele, longAllele, count}) => `${shortAllele}/${longAllele}:${count}`)
+                .join(','),
+        }
+    }
+
+    // The row the HPRC256 stratified LPS or total allele length table holds for one interval of a locus, computed from
+    // each sample's perSampleField ('lps' or 'totalLength'): the histograms of all samples and of each stratum, and the
+    // statistics of all alleles. Returns null when no sample has an allele there.
+    const buildHprc256AlleleSizeRow = (locusId, intervalData, perSampleField) => {
+        const samplesWithAlleles = []
+        for (const sample of intervalData.samples) {
+            const {alleleSizes, isPartiallyCalled} = parseHprc256AlleleSizes(sample[perSampleField])
+            if (!isPartiallyCalled && alleleSizes.length > 2) {
+                throw new Error(`Found ${alleleSizes.length} alleles for ${sample.sampleId} at ${locusId} ${intervalData.interval}`)
+            }
+            if (alleleSizes.length > 0) {
+                samplesWithAlleles.push({alleleSizes, isPartiallyCalled, stratumLabels: listHprc256StratumLabelsOfSample(sample)})
+            }
+        }
+        if (samplesWithAlleles.length === 0) return null
+
+        const sortedAlleleSizes = samplesWithAlleles.flatMap(sample => sample.alleleSizes).sort((a, b) => a - b)
+        const countByAlleleSize = new Map()
+        for (const alleleSize of sortedAlleleSizes) {
+            countByAlleleSize.set(alleleSize, (countByAlleleSize.get(alleleSize) || 0) + 1)
+        }
+        // The mode is the smallest of the most common sizes: sizes are visited in ascending order, and a later size
+        // replaces the mode only when it is more common
+        let mode = null
+        for (const [alleleSize, count] of countByAlleleSize) {
+            if (mode === null || count > countByAlleleSize.get(mode)) mode = alleleSize
+        }
+
+        const {alleleSizeHistogram, genotypeHistogram} = computeHprc256AlleleSizeAndGenotypeHistograms(samplesWithAlleles)
+        const row = {
+            LocusId: locusId,
+            Interval: intervalData.interval,
+            VC: intervalData.vc,
+            TRID: intervalData.trid,
+            AlleleSizeHistogram: alleleSizeHistogram,
+            BiallelicHistogram: genotypeHistogram,
+            Min: sortedAlleleSizes[0],
+            Mode: mode,
+            Mean: roundToTwoDecimalsLikePython(computeMeanLikeNumpy(sortedAlleleSizes)),
+            Stdev: roundToTwoDecimalsLikePython(computeStandardDeviationLikeNumpy(sortedAlleleSizes)),
+            Median: formatDecimalLikePython(computeMedianLikeNumpy(sortedAlleleSizes)),
+            '99thPercentile': formatDecimalLikePython(computePercentileLikeNumpy(sortedAlleleSizes, 99)),
+            Max: sortedAlleleSizes[sortedAlleleSizes.length - 1],
+            UniqueAlleleLengths: countByAlleleSize.size,
+            NumCalledAlleles: sortedAlleleSizes.length,
+        }
+        for (const stratumLabel of listHprc256StratumLabels()) {
+            const stratumHistograms = computeHprc256AlleleSizeAndGenotypeHistograms(
+                samplesWithAlleles.filter(sample => sample.stratumLabels.includes(stratumLabel)))
+            row[`AlleleSizeHistogram__${stratumLabel}`] = stratumHistograms.alleleSizeHistogram
+            row[`BiallelicHistogram__${stratumLabel}`] = stratumHistograms.genotypeHistogram
+        }
+        return row
+    }
+
+    // Formats counts of "repeatCount/value" cells as "repeatCount/value:count,...", sorted by repeat count, then value
+    const formatHprc256SizeAndValueDistribution = (countByCell) => [...countByCell.entries()]
+        .map(([cell, count]) => {
+            const [repeatCount, value] = cell.split('/')
+            if (!/^\d+$/.test(repeatCount) || !Number.isFinite(Number(value))) {
+                throw new Error(`Unexpected HPRC256 purity or methylation cell "${cell}"`)
+            }
+            return {cell, count, repeatCount: parseInt(repeatCount, 10), value: Number(value)}
+        })
+        .sort((a, b) => a.repeatCount - b.repeatCount || a.value - b.value)
+        .map(({cell, count}) => `${cell}:${count}`)
+        .join(',')
+
+    // The row the HPRC256 purity or methylation table holds for one interval of a locus, computed from each sample's
+    // perSampleField cells ('purityCells' or 'methylationCells'): the distribution of all samples' cells in
+    // distributionColumn, and that of each stratum in distributionColumn followed by "__" and the stratum. Returns null
+    // when no sample has a cell there.
+    const buildHprc256SizeAndValueDistributionRow = (locusId, intervalData, perSampleField, distributionColumn) => {
+        const countByCellByStratum = new Map([['', new Map()], ...listHprc256StratumLabels().map(label => [label, new Map()])])
+        for (const sample of intervalData.samples) {
+            for (const stratumLabel of ['', ...listHprc256StratumLabelsOfSample(sample)]) {
+                const countByCell = countByCellByStratum.get(stratumLabel)
+                for (const cell of sample[perSampleField]) {
+                    countByCell.set(cell, (countByCell.get(cell) || 0) + 1)
+                }
+            }
+        }
+        if (countByCellByStratum.get('').size === 0) return null
+        const row = {
+            locus_id: locusId,
+            interval: intervalData.interval,
+            vc: intervalData.vc,
+        }
+        for (const [stratumLabel, countByCell] of countByCellByStratum) {
+            row[stratumLabel ? `${distributionColumn}__${stratumLabel}` : distributionColumn] =
+                formatHprc256SizeAndValueDistribution(countByCell)
+        }
+        return row
+    }
+
+    // The row that a stratified-chart kind's BigQuery table (see HPRC256_STRATIFIED_CHARTS) holds for a locus and one of
+    // its intervals, computed from the locus's per-sample data (see fetchHprc256LocusDataFromLookupService), or null
+    // where that table has no row. A falsy interval means the narrowest interval that has a row. The rows of the LPS and
+    // total allele length kinds also have a TRID field, which those tables don't have.
+    const buildHprc256StratifiedRowFromLocusData = (chartKind, locusData, interval) => {
+        const rowSource = HPRC256_ROW_SOURCE_BY_CHART_KIND[chartKind]
+        if (!rowSource) throw new Error(`Unknown HPRC256 chart kind: ${chartKind}`)
+        if (!locusData) return null
+        const candidateIntervals = interval
+            ? locusData.intervals.filter(intervalData => intervalData.interval === interval)
+            : locusData.intervals
+        for (const intervalData of candidateIntervals) {
+            const row = rowSource.distributionColumn
+                ? buildHprc256SizeAndValueDistributionRow(
+                    locusData.locusId, intervalData, rowSource.perSampleField, rowSource.distributionColumn)
+                : buildHprc256AlleleSizeRow(locusData.locusId, intervalData, rowSource.perSampleField)
+            if (row) return row
+        }
+        return null
+    }
+
+    // The row the HPRC256 decomposed alleles table holds for a locus and one of its intervals, as
+    // renderDecomposedAllelesSection reads it: {chrom, vcf_start_0based, vcf_end_1based, total_allele_number,
+    // total_unique_alleles, allele_data}. allele_data is the interval's TRViz records ("seq|composition|count|isRef",
+    // with "|skipReason" for a skipped allele, joined by ";"), total_allele_number the sum of their counts, and
+    // total_unique_alleles the number of records. Returns null when the interval has no allele sequences. A falsy
+    // interval means the narrowest interval that has them.
+    const buildHprc256DecomposedAllelesRowFromLocusData = (locusData, interval) => {
+        if (!locusData) return null
+        const intervalData = locusData.intervals.find(
+            intervalData => (!interval || intervalData.interval === interval) && intervalData.uniqueAllelesString)
+        if (!intervalData) return null
+        const alleleRecords = intervalData.uniqueAllelesString.split(';')
+        let totalAlleleNumber = 0
+        for (const alleleRecord of alleleRecords) {
+            const count = alleleRecord.split('|')[2]
+            if (!/^\d+$/.test(count || '')) {
+                throw new Error(`Unexpected count in the HPRC256 allele record "${alleleRecord}"`)
+            }
+            totalAlleleNumber += parseInt(count, 10)
+        }
+        return {
+            chrom: intervalData.chrom,
+            vcf_start_0based: intervalData.vcfStart0based,
+            vcf_end_1based: intervalData.vcfEnd1based,
+            total_allele_number: totalAlleleNumber,
+            total_unique_alleles: alleleRecords.length,
+            allele_data: intervalData.uniqueAllelesString,
+        }
+    }
+
+    /** --------- END of utils for HPRC256 per-sample data  ---------- */
+</script>

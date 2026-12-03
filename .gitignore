@@ -14,6 +14,7 @@ catalogs/data
 !requirements.txt
 *.tbi
 *.tsv
+!website/tests/fixtures/hprc256/chosen_loci.tsv
 
 *.idea
 *.iml
