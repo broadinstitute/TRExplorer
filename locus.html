@@ -8195,6 +8195,7 @@ gtag('config', 'G-6R8FPBQRFH');
                 TABLE_COLUMNS['AoU1_OE_LengthPercentile'].getValue(row), 'AoU1_OE_LengthPercentile')
         }
         locusPageRow1Box1 += buildLocusInfoRowHtml('Variation Cluster', TABLE_COLUMNS['variationCluster'].getValue(row) || 'no', 'variationCluster')
+        locusPageRow1Box1 += buildLocusInfoRowHtml('Source', TABLE_COLUMNS['Source'].getValue(row) || '', 'Source')
         // The Locus Id row has a smaller font
         locusPageRow1Box1 += `<tr><td class="locus-info-label">Locus Id:</td><td style="font-size:0.9em !important">${showTruncatedSequence(row['LocusId'], 30, false)}</td><td>${getHelpIcon('LocusId')}</td></tr>`
         locusPageRow1Box1 += `<tr><td colspan="3" style="padding-top: 30px"></td></tr>`
@@ -8214,7 +8215,6 @@ gtag('config', 'G-6R8FPBQRFH');
             // A locus outside every segdup shows "not in a segdup" rather than a blank value
             [TABLE_COLUMNS['UCSC_SegDupMaxSequenceIdentity'].displayName, 'UCSC_SegDupMaxSequenceIdentity', 'not in a segdup'],
             [TABLE_COLUMNS['Vollger2022_SegDupMaxSequenceIdentity'].displayName, 'Vollger2022_SegDupMaxSequenceIdentity', 'not in a segdup'],
-            ['Source', 'Source'],
         ].map(([label, columnName, valueWhenEmpty = '']) =>
             buildLocusInfoRowHtml(label, TABLE_COLUMNS[columnName].getValue(row) || valueWhenEmpty, columnName)).join('')
         locusPageRow1Box2 += '</table> <br />'
