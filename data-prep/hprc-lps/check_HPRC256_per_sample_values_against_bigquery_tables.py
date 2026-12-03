@@ -1,4 +1,7 @@
-"""Checks that the HPRC256 per-sample TSV reproduces the TSVs that the live HPRC256 BigQuery tables were loaded from.
+"""Checks that the HPRC256 per-sample TSV reproduces the TSVs that the HPRC256 BigQuery tables were loaded from.
+
+Until 2026-12-03 the locus page read 5 HPRC256 BigQuery tables (the "live tables" below); it now reads the per-sample
+TSV through the hprc256-locus-lookup service, and the tables were deleted. Their reference TSVs remain.
 
 The per-sample TSV is the data file and row index written by
 write_HPRC256_per_sample_values_and_allele_sequences_by_locus.py. For each of its rows, this script rebuilds the row
@@ -49,32 +52,20 @@ Interval) pairs that a reference TSV holds more than one row for, which come fro
 the per-sample TSV keeps the record with the smaller TRID, while a reference TSV without a TRID column holds the rows of
 both. Every mismatching (table, LocusId, Interval) is written to --mismatches-tsv.
 
---spot-check-against-live-tables N queries the 5 live tables with bq for N (LocusId, Interval) pairs of the per-sample
-TSV, chosen by a hash of the pair (so the same inputs give the same pairs), and compares the live rows with the
-reference TSV rows, and the live allele_data with unique_alleles. Every query filters on the table's clustering columns
-and runs with --maximum_bytes_billed=2000000000 --location=us-central1. bq runs as the gcloud account that the
-CLOUDSDK_CORE_ACCOUNT environment variable names, or as the active account when it is not set.
-
 Exit code 1 when anything differs, other than in columns the live table lacks or for the (LocusId, Interval) pairs a
 reference TSV holds several rows for, or when no row was checked.
 
 Usage:
     python3 check_HPRC256_per_sample_values_against_bigquery_tables.py \\
         --per-sample-tsv example_region.tsv.gz --region 4:93440000-93460000
-
-    CLOUDSDK_CORE_ACCOUNT=<account> python3 check_HPRC256_per_sample_values_against_bigquery_tables.py \\
-        --spot-check-against-live-tables 10
 """
 
 import argparse
 import collections
 import gzip
 import hashlib
-import heapq
 import io
-import json
 import multiprocessing
-import subprocess
 import sys
 import tempfile
 import time
@@ -84,14 +75,14 @@ import pandas as pd
 import pysam
 from str_analysis.convert_multisample_LPS_table_to_allele_frequency_histograms import compute_histograms, compute_row
 
-# decompose_hprc_alleles.py, which numbers the chromosomes of the decomposed alleles table, is in the parent directory,
-# and global_constants.py, which has the live tables' columns, in bigquery-proxy
+# decompose_hprc_alleles.py, which parses LocusIds, is in the parent directory, and global_constants.py, which has the
+# live tables' columns, in bigquery-proxy
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 sys.path.append(str(Path(__file__).resolve().parent.parent.parent / "bigquery-proxy"))
 
 from compute_allele_size_purity_and_methylation_distributions_from_TRGT_vcf import (  # noqa: E402
     build_sample_id_to_strata, format_distribution)
-from decompose_hprc_alleles import chrom_to_index, parse_trid  # noqa: E402
+from decompose_hprc_alleles import parse_trid  # noqa: E402
 from global_constants import (  # noqa: E402
     HPRC256_ALLELE_PURITY_BIGQUERY_TABLE_COLUMNS, HPRC256_LPS_STRATIFIED_BIGQUERY_TABLE_COLUMNS,
     HPRC256_METHYLATION_BIGQUERY_TABLE_COLUMNS)
@@ -128,9 +119,9 @@ DISTRIBUTION_COLUMN_PREFIXES = {
     "methylation": "AlleleSizeAndMethylationDistribution",
 }
 
-# The columns each reference TSV's live table holds, with their BigQuery types (the total-length table has the LPS
+# The columns each reference TSV's live table held, with their BigQuery types (the total-length table had the LPS
 # table's schema). A reference TSV can have more columns (e.g. Motif and HemiAllele*), whose differences are reported
-# apart.
+# apart. write_HPRC256_page_test_fixtures.py uses the types to write its expected rows as BigQuery returned them.
 LIVE_TABLE_COLUMN_TYPES = {
     "lps": {column["name"]: column["type"] for column in HPRC256_LPS_STRATIFIED_BIGQUERY_TABLE_COLUMNS},
     "total_length": {column["name"]: column["type"] for column in HPRC256_LPS_STRATIFIED_BIGQUERY_TABLE_COLUMNS},
@@ -139,24 +130,6 @@ LIVE_TABLE_COLUMN_TYPES = {
 }
 
 DECOMPOSED_ALLELES_TABLE = "decomposed_alleles"
-
-LIVE_TABLE_IDS = {
-    "lps": "hprc256_stratified_lps_20260902_143605",
-    "total_length": "hprc256_stratified_total_allele_length_20261016_004909",
-    "purity": "hprc256_allele_purity_20260521_022709",
-    "methylation": "hprc256_methylation_20260521_033520",
-    DECOMPOSED_ALLELES_TABLE: "hprc256_decomposed_alleles_20260520_210656",
-}
-
-BIGQUERY_PROJECT = "cmg-analysis"
-BIGQUERY_DATASET = "tandem_repeat_explorer"
-BIGQUERY_LOCATION = "us-central1"
-
-# BigQuery refuses a query whose pre-run estimate of bytes processed exceeds this cap. On 2026-12-02, dry runs of one
-# spot-check query per live table estimated upper bounds of 62 to 75 MB, which already account for clustering (and,
-# for the decomposed alleles table, for the chrom_index partition), so this cap leaves room for keys whose clusters hold
-# more data, such as large variation clusters.
-BIGQUERY_MAXIMUM_BYTES_BILLED = 2_000_000_000
 
 SEX_CHROMOSOMES_TO_SEX = {"XX": "female", "XY": "male"}
 
@@ -304,8 +277,8 @@ def get_digests_as_tuple(digests):
 def load_reference_digests_of_chromosome(digest_path_by_table, tables_with_trid_column):
     """Loads one chromosome's reference digests.
 
-    For a table with a TRID column, only the rows with the smallest TRID of their (LocusId, Interval) are kept, as its
-    loader keeps them (bigquery-proxy/bigquery_loader_utils.py scan_for_smallest_trid).
+    For a table with a TRID column, only the rows with the smallest TRID of their (LocusId, Interval), compared as
+    strings, are kept, as its loader kept them.
 
     Args:
         digest_path_by_table (dict): table -> the chromosome's digest file written by
@@ -661,7 +634,7 @@ def iterate_data_rows_of_chromosome(data_file_path, first_row_byte_offset, chrom
 
 def check_rows_of_chromosome(chrom, data_file_path, first_row_byte_offset, row_count_in_row_index, regions,
                              digest_path_by_table, compared_columns_by_table, tables_with_trid_column, sample_ids,
-                             populations, sex_chromosomes, mismatches_chunk_path, spot_check_count):
+                             populations, sex_chromosomes, mismatches_chunk_path):
     """Compares one chromosome's per-sample TSV rows with the reference TSV rows of that chromosome.
 
     Args:
@@ -680,7 +653,6 @@ def check_rows_of_chromosome(chrom, data_file_path, first_row_byte_offset, row_c
         sex_chromosomes (list): each sample's "XX" or "XY", in code order.
         mismatches_chunk_path (Path): each mismatching (table, LocusId, Interval) is written here, with
             MISMATCHES_TSV_COLUMNS and no header.
-        spot_check_count (int): how many spot-check candidates to return.
 
     Returns:
         dict: the counts and examples of the chromosome (see the code).
@@ -702,7 +674,6 @@ def check_rows_of_chromosome(chrom, data_file_path, first_row_byte_offset, row_c
     keys_with_several_reference_rows_and_their_statuses = []
     unique_alleles_counts = collections.Counter()
     unique_alleles_problems = []
-    spot_check_candidates_heap = []
     rows_read = rows_checked = 0
 
     with open(mismatches_chunk_path, "wt") as mismatches_file:
@@ -768,13 +739,6 @@ def check_rows_of_chromosome(chrom, data_file_path, first_row_byte_offset, row_c
                     if len(unique_alleles_problems) < MAX_UNIQUE_ALLELES_PROBLEMS_TO_PRINT:
                         unique_alleles_problems.append(f"{row['LocusId']} {row['interval']}: {problem}")
 
-                if spot_check_count:
-                    # Keep the spot_check_count rows whose keys have the smallest hashes
-                    rank = int.from_bytes(hashlib.blake2b(key.encode(), digest_size=8).digest(), "big")
-                    heapq.heappush(spot_check_candidates_heap, (-rank, key, row["unique_alleles"]))
-                    if len(spot_check_candidates_heap) > spot_check_count:
-                        heapq.heappop(spot_check_candidates_heap)
-
         if rows_read != row_count_in_row_index:
             raise ValueError(f"Read {rows_read:,d} rows of chromosome {chrom} from the data file, but the row index "
                              f"lists {row_count_in_row_index:,d}")
@@ -795,8 +759,6 @@ def check_rows_of_chromosome(chrom, data_file_path, first_row_byte_offset, row_c
         "keys_with_several_reference_rows_and_their_statuses": keys_with_several_reference_rows_and_their_statuses,
         "unique_alleles_counts": unique_alleles_counts,
         "unique_alleles_problems": unique_alleles_problems,
-        "spot_check_candidates": [(-negative_rank, key, unique_alleles)
-                                  for negative_rank, key, unique_alleles in spot_check_candidates_heap],
         "peak_memory_bytes": get_peak_memory_bytes(),
         "seconds": seconds,
     }
@@ -914,138 +876,6 @@ def print_differing_columns_of_first_differing_rows(table, keys, reference_rows_
         print(f"    {column}: {count:,d}")
 
 
-def build_live_table_query(table, locus_id, interval):
-    """Returns the SQL and its (name, type, value) query parameters that select a live table's rows of one
-    (LocusId, interval), filtering on the table's clustering columns."""
-    table_reference = f"`{BIGQUERY_PROJECT}.{BIGQUERY_DATASET}.{LIVE_TABLE_IDS[table]}`"
-    if table == DECOMPOSED_ALLELES_TABLE:
-        # This table is also partitioned on chrom_index. `interval` is a reserved word in BigQuery SQL.
-        sql = (f"SELECT locus_id, `interval`, allele_data FROM {table_reference} "
-               f"WHERE chrom_index = @chrom_index AND locus_id = @locus_id AND `interval` = @interval")
-        return sql, [("chrom_index", "INT64", str(chrom_to_index(parse_interval(interval)[0]))),
-                     ("locus_id", "STRING", locus_id), ("interval", "STRING", interval)]
-    locus_id_column, interval_column = REFERENCE_KEY_COLUMNS[table]
-    sql = (f"SELECT * FROM {table_reference} "
-           f"WHERE `{locus_id_column}` = @locus_id AND `{interval_column}` = @interval")
-    return sql, [("locus_id", "STRING", locus_id), ("interval", "STRING", interval)]
-
-
-def build_bq_query_command(sql, query_parameters):
-    """Returns the bq command that runs a standard SQL query with named parameters and prints its rows as JSON."""
-    return (["bq", "--quiet", "--headless", "--format=json", f"--location={BIGQUERY_LOCATION}",
-             f"--project_id={BIGQUERY_PROJECT}", "query", "--nouse_legacy_sql",
-             f"--maximum_bytes_billed={BIGQUERY_MAXIMUM_BYTES_BILLED}", "--max_rows=100"]
-            + [f"--parameter={name}:{parameter_type}:{value}" for name, parameter_type, value in query_parameters]
-            + [sql])
-
-
-def parse_bq_json_rows(stdout):
-    """Returns the rows that bq --format=json printed, as a list of column -> value dicts (values are strings or
-    None). bq prints nothing, or [], when there are no rows."""
-    stdout = stdout.strip()
-    if not stdout:
-        return []
-    rows = json.loads(stdout)
-    if not isinstance(rows, list):
-        raise ValueError(f"bq printed {stdout[:200]!r} instead of a list of rows")
-    return rows
-
-
-def run_bq_query(command, run_command):
-    """Runs a bq command, which inherits this process's environment (including CLOUDSDK_CORE_ACCOUNT), and returns its
-    rows.
-
-    Args:
-        command (list): from build_bq_query_command.
-        run_command (callable): subprocess.run or a replacement with the same signature.
-
-    Raises:
-        RuntimeError: if bq fails.
-    """
-    result = run_command(command, capture_output=True, text=True)
-    if result.returncode != 0:
-        raise RuntimeError(f"bq exited with code {result.returncode}: "
-                           f"{(result.stderr or result.stdout).strip()[:2000]}")
-    return parse_bq_json_rows(result.stdout)
-
-
-def live_value_matches_reference_value(live_value, reference_value):
-    """Returns True if a live table value equals the reference TSV value it was loaded from.
-
-    The loaders turned empty numeric cells into NULL, and bq prints numbers in its own format (e.g. "17.5" for the
-    TSV's "17.50"), so numbers are compared as numbers.
-    """
-    if live_value is None:
-        return reference_value == ""
-    live_value = str(live_value)
-    if live_value == reference_value:
-        return True
-    try:
-        return float(live_value) == float(reference_value)
-    except ValueError:
-        return False
-
-
-def compare_live_rows_with_reference_rows(live_rows, reference_rows):
-    """Returns (status, differing columns) for one (LocusId, Interval): "equal", "absent_from_both", "different" or
-    "different_number_of_rows". Each live row must match a different reference row in every column they share."""
-    if not live_rows and not reference_rows:
-        return "absent_from_both", []
-    if len(live_rows) != len(reference_rows):
-        return "different_number_of_rows", [f"{len(live_rows)} live rows, {len(reference_rows)} reference rows"]
-    unmatched_reference_rows = list(reference_rows)
-    differing_columns = []
-    for live_row in live_rows:
-        differing_columns_by_reference_row = [
-            [column for column, live_value in live_row.items()
-             if column in reference_row and not live_value_matches_reference_value(live_value, reference_row[column])]
-            for reference_row in unmatched_reference_rows]
-        best_index = min(range(len(unmatched_reference_rows)),
-                         key=lambda i: len(differing_columns_by_reference_row[i]))
-        differing_columns += differing_columns_by_reference_row[best_index]
-        unmatched_reference_rows.pop(best_index)
-    return ("different", differing_columns) if differing_columns else ("equal", [])
-
-
-def spot_check_against_live_tables(spot_check_keys, unique_alleles_by_key, reference_rows_by_table_and_key,
-                                   run_command=subprocess.run):
-    """Queries each live table for the spot-check keys and compares the live rows with the reference TSV rows.
-
-    For the decomposed alleles table, the live allele_data must equal the per-sample TSV's unique_alleles (and there
-    must be no live row when unique_alleles is empty).
-
-    Args:
-        spot_check_keys (list): "LocusId\\tInterval" keys.
-        unique_alleles_by_key (dict): key -> the per-sample TSV row's unique_alleles.
-        reference_rows_by_table_and_key (dict): table -> key -> the reference TSV rows (as dicts) of the key.
-        run_command (callable): subprocess.run or a replacement with the same signature.
-
-    Returns:
-        dict: table -> list of (key, status, differing columns). A query that fails gets the status "query_failed",
-        with its error message in place of the differing columns, so the other queries and the report still run.
-    """
-    results = {table: [] for table in REFERENCE_TABLES + [DECOMPOSED_ALLELES_TABLE]}
-    for key in spot_check_keys:
-        locus_id, interval = key.split("\t")
-        for table in results:
-            try:
-                live_rows = run_bq_query(build_bq_query_command(*build_live_table_query(table, locus_id, interval)),
-                                         run_command)
-            except (OSError, RuntimeError, ValueError) as error:
-                results[table].append((key, "query_failed", [f"the bq query failed: {error}"]))
-                continue
-            if table == DECOMPOSED_ALLELES_TABLE:
-                expected_rows = [{"allele_data": unique_alleles_by_key[key]}] if unique_alleles_by_key[key] else []
-                status, differing_columns = compare_live_rows_with_reference_rows(
-                    [{"allele_data": live_row.get("allele_data")} for live_row in live_rows], expected_rows)
-            else:
-                reference_rows = keep_reference_rows_the_loader_kept(
-                    table, reference_rows_by_table_and_key[table].get(key, []))
-                status, differing_columns = compare_live_rows_with_reference_rows(live_rows, reference_rows)
-            results[table].append((key, status, differing_columns))
-    return results
-
-
 def print_report(per_sample_tsv_path, regions, chromosomes, reference_tsv_paths, compared_columns_by_table,
                  results_by_chrom, digest_counts_by_table):
     """Prints the counts of each table.
@@ -1136,10 +966,6 @@ def main():
     parser.add_argument("--mismatches-tsv", type=Path,
                         help="Where to write every mismatching (table, LocusId, Interval). Default: the per-sample TSV "
                              "path with .tsv.gz replaced by .mismatches_against_reference_tsvs.tsv")
-    parser.add_argument("--spot-check-against-live-tables", type=int, default=0, metavar="N",
-                        help="Query the 5 live BigQuery tables for N (LocusId, Interval) pairs of the per-sample TSV "
-                             "and compare them with the reference TSV rows. bq runs as the account in the "
-                             "CLOUDSDK_CORE_ACCOUNT environment variable, or the active gcloud account")
     parser.add_argument("--n-processes", type=int, default=3, help="How many chromosomes to check at once")
     parser.add_argument("--temp-dir", type=Path, help="Where to create the temporary directory for the reference "
                                                       "digests. Default: the system's temporary directory")
@@ -1190,8 +1016,7 @@ def main():
             (chrom, data_file_path, *first_row_byte_offset_and_row_count_by_chrom.get(chrom, (None, 0)),
              regions_by_chrom.get(chrom, []),
              {table: digest_paths_by_table[table][chrom] for table in REFERENCE_TABLES}, compared_columns_by_table,
-             tables_with_trid_column, sample_ids, populations, sex_chromosomes, mismatches_chunk_paths[chrom],
-             args.spot_check_against_live_tables)
+             tables_with_trid_column, sample_ids, populations, sex_chromosomes, mismatches_chunk_paths[chrom])
             # Chromosomes with more rows first, so the last ones to finish are small
             for chrom in sorted(chromosomes,
                                 key=lambda chrom: -first_row_byte_offset_and_row_count_by_chrom.get(chrom, (0, 0))[1])]
@@ -1215,14 +1040,10 @@ def main():
                              ][:MAX_DIFFERING_ROWS_TO_PRINT_PER_TABLE_AND_STATUS]
                     for status in DIFFERING_STATUSES}
             for table in REFERENCE_TABLES}
-        spot_check_candidates = sorted(candidate for result in results_by_chrom.values()
-                                       for candidate in result["spot_check_candidates"])
-        spot_check_candidates = spot_check_candidates[:args.spot_check_against_live_tables]
-        spot_check_keys = [key for _, key, _ in spot_check_candidates]
 
-        # A second pass over the reference TSVs reads the full rows of the keys printed or spot-checked
+        # A second pass over the reference TSVs reads the full rows of the keys printed
         keys_to_read_by_table = {
-            table: set(spot_check_keys).union(*first_differing_keys_by_table_and_status[table].values())
+            table: set().union(*first_differing_keys_by_table_and_status[table].values())
             for table in REFERENCE_TABLES}
         tables_to_read = [table for table in REFERENCE_TABLES if keys_to_read_by_table[table]]
         reference_rows_by_table_and_key = dict(zip(tables_to_read, pool.starmap(read_reference_rows_of_keys, [
@@ -1246,20 +1067,6 @@ def main():
                         print_differing_columns_of_first_differing_rows(
                             table, keys, reference_rows_by_table_and_key[table], data_file, row_index,
                             compared_columns_by_table[table], sample_ids, strata)
-
-    if spot_check_keys:
-        print(f"Spot check of {len(spot_check_keys)} (LocusId, Interval) pairs against the live tables:")
-        spot_check_results = spot_check_against_live_tables(
-            spot_check_keys, {key: unique_alleles for _, key, unique_alleles in spot_check_candidates},
-            {table: reference_rows_by_table_and_key.get(table, {}) for table in REFERENCE_TABLES})
-        for table, table_results in spot_check_results.items():
-            status_counts = collections.Counter(status for _, status, _ in table_results)
-            print(f"    {LIVE_TABLE_IDS[table]}: " + ", ".join(
-                f"{status} {count}" for status, count in sorted(status_counts.items())))
-            for key, status, differing_columns in table_results:
-                if status not in ("equal", "absent_from_both"):
-                    problem_count += 1
-                    print(f"        {key.replace(chr(9), ' ')}: {status} {', '.join(differing_columns)[:500]}")
 
     print(f"Wrote the mismatching (table, LocusId, Interval) keys to {mismatches_tsv_path}")
     if problem_count or rows_that_differ_only_in_columns_the_live_tables_lack:

@@ -30,11 +30,6 @@ DATASET_ID = "tandem_repeat_explorer"
 # Each entry is a prefix shared by a family of timestamped table versions (<prefix>_YYYYMMDD_HHMMSS)
 TABLE_ID_PREFIXES = [
     "catalog",
-    "hprc256_stratified_lps",
-    "hprc256_stratified_total_allele_length",
-    "hprc256_allele_purity",
-    "hprc256_methylation",
-    "hprc256_decomposed_alleles",
 ]
 
 # The families that keep a fallback version older than the one the website uses

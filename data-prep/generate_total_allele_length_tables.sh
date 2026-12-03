@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build the HPRC256 total allele length tables (the HPRC256TotalLength_* columns and their population x sex
-# table) from the same unique-TRID TRGT VCF that generate_lps_tables.sh uses.
+# Build the HPRC256 total allele length tables (the HPRC256TotalLength_* columns) from the same unique-TRID TRGT
+# VCF that generate_lps_tables.sh uses.
 #
 # Pipeline:
 #   1. hprc-lps/convert_TRGT_vcf_to_multisample_total_allele_length_table.py
@@ -9,9 +9,10 @@
 #        rest. Also writes the matching subset of the interval metadata TSV.
 #   2. convert_multisample_LPS_table_to_allele_frequency_histograms.py, the same converter as for the LPS
 #      table, run twice in parallel on that table:
-#        2a) --stratify-by-population --stratify-by-sex -> the file loaded into the population x sex table
+#        2a) --stratify-by-population --stratify-by-sex -> the reference TSV that
+#            check_HPRC256_per_sample_values_against_bigquery_tables.py compares the per-sample data with
 #        2b) no stratification -> the file load_bigquery_main_table.py reads via --hprc256-total-length-tsv
-#      Both outputs are symlinked into hprc-lps/ under stable names for the loaders' defaults.
+#      Both outputs are symlinked into hprc-lps/ under stable names; load_bigquery_main_table.py reads 2b there.
 #
 # Step 1 reads the interval metadata TSV written by step 1 of generate_lps_tables.sh, so run that first if the
 # VCF changed.

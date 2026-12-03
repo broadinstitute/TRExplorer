@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Regenerate every per-(LocusId, Interval, VC) table needed by the HPRC256
-# BigQuery loaders, starting from the merged TRGT multisample VCF + the
-# pre-computed trgt-lps wide-format TSV.
+# Regenerate the per-(LocusId, Interval, VC) LPS, purity and methylation tables that
+# load_bigquery_main_table.py reads and that the HPRC256 per-sample data check can compare
+# with (generate_total_allele_length_tables.sh makes the total-length ones), starting from
+# the merged TRGT multisample VCF + the pre-computed trgt-lps wide-format TSV.
 #
 # Pipeline:
 #   1. str_analysis.extract_trid_metadata_from_TRGT_vcf
@@ -9,8 +10,8 @@
 #   2. compute_allele_size_purity_and_methylation_distributions_from_TRGT_vcf.py
 #        VCF -> stratified allele-size-vs-purity + allele-size-vs-methylation
 #        TSVs (with --stratify-by-population --stratify-by-sex). After writing,
-#        we symlink the outputs into the legacy hprc-lps/ directory so the
-#        purity/methylation BQ loader's defaults still work without --flag overrides.
+#        we symlink the outputs into the legacy hprc-lps/ directory, where the
+#        load_bigquery_main_table.py command in bigquery-proxy/Makefile reads them.
 #   3. run_decompose_hprc_alleles.py
 #        Hail Batch dispatcher: VCF -> trviz decomposed-alleles parquet. The worker
 #        script is re-uploaded on every dispatch, so local edits always reach Batch.
@@ -19,10 +20,12 @@
 #   4. convert_multisample_LPS_table_to_allele_frequency_histograms.py
 #        Two invocations sharing the same VCF interval map + LPS table:
 #          4a) --stratify-by-population --stratify-by-sex -> the all-strata file
-#              required by load_bigquery_HPRC256_stratified_LPS_frequency_data.py
+#              that check_HPRC256_per_sample_values_against_bigquery_tables.py
+#              compares the HPRC256 per-sample data with
 #          4b) no stratification -> the per_locus_and_motif file required by
 #              load_bigquery_main_table.py via --hprc256-tsv.
-#        Both outputs are symlinked into hprc-lps/ for the loader defaults.
+#        Both outputs are symlinked into hprc-lps/, where the load_bigquery_main_table.py
+#        command in bigquery-proxy/Makefile reads 4b (the 4a link is kept for compatibility).
 
 set -euo pipefail
 
@@ -85,8 +88,8 @@ python3 "$PURITY_METH_SCRIPT" \
     --stratify-by-sex
 
 # The compute script writes outputs next to --input-vcf (in $BATCH_DIR). The
-# BQ purity/methylation loader's defaults look in $LEGACY_DIR. Symlink the
-# produced files into $LEGACY_DIR so the loader works without --flag overrides.
+# load_bigquery_main_table.py command in bigquery-proxy/Makefile reads them from
+# $LEGACY_DIR, so symlink the produced files there.
 N_SAMPLES=256
 PURITY_OUT="$BATCH_DIR/${VCF_STEM}.allele_size_purity.stratified.by_population.by_sex.${N_SAMPLES}_samples.tsv.gz"
 METH_OUT="$BATCH_DIR/${VCF_STEM}.methylation.stratified.by_population.by_sex.${N_SAMPLES}_samples.tsv.gz"
@@ -112,7 +115,7 @@ link_if_present() {
 }
 link_if_present "$PURITY_OUT" "$PURITY_LINK"
 link_if_present "$METH_OUT"   "$METH_LINK"
-echo "[done] step 2: purity + methylation stratified TSVs (symlinked into $LEGACY_DIR for BQ loader defaults)"
+echo "[done] step 2: purity + methylation stratified TSVs (symlinked into $LEGACY_DIR)"
 
 echo
 echo "============================================================"
@@ -132,8 +135,8 @@ echo "Step 4/4: convert_multisample_LPS_table_to_allele_frequency_histograms.py"
 echo "============================================================"
 # Two sequential invocations of the convert script against the same VCF
 # interval map + LPS table:
-#   4a) --stratify-by-population --stratify-by-sex: required by
-#       load_bigquery_HPRC256_stratified_LPS_frequency_data.py
+#   4a) --stratify-by-population --stratify-by-sex: compared with the HPRC256
+#       per-sample data by check_HPRC256_per_sample_values_against_bigquery_tables.py
 #       (.per_locus_and_motif.by_population.by_sex.<N>_samples.tsv.gz)
 #   4b) no stratification: required by load_bigquery_main_table.py via
 #       --hprc256-tsv (.per_locus_and_motif.<N>_samples.tsv.gz)
@@ -154,12 +157,13 @@ python3 -m str_analysis.convert_multisample_LPS_table_to_allele_frequency_histog
     --input-table "$LPS_TABLE" \
     --vcf-trid-metadata-tsv "$INTERVAL_TSV"
 
-# Symlink both produced files into $LEGACY_DIR so the BQ loaders' default
-# --input paths resolve. rm -f first so any stale real file from a prior run
+# Symlink both produced files into $LEGACY_DIR, where the load_bigquery_main_table.py
+# command in bigquery-proxy/Makefile reads the non-stratified one (the stratified link
+# is kept for compatibility). rm -f first so any stale real file from a prior run
 # (legacy hprc-lps/ contents predate this script's symlink convention) does
 # not shadow the canonical path.
-# The produced files carry the input table's stem; the symlink names are the stable ones the
-# BQ loaders default to, so they stay put no matter which snapshot they currently point at.
+# The produced files carry the input table's stem; the symlink names are stable, so they
+# stay put no matter which snapshot they currently point at.
 STRATIFIED_OUT="$BATCH_DIR/${LPS_STEM}.per_locus_and_motif.by_population.by_sex.${N_SAMPLES}_samples.tsv.gz"
 UNSTRATIFIED_OUT="$BATCH_DIR/${LPS_STEM}.per_locus_and_motif.${N_SAMPLES}_samples.tsv.gz"
 STRATIFIED_BASENAME="hprc-lps.per_locus_and_motif.by_population.by_sex.${N_SAMPLES}_samples.tsv.gz"
@@ -177,7 +181,7 @@ if [[ -e "$UNSTRATIFIED_OUT" ]]; then
     rm -f "$LEGACY_DIR/$UNSTRATIFIED_BASENAME"
     ln -s "../$UNSTRATIFIED_OUT" "$LEGACY_DIR/$UNSTRATIFIED_BASENAME"
 fi
-echo "[done] step 4: stratified + non-stratified LPS TSVs ready (symlinked into $LEGACY_DIR for BQ loader defaults)"
+echo "[done] step 4: stratified + non-stratified LPS TSVs ready (symlinked into $LEGACY_DIR)"
 
 echo
 echo "============================================================"
@@ -185,6 +189,7 @@ echo "Local steps complete: extract + purity/methylation + convert finished."
 echo
 echo "Step 3 (decompose) ran to completion too: run_decompose_hprc_alleles.py calls"
 echo "bp.run(), which blocks until the Hail Batch finishes, so reaching this line means"
-echo "the decomposed-alleles parquet is written and load_bigquery_trviz_allele_decompositions.py"
-echo "can be run. (A failed batch aborts this script at step 3 under set -e instead.)"
+echo "the decomposed-alleles shard parquets (which"
+echo "write_HPRC256_per_sample_values_and_allele_sequences_by_locus.py reads) and their merged parquet"
+echo "are written. (A failed batch aborts this script at step 3 under set -e instead.)"
 echo "============================================================"

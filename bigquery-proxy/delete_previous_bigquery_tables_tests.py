@@ -75,11 +75,11 @@ class DecideWhichTableVersionsToKeepTests(unittest.TestCase):
 
     def test_without_a_fallback_every_older_version_is_deleted(self):
         self.assertEqual(decide({
-            "hprc256_methylation_20260101_000000": (100, TWO_DAYS_AGO),
-            "hprc256_methylation_20260521_033520": (100, TWO_DAYS_AGO),
-        }, {"hprc256_methylation_20260521_033520"}), {
-            "hprc256_methylation_20260101_000000": False,
-            "hprc256_methylation_20260521_033520": True,
+            "catalog_20261005_174918": (5_000_000, TWO_DAYS_AGO),
+            "catalog_20261030_170523": (5_660_978, TWO_DAYS_AGO),
+        }, {"catalog_20261030_170523"}), {
+            "catalog_20261005_174918": False,
+            "catalog_20261030_170523": True,
         })
 
     def test_nothing_is_deleted_from_a_family_the_website_names_no_version_of(self):
@@ -94,20 +94,17 @@ class TableIdTests(unittest.TestCase):
     def test_find_table_ids_in_text(self):
         header_template_lines = (
             "const TABLE_ID = 'catalog_20261030_170523'\n"
-            "const HPRC256_TOTAL_LENGTH_STRATIFIED_TABLE_ID = 'hprc256_stratified_total_allele_length_20261016_004909'\n"
-            "const HPRC256_DECOMPOSED_ALLELES_TABLE_ID = "
-            "'`cmg-analysis.tandem_repeat_explorer.hprc256_decomposed_alleles_20260520_210656`'\n"
+            "const PREVIOUS_TABLE_REFERENCE = '`cmg-analysis.tandem_repeat_explorer.catalog_20261016_002129`'\n"
+            "const RETIRED_TABLE_ID = 'hprc256_methylation_20260521_033520'\n"
             "const SOMETHING_ELSE = 'catalog_lookup'\n")
         self.assertEqual(find_table_ids_in_text(header_template_lines), {
             "catalog_20261030_170523",
-            "hprc256_stratified_total_allele_length_20261016_004909",
-            "hprc256_decomposed_alleles_20260520_210656",
+            "catalog_20261016_002129",
         })
 
     def test_get_table_id_prefix_matches_only_timestamped_versions(self):
-        self.assertEqual(get_table_id_prefix("hprc256_stratified_lps_20260902_143605"), "hprc256_stratified_lps")
-        self.assertEqual(get_table_id_prefix("hprc256_stratified_total_allele_length_20261016_004909"),
-                         "hprc256_stratified_total_allele_length")
+        self.assertEqual(get_table_id_prefix("catalog_20261030_170523"), "catalog")
+        self.assertIsNone(get_table_id_prefix("hprc256_stratified_lps_20260902_143605"))
         self.assertIsNone(get_table_id_prefix("catalog_20261030_170523_staging"))
         self.assertIsNone(get_table_id_prefix("centromere_and_satellite_region_staging_20261030_170523"))
 

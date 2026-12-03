@@ -1857,6 +1857,12 @@ HPRC256_REFERENCE_LPS_AND_METHYLATION_INTERVAL_COLUMN_NAMES = [
     "HPRC256_ReferenceLPSRepeatCount", "HPRC256_MethylationInterval"]
 
 
+# The schemas below are those of the HPRC256 BigQuery tables the locus page read until 2026-12-03. The page now reads
+# HPRC256 per-sample data from the hprc256-locus-lookup service, and the tables and their loaders were deleted; the
+# schemas remain because data-prep/hprc-lps/check_HPRC256_per_sample_values_against_bigquery_tables.py uses them to tell
+# which columns of their reference TSVs the site showed, and data-prep/hprc-lps/write_HPRC256_page_test_fixtures.py uses
+# their column types.
+
 # HPRC256 stratification labels — must match the labels emitted by the upstream scripts when
 # running with `--stratify-by-population --stratify-by-sex`. The set is: 5 populations
 # (AFR/AMR/EAS/EUR/SAS) + 2 sexes (female/male) + 10 Pop_Sex cells = 17 strata, sorted as the
@@ -1870,7 +1876,7 @@ HPRC256_STRATA_LABELS = sorted(
 )
 
 # Schema for the HPRC256 stratified LPS frequency table, also used for the HPRC256 stratified total allele length
-# table (both loaded by load_bigquery_HPRC256_stratified_LPS_frequency_data.py).
+# table.
 # Source files: hprc-lps.per_locus_and_motif.by_population.by_sex.<N>_samples.tsv.gz and
 # hprc-total-allele-length.per_locus_and_motif.by_population.by_sex.<N>_samples.tsv.gz
 # Uses PascalCase column names to match the canonical convert_multisample_LPS_table_to_allele_frequency_histograms.py output.
@@ -1913,10 +1919,10 @@ HPRC256_LPS_STRATIFIED_BIGQUERY_TABLE_COLUMNS = (
 
 # Schema for the HPRC256 stratified allele-size-and-purity table.
 # Source file: trgt-hprc.allele_size_purity.stratified.by_population.by_sex.<N>_samples.tsv.gz
-# The unsuffixed AlleleSizeAndPurityDistribution column ("all 256 samples") is also loaded
+# The unsuffixed AlleleSizeAndPurityDistribution column ("all 256 samples") was also loaded
 # here, in addition to the per-stratum columns: the main catalog table only holds the
-# narrowest-interval value of that column, so the locus page reads this stratified row
-# whenever the user selects a non-narrowest interval.
+# narrowest-interval value of that column, so the locus page read this stratified row
+# whenever the user selected a non-narrowest interval.
 HPRC256_ALLELE_PURITY_BIGQUERY_TABLE_COLUMNS = (
     [{"type": "STRING", "name": "locus_id", "mode": "REQUIRED",
       "description": "Locus identifier matching LocusId in the main catalog table."},
@@ -1936,8 +1942,8 @@ HPRC256_ALLELE_PURITY_BIGQUERY_TABLE_COLUMNS = (
 # Schema for the HPRC256 stratified allele-size-and-methylation table.
 # Source file: trgt-hprc.methylation.stratified.by_population.by_sex.<N>_samples.tsv.gz
 # See note on HPRC256_ALLELE_PURITY_BIGQUERY_TABLE_COLUMNS — the unsuffixed
-# AlleleSizeAndMethylationDistribution column is loaded here too, in addition to the
-# per-stratum columns, so the locus page can read it for non-narrowest intervals.
+# AlleleSizeAndMethylationDistribution column was loaded here too, in addition to the
+# per-stratum columns, so the locus page could read it for non-narrowest intervals.
 HPRC256_METHYLATION_BIGQUERY_TABLE_COLUMNS = (
     [{"type": "STRING", "name": "locus_id", "mode": "REQUIRED",
       "description": "Locus identifier matching LocusId in the main catalog table."},

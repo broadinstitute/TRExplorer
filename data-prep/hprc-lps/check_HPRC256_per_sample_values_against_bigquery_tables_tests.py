@@ -1,6 +1,5 @@
 import collections
 import gzip
-import json
 import subprocess
 import sys
 import tempfile
@@ -8,29 +7,20 @@ import unittest
 from pathlib import Path
 
 from check_HPRC256_per_sample_values_against_bigquery_tables import (
-    BIGQUERY_MAXIMUM_BYTES_BILLED,
     DIFFERENT,
     DIFFERENT_ONLY_IN_COLUMNS_THE_LIVE_TABLE_LACKS,
     EQUAL,
-    LIVE_TABLE_IDS,
     ONLY_IN_PER_SAMPLE_TSV,
     ONLY_IN_REFERENCE_TSV,
     REFERENCE_TABLES,
-    build_bq_query_command,
-    build_live_table_query,
     build_strata,
-    compare_live_rows_with_reference_rows,
     compute_row_digest,
     get_compared_columns,
     get_status,
-    live_value_matches_reference_value,
     load_reference_digests_of_chromosome,
-    parse_bq_json_rows,
     rebuild_allele_size_table_row,
     rebuild_distribution_row,
     recount_unique_alleles_records,
-    run_bq_query,
-    spot_check_against_live_tables,
 )
 from compute_allele_size_purity_and_methylation_distributions_from_TRGT_vcf import (
     extract_purity_and_methylation_cells_from_sample_field)
@@ -471,117 +461,6 @@ class ComparisonTests(unittest.TestCase):
             "1-9-20-AC\t1:9-20": [digest_c, digest_c, digest_c, None],
         })
         self.assertEqual(keys_with_several_reference_rows, {"1-1-5-A\t1:1-5", "1-9-20-AC\t1:9-20"})
-
-
-class FakeBqRunner:
-    """Answers bq commands with canned rows, by the live table the SQL names, and records the commands."""
-
-    def __init__(self, rows_by_table_id, returncode=0):
-        self.rows_by_table_id = rows_by_table_id
-        self.returncode = returncode
-        self.calls = []
-
-    def __call__(self, command, **kwargs):
-        self.calls.append((command, kwargs))
-        table_id = next(table_id for table_id in self.rows_by_table_id if table_id in command[-1])
-        return subprocess.CompletedProcess(command, self.returncode, stdout=json.dumps(self.rows_by_table_id[table_id]),
-                                           stderr="error message" if self.returncode else "")
-
-
-class SpotCheckTests(unittest.TestCase):
-
-    def test_build_live_table_query(self):
-        sql, parameters = build_live_table_query("lps", "4-93448788-93448861-CCCTT", "4:93448783-93448949")
-        self.assertEqual(sql, "SELECT * FROM "
-                              "`cmg-analysis.tandem_repeat_explorer.hprc256_stratified_lps_20260902_143605` "
-                              "WHERE `LocusId` = @locus_id AND `Interval` = @interval")
-        self.assertEqual(parameters, [("locus_id", "STRING", "4-93448788-93448861-CCCTT"),
-                                      ("interval", "STRING", "4:93448783-93448949")])
-        sql, parameters = build_live_table_query("purity", "X-1-5-A", "X:1-5")
-        self.assertIn("WHERE `locus_id` = @locus_id AND `interval` = @interval", sql)
-        sql, parameters = build_live_table_query("decomposed_alleles", "X-1-5-A", "X:1-5")
-        self.assertEqual(sql, "SELECT locus_id, `interval`, allele_data FROM "
-                              "`cmg-analysis.tandem_repeat_explorer.hprc256_decomposed_alleles_20260520_210656` "
-                              "WHERE chrom_index = @chrom_index AND locus_id = @locus_id AND `interval` = @interval")
-        self.assertEqual(parameters[0], ("chrom_index", "INT64", "23"))
-
-    def test_build_bq_query_command(self):
-        command = build_bq_query_command("SELECT 1", [("interval", "STRING", "4:100-200")])
-        self.assertEqual(command[0], "bq")
-        self.assertLess(command.index("--location=us-central1"), command.index("query"))
-        self.assertIn(f"--maximum_bytes_billed={BIGQUERY_MAXIMUM_BYTES_BILLED}", command)
-        self.assertEqual(BIGQUERY_MAXIMUM_BYTES_BILLED, 2000000000)
-        self.assertIn("--format=json", command)
-        self.assertIn("--nouse_legacy_sql", command)
-        self.assertIn("--parameter=interval:STRING:4:100-200", command)
-        self.assertEqual(command[-1], "SELECT 1")
-
-    def test_parse_bq_json_rows(self):
-        self.assertEqual(parse_bq_json_rows(""), [])
-        self.assertEqual(parse_bq_json_rows("[]\n"), [])
-        self.assertEqual(parse_bq_json_rows('[{"Min": "15", "VC": null}]'), [{"Min": "15", "VC": None}])
-        with self.assertRaises(ValueError):
-            parse_bq_json_rows('{"Min": "15"}')
-
-    def test_run_bq_query(self):
-        runner = FakeBqRunner({"table_a": [{"x": "1"}]})
-        self.assertEqual(run_bq_query(["bq", "query", "SELECT x FROM table_a"], runner), [{"x": "1"}])
-        # bq inherits this process's environment, so CLOUDSDK_CORE_ACCOUNT set by the caller picks its account
-        self.assertNotIn("env", runner.calls[0][1])
-        with self.assertRaises(RuntimeError):
-            run_bq_query(["bq", "query", "SELECT x FROM table_a"], FakeBqRunner({"table_a": []}, returncode=1))
-
-    def test_live_value_matches_reference_value(self):
-        self.assertTrue(live_value_matches_reference_value(None, ""))
-        self.assertFalse(live_value_matches_reference_value(None, "3"))
-        self.assertTrue(live_value_matches_reference_value("17.5", "17.50"))
-        self.assertTrue(live_value_matches_reference_value("0", "0.00"))
-        self.assertTrue(live_value_matches_reference_value("15x:2", "15x:2"))
-        self.assertFalse(live_value_matches_reference_value("15x:2", "15x:3"))
-        self.assertFalse(live_value_matches_reference_value("17.5", "17.51"))
-
-    def test_compare_live_rows_with_reference_rows(self):
-        reference_row = {"LocusId": "1-1-5-A", "Mean": "17.50", "Motif": "A", "HemiAlleleMax": ""}
-        self.assertEqual(compare_live_rows_with_reference_rows([], []), ("absent_from_both", []))
-        self.assertEqual(compare_live_rows_with_reference_rows([{"LocusId": "1-1-5-A", "Mean": "17.5"}],
-                                                               [reference_row]), ("equal", []))
-        self.assertEqual(compare_live_rows_with_reference_rows([{"LocusId": "1-1-5-A", "Mean": "18"}], [reference_row]),
-                         ("different", ["Mean"]))
-        self.assertEqual(compare_live_rows_with_reference_rows([], [reference_row])[0], "different_number_of_rows")
-
-    def test_spot_check_against_live_tables(self):
-        key = "X-1-5-A\tX:1-5"
-        runner = FakeBqRunner({
-            LIVE_TABLE_IDS["lps"]: [{"LocusId": "X-1-5-A", "Interval": "X:1-5", "Max": "7"}],
-            LIVE_TABLE_IDS["total_length"]: [{"LocusId": "X-1-5-A", "Interval": "X:1-5", "Max": "8"}],
-            LIVE_TABLE_IDS["purity"]: [],
-            LIVE_TABLE_IDS["methylation"]: [],
-            LIVE_TABLE_IDS["decomposed_alleles"]: [{"locus_id": "X-1-5-A", "interval": "X:1-5",
-                                                    "allele_data": "AAAAA|A,A,A,A,A|2|1"}],
-        })
-        reference_rows = {"lps": {key: [{"LocusId": "X-1-5-A", "Interval": "X:1-5", "Max": "7"}]},
-                          "total_length": {key: [{"LocusId": "X-1-5-A", "Interval": "X:1-5", "TRID": "X-1-5-A",
-                                                  "Max": "9"}]},
-                          "purity": {}, "methylation": {}}
-        results = spot_check_against_live_tables([key], {key: "AAAAA|A,A,A,A,A|2|1"}, reference_rows, runner)
-        self.assertEqual(results["lps"], [(key, "equal", [])])
-        self.assertEqual(results["total_length"], [(key, "different", ["Max"])])
-        self.assertEqual(results["purity"], [(key, "absent_from_both", [])])
-        self.assertEqual(results["decomposed_alleles"], [(key, "equal", [])])
-        self.assertEqual(len(runner.calls), 5)
-        for command, _ in runner.calls:
-            self.assertIn("--maximum_bytes_billed=2000000000", command)
-            self.assertIn("--parameter=interval:STRING:X:1-5", command)
-
-    def test_spot_check_query_that_fails(self):
-        key = "X-1-5-A\tX:1-5"
-        runner = FakeBqRunner({table_id: [] for table_id in LIVE_TABLE_IDS.values()}, returncode=1)
-        results = spot_check_against_live_tables([key], {key: ""}, {table: {} for table in REFERENCE_TABLES}, runner)
-        # Every query is tried, and each failure is reported with bq's message
-        self.assertEqual(len(runner.calls), 5)
-        for table_results in results.values():
-            self.assertEqual(table_results, [(key, "query_failed",
-                                              ["the bq query failed: bq exited with code 1: error message"])])
 
 
 if __name__ == "__main__":
