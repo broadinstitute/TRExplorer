@@ -342,6 +342,38 @@ def test_hprc256_caption_gives_the_number_of_haplotypes(site, num_haplotypes, ex
         == expected_caption
 
 
+@pytest.mark.parametrize("count, total_count, expected_percentage", [
+    (2, 4097, "<0.1%"),
+    (4095, 4097, ">99.9%"),
+    (199, 200, "99.5%"),
+    (9991, 10000, "99.9%"),
+    (1, 200, "0.5%"),
+    (1, 1000, "0.1%"),
+    (99, 100, "99%"),
+    (10, 10, "100%"),
+    (1845, 2560, "72%"),
+])
+def test_motif_table_percentages_never_round_a_present_motif_to_0_or_a_partial_share_to_100(
+        site, count, total_count, expected_percentage):
+    """Shares under 1% get one decimal, others a whole number, but a count above 0 is never shown as 0% and a count
+    below the total never as 100%."""
+    assert site["locus_page"].evaluate(
+        "([count, totalCount]) => formatPercentageInMotifTable(count, totalCount)", [count, total_count]) \
+        == expected_percentage
+
+
+def test_hprc256_table_shows_rare_and_dominant_motifs_with_inequalities(site):
+    """GT:4095,AT:2 (from the catalog row of 1-2156921-2156937-GT) shows GT as >99.9% and AT as <0.1%, in the locus
+    table and in the search popup."""
+    row = {"LocusId": "1-2156921-2156937-GT", "HPRC256_MotifFrequencies": "GT:4095,AT:2",
+           "HPRC256_NumUniqueMotifs": 2, "HPRC256_NumHaplotypesCountedInMotifFrequencies": 512}
+    _, source_sections = generate_motif_variability_section(site, row)
+    assert get_cell_texts(source_sections[0]["rows"]) == [["Frequency", "Motif"], [">99.9%", "GT"], ["<0.1%", "AT"]]
+    cell = compute_search_results_cell(site, row, "HPRC256")
+    assert cell["text"] == "2 motifs"
+    assert "&gt;99.9%" in cell["popupHtml"] and "&lt;0.1%" in cell["popupHtml"]
+
+
 def test_hprc256_search_cell_counts_the_motifs_and_lists_other_last(site):
     """The HPRC256 search results cell of the TATGTATA string reads "6 motifs", and its popup lists the 6 motifs by
     decreasing count and then the "other" row."""
@@ -526,7 +558,8 @@ def test_locus_page_help_icon_and_truncated_motif_open_their_popups(site):
     page.click("#locus-page-efficient-motifs [data-motif-frequencies-source='HPRC256'] .question")
     help_popup = page.locator(".ui.popup.visible", has_text="Motifs found in the HPRC256 allele sequences")
     help_popup.wait_for()
-    assert "using this locus's motif). Each piece is counted once" in help_popup.inner_text()
+    assert "using this locus's motif, by TRViz for motifs longer than 2bp). Each piece is counted once" \
+        in help_popup.inner_text()
     assert help_popup.locator("i", has_text="other").count() == 2
 
     page.click("#locus-page-efficient-motifs .show-popup")

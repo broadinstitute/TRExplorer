@@ -1456,7 +1456,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "HPRC256_MotifFrequencies",
-        "description": "The motifs found in this locus's allele sequences in HPRC256 (256 samples), and how many times each occurs, as motif:count pairs. TRViz splits each allele into pieces using the locus's motif, and each piece is counted once for every haplotype that carries the allele. A piece is listed as its own motif when its length equals the motif's length (motifs up to 4bp), is within 1bp of it (5 to 17bp motifs) or is within 2bp of it (motifs of 18bp or longer). All other pieces are counted together as “other”. At most the 100 most common motifs are listed, and the counts of the rest are added to “other”. Alleles that TRViz skipped (for example, because they were too long) are left out. The counts come from the interval in HPRC256_NarrowestInterval, so for a locus that HPRC256 genotyped only as part of a variation cluster, they cover the whole cluster.",
+        "description": "The motifs found in this locus's allele sequences in HPRC256 (256 samples), and how many times each occurs, as motif:count pairs. Each allele is split into pieces using the locus's motif (by TRViz for motifs longer than 2bp), and each piece is counted once for every haplotype that carries the allele. A piece is listed as its own motif when it is made only of A, C, G and T and its length equals the motif's length (motifs up to 4bp), is within 1bp of it (5 to 17bp motifs) or is within 2bp of it (motifs of 18bp or longer). All other pieces are counted together as “other”. At most the 100 most common motifs are listed, and the counts of the rest are added to “other”. Alleles that couldn't be split (for example, because they were too long) are left out. The counts come from the interval in HPRC256_NarrowestInterval, so for a locus that HPRC256 genotyped only as part of a variation cluster, they cover the whole cluster.",
         "displayName": "HPRC256 Motif Frequencies",
         "allowExport": True,
         "group": GROUP_ADDITIONAL_LAYERS2,
@@ -1473,7 +1473,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "INTEGER",
         "name": "HPRC256_NumHaplotypesCountedInMotifFrequencies",
-        "description": "The number of HPRC256 haplotypes whose alleles were counted in HPRC256_MotifFrequencies. Alleles that TRViz skipped, and empty alleles, are left out.",
+        "description": "The number of HPRC256 haplotypes whose alleles were counted in HPRC256_MotifFrequencies. Alleles that couldn't be split (for example, because they were too long), and empty alleles, are left out.",
         "displayName": "HPRC256 Num Haplotypes In Motif Frequencies",
         "allowCustomFilter": True,
         "allowExport": True,
