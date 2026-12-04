@@ -91,13 +91,11 @@
         <div class="three wide column"></div>
     </div>
     <div class="ui row">
-        <div class="four wide column"></div>
-        <div class="eight wide column" style="display: flex; justify-content: center">
-            <!-- min-width: 0 lets the section shrink to the column's width when its tables are wider, which then scroll
-                 sideways (see generateMotifVariabilitySectionHtml) -->
-            <div id="locus-page-efficient-motifs" style="min-width: 0"></div>
+        <div class="three wide column"></div>
+        <div class="ten wide column">
+            <div id="locus-page-efficient-motifs"></div>
         </div>
-        <div class="four wide column"></div>
+        <div class="three wide column"></div>
     </div>
     <div class="ui row">
         <div class="three wide column"></div>
@@ -388,13 +386,18 @@
         return `<h4>Rare hypermethylation next to a CG-rich TR (Garg et al. 2020)</h4><div>${buildGarg2020DmrDetailsHtml(row)}</div>`
     }
 
-    // Fills a locus page section with its subsections (HTML strings, '' for those with no data) under a heading, or
-    // clears it if none of them have data
-    const renderLocusPageSection = (selector, title, subsectionHtmls) => {
+    // Returns the HTML of a locus page section: its subsections (HTML strings, '' for those with no data) under a heading
+    // and a dashed divider, or '' if none of them have data
+    const buildLocusPageSectionHtml = (title, subsectionHtmls) => {
         const html = subsectionHtmls.filter(Boolean).join('<div style="margin-top: 30px;"></div>')  // Spacing between subsections
-        $(selector).html(html
+        return html
             ? `<div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;"><h3>${title}</h3>${html}</div>`
-            : '')
+            : ''
+    }
+
+    // Fills a locus page section with buildLocusPageSectionHtml, or clears it if none of its subsections have data
+    const renderLocusPageSection = (selector, title, subsectionHtmls) => {
+        $(selector).html(buildLocusPageSectionHtml(title, subsectionHtmls))
     }
 
     // The sc-eTR, PheWAS and DMR results from the literature for this locus
@@ -468,33 +471,28 @@
     // (Vamos first), a table of its motifs under a "Source: ..." caption, or '' when no source has counts. The HPRC256
     // table gets a footnote when checkIfHprc256MotifCountsComeFromVariationClusterWithDifferentMotifs.
     //
-    // Each table is in a box that scrolls sideways when the table is wider than the page column (motifs of up to 100bp
-    // are shown in full), so that a wide table neither sticks out of the page nor hides its Frequency column.
+    // The section is laid out like the other locus page sections (buildLocusPageSectionHtml), left-aligned. Each table is
+    // in a box that scrolls sideways when the table is wider than the page column (motifs of up to 100bp are shown in
+    // full), so that a wide table neither sticks out of the page nor hides its Frequency column.
     function generateMotifVariabilitySectionHtml(row) {
         const sourceSectionHtmls = []
         for (const source of [MOTIF_FREQUENCY_SOURCES.Vamos, MOTIF_FREQUENCY_SOURCES.HPRC256]) {
             const tableHtml = computeMotifFrequenciesTableHtml(row, source)
             if (!tableHtml) continue
 
-            const spacingAboveHtml = sourceSectionHtmls.length > 0 ? ` style='margin-top: 30px'` : ''
-            let html = `<div data-motif-frequencies-source='${source.sourceName}'${spacingAboveHtml}>`
-            html += `<div style='margin-bottom: 10px; text-align: center'>${escapeHtmlText(computeMotifFrequenciesTableCaptionText(row, source))}`
+            let html = `<div class='info-font-size' data-motif-frequencies-source='${source.sourceName}'>`
+            html += `<div style='margin-bottom: 10px'>${escapeHtmlText(computeMotifFrequenciesTableCaptionText(row, source))}`
             html += `<i class='question circle icon link' style='margin-left: 15px;' data-html="${escapeHtmlText(source.helpText)}"></i></div>`
-            html += `<div style='overflow-x: auto'>${centerMotifTableUnlessItIsWiderThanItsScrollingBox(tableHtml)}</div>`
+            html += `<div style='overflow-x: auto'>${tableHtml}</div>`
             if (source === MOTIF_FREQUENCY_SOURCES.HPRC256 && checkIfHprc256MotifCountsComeFromVariationClusterWithDifferentMotifs(row)) {
-                html += `<div style='max-width: 500px; margin: 10px auto 0 auto; color: #555555; font-size: 0.9em; text-align: justify'>`
+                html += `<div style='max-width: 500px; margin-top: 10px; color: #555555; font-size: 0.9em; text-align: justify'>`
                 html += `HPRC256 data for this locus comes only from the variation cluster ${escapeHtmlText(row['HPRC256_NarrowestInterval'])}, `
                 html += `which contains repeats with different motifs, so this table may list a neighboring repeat's units as motifs of this locus.</div>`
             }
             html += '</div>'
             sourceSectionHtmls.push(html)
         }
-        if (sourceSectionHtmls.length === 0) {
-            return ''
-        }
-        return `<div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">` +
-            `<div class='info-font-size'>` +
-            `<div style='font-weight: bold; margin-bottom: 20px; text-align: center'>Motif Variability</div>${sourceSectionHtmls.join('')}</div></div>`
+        return buildLocusPageSectionHtml('Motif Variability', sourceSectionHtmls)
     }
 
     const displaySearchResults = async () => {

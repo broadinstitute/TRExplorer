@@ -659,7 +659,7 @@ def test_locus_page_tables_wider_than_the_page_column_scroll_sideways(site, wind
             ("Vamos", [long_vamos_motif, long_vamos_efficient_motif]), ("HPRC256", [long_hprc256_motif])]:
         source_section = page.locator(f"#locus-page-efficient-motifs [data-motif-frequencies-source='{source_name}']")
         table = source_section.locator("table")
-        scrolling_box = table.locator("xpath=../..")
+        scrolling_box = table.locator("xpath=..")
         scrolling_box_box = scrolling_box.bounding_box()
         assert 0 <= scrolling_box_box["x"] and scrolling_box_box["x"] + scrolling_box_box["width"] <= window_width
         assert scrolling_box.evaluate("element => element.scrollWidth > element.clientWidth")
