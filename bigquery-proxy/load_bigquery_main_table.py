@@ -575,8 +575,8 @@ hprc256_narrowest_interval_by_locus = {
     if record.get("narrowest_interval")
 }
 
-# The motif counts at each locus's narrowest interval, so they describe the same TRGT interval as its other HPRC256
-# columns
+# The motif counts at each locus's narrowest interval, so they describe the same TRGT interval as its HPRC256 longest
+# pure segment (LPS) statistics
 hprc256_motif_frequencies_lookup = parse_hprc256_motif_frequencies_tsv(
     args.hprc256_motif_frequencies_tsv, hprc256_narrowest_interval_by_locus)
 

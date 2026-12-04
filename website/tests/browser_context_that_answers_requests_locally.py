@@ -9,9 +9,10 @@ fail on it.
 
 import urllib.parse
 
-# The hosts whose requests go out: the local server of the generated pages, and the CDNs of the page's libraries
+# The hosts whose requests go out: the local server of the generated pages, and the CDNs of the page's libraries and
+# fonts. Also used by record_hprc256_locus_page_fixtures.py, which lets the BigQuery proxy's requests through as well.
 HOSTS_ALLOWED_TO_REACH_THE_NETWORK = {"127.0.0.1", "localhost", "cdn.jsdelivr.net", "cdnjs.cloudflare.com",
-                                      "code.jquery.com"}
+                                      "code.jquery.com", "fonts.googleapis.com", "fonts.gstatic.com"}
 
 
 def get_host(url):

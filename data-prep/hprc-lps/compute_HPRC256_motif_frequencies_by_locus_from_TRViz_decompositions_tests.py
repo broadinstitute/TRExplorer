@@ -180,6 +180,20 @@ class FormatMotifFrequenciesStringTests(unittest.TestCase):
         self.assertEqual(compute_output_values_of_allele_data("TTTT|T,T,T,T|3|0", "TG"), ("other:12", 0, 3))
 
 
+class MinimumShareOfCountedPiecesTests(unittest.TestCase):
+    def test_motif_rows_under_0_15_percent_of_the_counted_pieces_are_added_to_other(self):
+        # 10,000 counted pieces: 15 is exactly 0.15% and keeps its row; 14 is 0.14% and goes to other
+        weighted_piece_count_by_motif_row = {"CAG": 9871, "CAA": 15, "CTG": 14, "other": 100}
+        self.assertEqual(format_motif_frequencies_string(weighted_piece_count_by_motif_row), "CAG:9871,CAA:15,other:114")
+        self.assertEqual(count_motif_rows_without_other(weighted_piece_count_by_motif_row), 2)
+
+    def test_row_whose_motifs_are_all_under_the_minimum_share_writes_only_other(self):
+        # One very common piece of another length, so neither motif reaches 0.15%
+        weighted_piece_count_by_motif_row = {"CAG": 1, "CAA": 1, "other": 10000}
+        self.assertEqual(format_motif_frequencies_string(weighted_piece_count_by_motif_row), "other:10002")
+        self.assertEqual(count_motif_rows_without_other(weighted_piece_count_by_motif_row), 0)
+
+
 class MotifRowCapTests(unittest.TestCase):
     def test_locus_with_more_motif_rows_than_the_cap(self):
         # 120 different 6 bp motifs, each the only piece of its own allele. Their counts fall in reverse alphabetical
@@ -246,9 +260,11 @@ class RealDataTests(unittest.TestCase):
         allele_data = read_unique_alleles_from_fixture("4-93448788-93448861-CCCTT", "4:93448788-93448861")
         motif_frequencies_string, motif_count, counted_haplotype_count = compute_output_values_of_allele_data(
             allele_data, "CCCTT")
-        self.assertEqual(motif_count, 16)
-        self.assertTrue(motif_frequencies_string.startswith("CCCTT:9218,CCCTTC:2256,"))
-        self.assertTrue(motif_frequencies_string.endswith(",other:525"))
+        # 16 motifs have their own length, but only 4 have at least 0.15% of the 12,153 counted pieces (CCCTC has 22,
+        # 0.181%, shown as 0.2%; CCCT has 18, 0.148%, shown as 0.1%). The pieces of the 12 others, 56 in all, are
+        # added to the 525 pieces of other lengths.
+        self.assertEqual(motif_frequencies_string, "CCCTT:9218,CCCTTC:2256,CCTT:76,CCCTC:22,other:581")
+        self.assertEqual(motif_count, 4)
         self.assertEqual(counted_haplotype_count, 512)
 
     def test_locus_with_empty_composition_and_count_0_reference_allele(self):
@@ -334,6 +350,15 @@ class MainTests(unittest.TestCase):
         run_main(["--per-sample-tsv", str(per_sample_tsv_path), "--output-tsv", str(second_output_tsv_path)])
         self.assertEqual(second_output_tsv_path.read_bytes(), output_tsv_path.read_bytes())
         self.assertEqual(output_tsv_path.read_bytes()[4:8], b"\x00\x00\x00\x00")
+
+    def test_summary_names_the_locus_with_the_most_motifs_when_every_row_has_only_other(self):
+        # The last data row's only piece, CCCC, isn't a CT motif row, so the run writes one row with 0 motifs
+        per_sample_tsv_path = self.temp_dir_path / "per_sample.tsv.gz"
+        write_gzipped_lines(per_sample_tsv_path, PER_SAMPLE_TSV_HEADER_LINES + PER_SAMPLE_TSV_DATA_ROWS[3:4])
+        printed_output = run_main(["--per-sample-tsv", str(per_sample_tsv_path),
+                                   "--output-tsv", str(self.temp_dir_path / "motif_frequencies.tsv.gz")])
+        self.assertIn("Largest HPRC256_NumUniqueMotifs (before the cap): 0, at X-7702585-7702594-CT "
+                      "X:7702585-7702607\n", printed_output)
 
     def check_failed_run_leaves_the_earlier_output_unchanged(self, per_sample_tsv_lines, expected_exception):
         """Runs main() on input that makes it fail, and checks that an output from an earlier run is unchanged and no

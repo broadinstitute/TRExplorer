@@ -23,9 +23,10 @@ import urllib.parse
 import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
+from browser_context_that_answers_requests_locally import HOSTS_ALLOWED_TO_REACH_THE_NETWORK, get_host
 from record_hprc256_locus_page_fixtures import (
-    EXAMPLE_LOCUS_ID, HOSTS_ALLOWED_TO_REACH_THE_NETWORK, HPRC256_FIXTURES_DIR, LOCUS_IDS_OF_RECORDED_LOCUS_PAGES,
-    RECORDED_RESPONSES_DIR, build_locus_page_recording_path, build_search_page_recording_path, get_host)
+    EXAMPLE_LOCUS_ID, HPRC256_FIXTURES_DIR, LOCUS_IDS_OF_RECORDED_LOCUS_PAGES, RECORDED_RESPONSES_DIR,
+    build_locus_page_recording_path, build_search_page_recording_path)
 
 # The name of a main catalog table, whose timestamp changes with every catalog reload: the loader writes a new table
 # catalog_<yyyymmdd>_<hhmmss> and the page is pointed at it
@@ -1128,6 +1129,8 @@ def test_switching_intervals_keeps_the_selection(open_site_page):
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
     standalone_interval, variation_cluster_interval = find_service_intervals(EXAMPLE_LOCUS_ID)
 
+    # The lengths of the sample's two allele sequences at each interval, shortest first
+    expected_allele_lengths_by_interval = {variation_cluster_interval: "140, 523", standalone_interval: "47, 431"}
     for interval, selected_interval in [(variation_cluster_interval, variation_cluster_interval),
                                         (standalone_interval, None)]:
         select_interval_above_the_charts(page, interval)
@@ -1148,6 +1151,10 @@ def test_switching_intervals_keeps_the_selection(open_site_page):
         assert interval in selection["panelHeaders"][lps_alleles_column]
         assert selection["panelRows"][0][lps_alleles_column] == ", ".join(str(size) for size in list_lps_alleles_in_panel_order(
             EXAMPLE_LOCUS_ID, interval, find_sample(EXAMPLE_LOCUS_ID, interval, sample_id)))
+        allele_lengths_column = next(index for index, header in enumerate(selection["panelHeaders"])
+                                     if header.startswith("Allele lengths (bp)"))
+        assert interval in selection["panelHeaders"][allele_lengths_column]
+        assert selection["panelRows"][0][allele_lengths_column] == expected_allele_lengths_by_interval[interval]
     assert_no_unexpected_requests_and_no_errors(events)
 
 

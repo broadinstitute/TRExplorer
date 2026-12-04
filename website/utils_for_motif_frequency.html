@@ -9,6 +9,10 @@
     // The name of the entry in a motif frequencies string that counts the pieces that aren't listed as motifs
     const OTHER_ENTRY_NAME_IN_MOTIF_FREQUENCIES = 'other'
 
+    // The share of a locus's total count (including "other") below which a motif's percentage would show as less than
+    // 0.2%. Such motifs aren't shown or counted as motifs; their counts are added to the "other" row instead.
+    const MIN_SHARE_OF_TOTAL_COUNT_FOR_A_MOTIF_TO_BE_SHOWN = 0.0015
+
     // The settings of each source of motif counts, used by the locus page's Motif Variability tables and by the search
     // results' motif columns
     const MOTIF_FREQUENCY_SOURCES = {
@@ -19,7 +23,7 @@
             numUniqueMotifsColumnName: null,
             numHaplotypesColumnName: null,
             hasEfficientMotifColumn: true,
-            helpText: 'Motifs detected at this locus by the Vamos v2.1 pipeline when applied to 94 HPRC T2T assemblies. Each percentage is the count of a motif divided by the total count of all motifs that Vamos reported for this locus across these haplotype sequences.',
+            helpText: `Motifs detected at this locus by the Vamos v2.1 pipeline when applied to 94 HPRC T2T assemblies. Each percentage is the count of a motif divided by the total count of all motifs that Vamos reported for this locus across these haplotype sequences. Motifs that would show as less than 0.2% are counted together in the 'Other' row.`,
         },
         HPRC256: {
             sourceName: 'HPRC256',
@@ -28,7 +32,7 @@
             numUniqueMotifsColumnName: 'HPRC256_NumUniqueMotifs',
             numHaplotypesColumnName: 'HPRC256_NumHaplotypesCountedInMotifFrequencies',
             hasEfficientMotifColumn: false,
-            helpText: `Motifs found in the HPRC256 allele sequences at this locus (256 samples genotyped with TRGT, with each allele split into pieces using this locus's motif, by TRViz for motifs longer than 2bp). Each piece is counted once for every haplotype that carries it, and alleles that couldn't be split (for example, because they were too long) are left out. A piece gets its own row if it is made only of A, C, G and T and its length equals the motif's length (motifs up to 4bp), is within 1bp of it (5 to 17bp motifs) or is within 2bp of it (motifs of 18bp or longer); all other pieces are counted in the <i>other</i> row. At most 100 motifs are listed, and the counts of the rest are added to <i>other</i>. Percentages are of all counted pieces. The counts come from the narrowest HPRC256 interval that includes this locus, so for a locus genotyped only as part of a variation cluster, they cover the whole cluster.`,
+            helpText: `Motifs found by running TRViz decompose on the TRGT consensus allele sequences from HPRC256 PacBio HiFi samples. Each motif is counted once for every time it occurs within these allele sequences. Only motifs with frequency ≥ 0.2% are shown. The rest are counted together in the 'Other' row.`,
         },
     }
 
@@ -81,9 +85,30 @@
         return {motifEntries: [...motifEntriesByMotif.values()], otherCount}
     }
 
-    // Returns the number of motifs at a locus, not counting "other": the source's number-of-motifs column when it has
-    // one with a value, since the string may list only some of the motifs, and otherwise the number of motifs in the
-    // string
+    // Parses a motif frequencies string (see parseMotifFrequenciesString) and keeps only the motifs that the motif tables
+    // show: those whose share of the total count is at least MIN_SHARE_OF_TOTAL_COUNT_FOR_A_MOTIF_TO_BE_SHOWN. The counts
+    // of the others are added to "other", so that the percentages still add up to 100%.
+    //
+    // Returns {motifEntries, otherCount, numMotifsListedInString}: the motifs shown (as in parseMotifFrequenciesString),
+    // the count of the "other" row (null when the string has no "other" entry and no motif is hidden), and the number of
+    // motifs that the string lists, shown or not.
+    const parseMotifFrequenciesStringAndCountRareMotifsAsOther = (motifFrequenciesString) => {
+        const {motifEntries, otherCount} = parseMotifFrequenciesString(motifFrequenciesString)
+        const totalCount = motifEntries.reduce((sum, entry) => sum + entry.count, otherCount ?? 0)
+        const shownMotifEntries = motifEntries.filter(
+            entry => entry.count / totalCount >= MIN_SHARE_OF_TOTAL_COUNT_FOR_A_MOTIF_TO_BE_SHOWN)
+        const countOfHiddenMotifs = motifEntries.reduce((sum, entry) => sum + entry.count, 0)
+            - shownMotifEntries.reduce((sum, entry) => sum + entry.count, 0)
+        return {
+            motifEntries: shownMotifEntries,
+            otherCount: shownMotifEntries.length < motifEntries.length ? (otherCount ?? 0) + countOfHiddenMotifs : otherCount,
+            numMotifsListedInString: motifEntries.length,
+        }
+    }
+
+    // Returns the number of motifs at a locus for its "N motifs" label, not counting "other": the source's
+    // number-of-motifs column when it has one with a value, since the string may list only some of the motifs, and
+    // otherwise the number of motifs shown
     const computeNumberOfMotifs = (row, source, motifEntries) => {
         const numUniqueMotifs = source.numUniqueMotifsColumnName ? parseInt(row[source.numUniqueMotifsColumnName]) : NaN
         return Number.isNaN(numUniqueMotifs) ? motifEntries.length : numUniqueMotifs
@@ -102,14 +127,17 @@
     // otherwise as a whole number, except that a count above 0 is never shown as 0% ("<0.1%") and a count below the total
     // is never shown as 100% (with one decimal from 99.5%, or ">99.9%")
     const formatPercentageInMotifTable = (count, totalCount) => {
-        const percentage = count / totalCount * 100.0
-        if (percentage < 1) {
-            return percentage < 0.05 && count > 0 ? '<0.1%' : `${percentage.toFixed(1)}%`
+        // Rounded from the counts with Math.round rather than with toFixed on the percentage, so that a share exactly
+        // halfway between two shown values rounds up: 3 of 2,000 (0.15%, which MIN_SHARE_OF_TOTAL_COUNT_FOR_A_MOTIF_TO_BE_SHOWN
+        // keeps) shows as 0.2%, while toFixed would round the binary value of 0.15 down to 0.1
+        const tenthsOfAPercent = Math.round(count * 1000 / totalCount)
+        if (count * 100 < totalCount) {
+            return tenthsOfAPercent === 0 && count > 0 ? '<0.1%' : `${(tenthsOfAPercent / 10).toFixed(1)}%`
         }
-        if (percentage >= 99.5 && count < totalCount) {
-            return percentage >= 99.95 ? '>99.9%' : `${percentage.toFixed(1)}%`
+        if (count * 1000 >= 995 * totalCount && count < totalCount) {
+            return tenthsOfAPercent >= 1000 ? '>99.9%' : `${(tenthsOfAPercent / 10).toFixed(1)}%`
         }
-        return `${percentage.toFixed(0)}%`
+        return `${Math.round(count * 100 / totalCount)}%`
     }
 
     // Returns a row of a motif table: the percentage of totalCount that count is (in gray when under 1%), then the
@@ -123,22 +151,25 @@
 
     // Returns the HTML table of a locus's motifs from the given source (a MOTIF_FREQUENCY_SOURCES entry), or '' when the
     // locus has no counts from it. The motifs are listed from the most to the least common, then the "other" row (in
-    // italics), whose count is part of the total that the percentages are of.
+    // italics), whose count is part of the total that the percentages are of. Motifs that would show as less than 0.2%
+    // are counted in the "other" row (see parseMotifFrequenciesStringAndCountRareMotifsAsOther).
     //
     // Args:
     //     row: the locus's catalog row
     //     source: a MOTIF_FREQUENCY_SOURCES entry
-    //     maxMotifRowsToShow: when the string lists more motifs than this, only this many motif rows are listed,
-    //         followed by a row saying how many more of the listed motifs there are, and then the "other" row. null
-    //         lists every motif row.
-    //     parsedMotifFrequencies: the parseMotifFrequenciesString result of the locus's string, when the caller has
-    //         already parsed it, or null
+    //     maxMotifRowsToShow: when more motifs than this would be shown (motifs under
+    //         MIN_SHARE_OF_TOTAL_COUNT_FOR_A_MOTIF_TO_BE_SHOWN are already counted in "other"), only this many motif rows
+    //         are listed, followed by a row saying how many more there are, and then the "other" row. null lists every
+    //         motif row that would be shown.
+    //     parsedMotifFrequencies: the parseMotifFrequenciesStringAndCountRareMotifsAsOther result of the locus's string,
+    //         when the caller has already parsed it, or null
     const computeMotifFrequenciesTableHtml = (row, source, maxMotifRowsToShow = null, parsedMotifFrequencies = null) => {
         const motifFrequenciesString = row[source.motifFrequenciesColumnName]
         if (!motifFrequenciesString) {
             return ''
         }
-        const {motifEntries, otherCount} = parsedMotifFrequencies ?? parseMotifFrequenciesString(motifFrequenciesString)
+        const {motifEntries, otherCount, numMotifsListedInString} =
+            parsedMotifFrequencies ?? parseMotifFrequenciesStringAndCountRareMotifsAsOther(motifFrequenciesString)
         const totalCount = motifEntries.reduce((sum, entry) => sum + entry.count, otherCount ?? 0)
         if (totalCount <= 0) {
             return ''
@@ -164,16 +195,18 @@
         const tableRows = shownMotifEntries.map(entry => computeMotifFrequenciesTableRowHtml(entry.count, totalCount,
             formatMotifCell(entry.motif) + (source.hasEfficientMotifColumn ? formatEfficientMotifCell(entry) : '')))
 
-        // When maxMotifRowsToShow cuts the list, a row says how many of the motifs listed in the string aren't shown
-        const numListedMotifsNotShown = motifEntries.length - shownMotifEntries.length
-        if (numListedMotifsNotShown > 0) {
-            tableRows.push(`<tr><td colspan='${numTableColumns}' style='text-align:center; color:#AAAAAA'><i>... ${numListedMotifsNotShown.toLocaleString('en-US')} more motifs. See locus page ...</i></td></tr>`)
+        // When maxMotifRowsToShow cuts the list, a row says how many of the motifs that would be shown (at or above
+        // MIN_SHARE_OF_TOTAL_COUNT_FOR_A_MOTIF_TO_BE_SHOWN) are left out
+        const numShowableMotifsLeftOut = motifEntries.length - shownMotifEntries.length
+        if (numShowableMotifsLeftOut > 0) {
+            tableRows.push(`<tr><td colspan='${numTableColumns}' style='text-align:center; color:#AAAAAA'><i>... ${numShowableMotifsLeftOut.toLocaleString('en-US')} more motifs. See locus page ...</i></td></tr>`)
         }
 
         // The motifs beyond those listed in the string (if the source caps the list) are counted in the "other" row
-        // instead, which says how many there are
+        // instead, which says how many there are. (The listed motifs that would show as less than 0.2% are in the
+        // "other" row too, but aren't counted in this number.)
         if (otherCount != null) {
-            const numMotifsCountedInOther = computeNumberOfMotifs(row, source, motifEntries) - motifEntries.length
+            const numMotifsCountedInOther = computeNumberOfMotifs(row, source, motifEntries) - numMotifsListedInString
             const otherLabel = numMotifsCountedInOther > 0
                 ? `${OTHER_ENTRY_NAME_IN_MOTIF_FREQUENCIES} (includes ${numMotifsCountedInOther.toLocaleString('en-US')} less common motifs)`
                 : OTHER_ENTRY_NAME_IN_MOTIF_FREQUENCIES
@@ -197,20 +230,20 @@
         `<div style='width: max-content; margin: 0 auto'>${tableHtml}</div>`
 
     // Returns a search results cell for a locus's motifs from the given source (a MOTIF_FREQUENCY_SOURCES entry): a link
-    // "N motifs" that opens a popup with the 20 most common motifs, or '' when the locus has at most one motif or only
-    // single-base motifs
+    // "N motifs" that opens a popup with the 20 most common motifs, or '' when the locus shows at most one motif or only
+    // single-base motifs (motifs that would show as less than 0.2% don't count)
     const computeMotifFrequenciesSearchResultsCellHtml = (row, source) => {
         const motifFrequenciesString = row[source.motifFrequenciesColumnName]
         if (!motifFrequenciesString) {
             return ''
         }
         try {
-            const parsedMotifFrequencies = parseMotifFrequenciesString(motifFrequenciesString)
+            const parsedMotifFrequencies = parseMotifFrequenciesStringAndCountRareMotifsAsOther(motifFrequenciesString)
             const {motifEntries} = parsedMotifFrequencies
-            const numMotifs = computeNumberOfMotifs(row, source, motifEntries)
-            if (numMotifs <= 1 || motifEntries.every(entry => entry.motif.length === 1)) {
+            if (motifEntries.length <= 1 || motifEntries.every(entry => entry.motif.length === 1)) {
                 return ''
             }
+            const numMotifs = computeNumberOfMotifs(row, source, motifEntries)
             const tableHtml = computeMotifFrequenciesTableHtml(row, source, 20, parsedMotifFrequencies)
             if (!tableHtml) {
                 return ''
@@ -219,9 +252,11 @@
             // popup that doesn't fit in the window ("Popup does not fit within the boundaries of the viewport"), as with
             // the allele legend's "Other" popup. Half the window minus the popup's padding fits above or below the link,
             // and to its left or right. (Semantic UI sizes a popup to at least its content's narrowest width, which the
-            // max-width here limits.) The table has no scrolling box of its own, since that would also cut off the full
-            // sequence popup of a truncated motif, which opens inside the table (see initShowPopupsWithNestedHelpIcons).
-            let popupHtml = `<div style='max-height: calc(50vh - 60px); max-width: calc(50vw - 40px); overflow: auto'>`
+            // max-width here limits.) The popup is at least 500px wide (about twice Semantic UI's usual popup width) when
+            // the window allows, so that the Details text is easier to read. The table has no scrolling box of its own,
+            // since that would also cut off the full sequence popup of a truncated motif, which opens inside the table
+            // (see initShowPopupsWithNestedHelpIcons).
+            let popupHtml = `<div style='max-height: calc(50vh - 60px); min-width: min(500px, calc(50vw - 40px)); max-width: calc(50vw - 40px); overflow: auto'>`
             popupHtml += `<div class='info-font-size'>`
             popupHtml += `<div style='margin-bottom: 10px; text-align: center'>${escapeHtmlText(computeMotifFrequenciesTableCaptionText(row, source))}</div>`
             popupHtml += `${centerMotifTableUnlessItIsWiderThanItsScrollingBox(tableHtml)}</div>`

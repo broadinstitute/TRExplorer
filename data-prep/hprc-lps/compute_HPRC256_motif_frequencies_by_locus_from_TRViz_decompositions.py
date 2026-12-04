@@ -28,12 +28,14 @@ Output: a gzipped TSV with columns
 
 and one row per (LocusId, interval) with at least one counted piece, in input order. HPRC256_MotifFrequencies lists
 the motif rows as "motif:count" joined by ",", sorted by count (largest first) and then by motif, followed by
-"other:count" when other's count is above 0, e.g. "TG:1845,other:715". At most the first MAX_MOTIF_ROWS_TO_WRITE
-(100) motif rows in that order are written; the counts of the motif rows after them are added to "other", so the
-counts in the string always add up to the same total. Long motifs can give thousands of motif rows at one locus,
-since each piece is keyed by its exact sequence. HPRC256_NumUniqueMotifs is the number of motif rows before this
-cap, not counting "other", so it can be larger than the number of motif rows in HPRC256_MotifFrequencies; the
-difference is how many less common motifs "other" includes. HPRC256_NumHaplotypesCountedInMotifFrequencies is the
+"other:count" when other's count is above 0, e.g. "TG:1845,other:715". Only the motif rows with at least
+MIN_SHARE_OF_COUNTED_PIECES_FOR_A_MOTIF_ROW (0.15%, i.e. 0.2% or more when rounded to 0.1% as the website shows
+percentages) of the row's counted pieces are listed, and at most the first MAX_MOTIF_ROWS_TO_WRITE (100) of them in
+that order; the counts of the other motif rows are added to "other", so the counts in the string always add up to the
+same total. (Long motifs can give thousands of motif rows at one locus, since each piece is keyed by its exact
+sequence.) HPRC256_NumUniqueMotifs is the number of motif rows with at least that share, before the cap of 100, not
+counting "other", so it can be larger than the number of motif rows in HPRC256_MotifFrequencies; the difference is how
+many of those motifs "other" includes. HPRC256_NumHaplotypesCountedInMotifFrequencies is the
 sum of the haplotype counts of the counted allele records (those that rule 1 doesn't skip), including alleles whose
 pieces all go to "other".
 The gzip header has mtime 0 and no file name, and the compression level is fixed, so with the same zlib library the
@@ -48,6 +50,7 @@ Usage:
 
 import argparse
 import collections
+import fractions
 import gzip
 import sys
 import time
@@ -70,6 +73,11 @@ OTHER_MOTIF_ROW = "other"
 
 # HPRC256_MotifFrequencies lists at most this many motif rows; the counts of the rest are added to "other".
 MAX_MOTIF_ROWS_TO_WRITE = 100
+
+# HPRC256_MotifFrequencies lists a motif row only if its pieces make up at least this share of the row's counted
+# pieces, i.e. if its percentage, rounded to 0.1% as the website shows it, is at least 0.2%. The counts of the less
+# common motif rows are added to "other".
+MIN_SHARE_OF_COUNTED_PIECES_FOR_A_MOTIF_ROW = fractions.Fraction(15, 10000)
 
 ACGT_BASES = frozenset("ACGT")
 
@@ -167,34 +175,46 @@ def count_motif_pieces_weighted_by_haplotype_count(allele_data, catalog_motif):
     return weighted_piece_count_by_motif_row, counted_haplotype_count, skipped_haplotype_count_by_reason
 
 
+def list_common_motif_rows_in_output_order(weighted_piece_count_by_motif_row):
+    """Returns the motif rows (not "other") whose counts make up at least MIN_SHARE_OF_COUNTED_PIECES_FOR_A_MOTIF_ROW
+    of all of the row's counted pieces, as (motif, count) pairs sorted by count (largest first) and then by motif.
+
+    Args:
+        weighted_piece_count_by_motif_row (dict): motif row (a motif sequence or "other") to weighted piece count.
+    """
+    total_count = sum(weighted_piece_count_by_motif_row.values())
+    return sorted(
+        ((motif, count) for motif, count in weighted_piece_count_by_motif_row.items()
+         if motif != OTHER_MOTIF_ROW and count > 0 and count >= MIN_SHARE_OF_COUNTED_PIECES_FOR_A_MOTIF_ROW * total_count),
+        key=lambda motif_and_count: (-motif_and_count[1], motif_and_count[0]))
+
+
 def format_motif_frequencies_string(weighted_piece_count_by_motif_row, max_motif_rows_to_write=MAX_MOTIF_ROWS_TO_WRITE):
     """Formats the weighted piece counts as the HPRC256_MotifFrequencies string.
 
     Args:
         weighted_piece_count_by_motif_row (dict): motif row (a motif sequence or "other") to weighted piece count.
         max_motif_rows_to_write (int): how many motif rows to list at most. The counts of the motif rows after them
-            in output order are added to "other".
+            in output order, and of the motif rows under MIN_SHARE_OF_COUNTED_PIECES_FOR_A_MOTIF_ROW, are added to
+            "other".
 
     Returns:
         str: "motif:count" entries joined by ",", sorted by count (largest first) and then by motif, followed by
             "other:count" when other's count is above 0, e.g. "TG:1845,other:715".
     """
-    motif_rows_in_output_order = sorted(
-        ((motif, count) for motif, count in weighted_piece_count_by_motif_row.items()
-         if motif != OTHER_MOTIF_ROW and count > 0),
-        key=lambda motif_and_count: (-motif_and_count[1], motif_and_count[0]))
-    entries = [f"{motif}:{count}" for motif, count in motif_rows_in_output_order[:max_motif_rows_to_write]]
-    other_count = weighted_piece_count_by_motif_row.get(OTHER_MOTIF_ROW, 0) + sum(
-        count for _, count in motif_rows_in_output_order[max_motif_rows_to_write:])
+    listed_motif_rows = list_common_motif_rows_in_output_order(weighted_piece_count_by_motif_row)[
+        :max_motif_rows_to_write]
+    entries = [f"{motif}:{count}" for motif, count in listed_motif_rows]
+    other_count = sum(weighted_piece_count_by_motif_row.values()) - sum(count for _, count in listed_motif_rows)
     if other_count > 0:
         entries.append(f"{OTHER_MOTIF_ROW}:{other_count}")
     return ",".join(entries)
 
 
 def count_motif_rows_without_other(weighted_piece_count_by_motif_row):
-    """Returns the number of motif rows with a count above 0, not counting "other" (before MAX_MOTIF_ROWS_TO_WRITE)."""
-    return sum(1 for motif, count in weighted_piece_count_by_motif_row.items()
-               if motif != OTHER_MOTIF_ROW and count > 0)
+    """Returns the number of motif rows with at least MIN_SHARE_OF_COUNTED_PIECES_FOR_A_MOTIF_ROW of the counted
+    pieces, not counting "other": the motif rows that HPRC256_MotifFrequencies lists, before MAX_MOTIF_ROWS_TO_WRITE."""
+    return len(list_common_motif_rows_in_output_order(weighted_piece_count_by_motif_row))
 
 
 def get_motif_of_locus_id(locus_id):
@@ -307,7 +327,8 @@ def write_motif_frequencies_by_locus_and_interval(per_sample_tsv_path, output_ts
                         summary["rows_written_with_few_counted_haplotypes"] += 1
                     if motif_row_count > MAX_MOTIF_ROWS_TO_WRITE:
                         summary["rows_written_with_more_motif_rows_than_the_cap"] += 1
-                    if motif_row_count > summary["largest_motif_row_count"]:
+                    # The first written row sets the largest count even when it is 0 (all of its pieces in "other")
+                    if motif_row_count > summary["largest_motif_row_count"] or summary["rows_written"] == 1:
                         summary["largest_motif_row_count"] = motif_row_count
                         summary["largest_motif_row_count_locus_id"] = locus_id
                         summary["largest_motif_row_count_interval"] = interval

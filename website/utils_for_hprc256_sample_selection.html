@@ -387,7 +387,9 @@
     // have the smaller LPS); alleles of equal length are ordered by LPS. Total length, purity and methylation are
     // stored in another order (that of FORMAT/AL) and are sorted by their own size, the allele's length in whole
     // repeats. That gives the same order, except between two alleles with the same whole number of repeats, whose
-    // values the data doesn't link to an allele sequence.
+    // values the data doesn't link to an allele sequence. Each column shows its own interval (named in its header when
+    // the locus has several), so columns line up allele by allele only where they show the same interval: an allele can
+    // be the shorter one at a standalone locus and the longer one across its variation cluster.
 
     // Returns values sorted by getSize(value), smallest first, then by getTieBreakSize(value) when it is given, with the
     // sizes that aren't numbers ('.' for an allele that wasn't called, or 'spanning deletion') after the numbers

@@ -2,13 +2,14 @@
 HPRC256_NumHaplotypesCountedInMotifFrequencies columns of an existing catalog table.
 
   HPRC256_MotifFrequencies: the motifs found in each locus's HPRC256 allele sequences, and how many times each occurs
-  HPRC256_NumUniqueMotifs: the number of different motifs, not counting "other"
+  HPRC256_NumUniqueMotifs: the number of different motifs that make up at least 0.15% of the counted pieces (0.2%
+      when rounded to 0.1%), not counting "other"
   HPRC256_NumHaplotypesCountedInMotifFrequencies: the number of HPRC256 haplotypes whose alleles were counted
 
 The values come from the TSV written by
 ../data-prep/hprc-lps/compute_HPRC256_motif_frequencies_by_locus_from_TRViz_decompositions.py, which has one row per
 (LocusId, interval). Each locus gets the values of its row at its HPRC256_NarrowestInterval, the interval that the
-catalog table's other HPRC256 columns come from. A locus with no row there gets NULLs.
+catalog table's HPRC256 longest pure segment (LPS) statistics come from. A locus with no row there gets NULLs.
 
 The regular way to get these columns is to rebuild the catalog table with `load_bigquery_main_table.py`, which loads
 them the same way. This script fills them in the live table instead, without a rebuild:

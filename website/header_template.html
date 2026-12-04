@@ -515,9 +515,9 @@ gtag('config', 'G-6R8FPBQRFH');
         NumRepeatsInReference: 'Number of repeats calculated by taking the width of the TR locus reference interval and dividing it by the motif size, then rounding down to the nearest integer',
         ReferenceRepeatPurity: 'The fraction of bases within the TR locus reference sequence that match perfect repeats of the specified motif. For example, CAG.CAG.CAG has purity = 1.0, while CAG.CAA.CAG has purity = 0.89<br /><br /><b>Range:</b> 0 to 1',
         AoU1_OE_LengthPercentile: `Observed / Expected TR length metric from the TR constraint model described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>], displayed as a percentile rank relative to all other TR loci in the catalog`,
-        VamosMotifFrequencies: 'Different motifs detected at this locus by the Vamos v2.1 pipeline when applied to 94 HPRC assemblies',
+        VamosMotifFrequencies: 'Different motifs detected at this locus by the Vamos v2.1 pipeline when applied to 94 HPRC assemblies. Motifs that would show as less than 0.2% are counted together as <i>other</i>, and not in the number of motifs.',
         HPRC256_MotifFrequencies: MOTIF_FREQUENCY_SOURCES.HPRC256.helpText,
-        FlanksAndLocusMappability: 'UCSC 36-mer mappability scores averaged across the TR locus and +/- 150bp of its flanking sequences<br /><br /><b>Range:</b> 0 to 1',
+        FlanksAndLocusMappability: 'UCSC 36-mer mappability scores averaged across the TR locus and ± 150bp of its flanking sequences<br /><br /><b>Range:</b> 0 to 1',
 
         // UI-only columns (not in BigQuery schema)
         polymorphism: 'Summary of available polymorphism data for the TR locus',
@@ -1040,7 +1040,7 @@ gtag('config', 'G-6R8FPBQRFH');
             return ''
         }
 
-        const descriptions = {'uce': 'original UCE defined list (human-mouse-rat 100% sequence identity  >= 200bp), lifted over from hg19',
+        const descriptions = {'uce': 'original UCE defined list (human-mouse-rat 100% sequence identity  ≥ 200bp), lifted over from hg19',
             'cFootprint_primate': 'evidence for TF binding for constrained primate elements (should be more constrained than mammals)',
             'uce_primate': 'ultra conserved in primates at least 20 bp',
             'har': 'HARsv2 human accelerated regions (Girskis et al. 2021): 3,167 regions that are conserved across mammals but changed quickly in the human lineage, merged from earlier HAR screens',
@@ -1059,8 +1059,8 @@ gtag('config', 'G-6R8FPBQRFH');
             'UCSC_TF_ChIP': 'UCSC table browser query on encTfChipPkENCFF730MQM',
             'vista': 'VISTA enhancer core element - positive',
             'abc_loeuf_0.15': 'same as abc_0.015 + any target gene loeuf < 0.35',
-            'abc_pHaplo_0.9': 'ABC score >= 0.015 + any target gene pHaplo > 0.9',
-            'abc_pTriplo_0.84': 'ABC score >= 0.015 + any target gene pTriplo > 0.84'}
+            'abc_pHaplo_0.9': 'ABC score ≥ 0.015 + any target gene pHaplo > 0.9',
+            'abc_pTriplo_0.84': 'ABC score ≥ 0.015 + any target gene pTriplo > 0.84'}
         
         // add popup with description (if it exists) of each non-coding annotation
         return ncAnnot.split(',').map(k => {
@@ -1696,7 +1696,7 @@ gtag('config', 'G-6R8FPBQRFH');
         const sequence = [leftFlank, repeatSeq, rightFlank].join('|')
 
         $(this).click(() => {
-            $('#dot-plot-dialog-header').html(`${referenceRegion} locus: ${referenceRegionSize}bp repeat +/- ${flankWidth}bp flanks; ${numRepeatsInReference} x ${motif}`)
+            $('#dot-plot-dialog-header').html(`${referenceRegion} locus: ${referenceRegionSize}bp repeat ± ${flankWidth}bp flanks; ${numRepeatsInReference} x ${motif}`)
 
             const dotPlotPixelsPerCell = 10
             const dotPlotDialogCanvas = $('#dot-plot-dialog-canvas').get(0)
@@ -3008,7 +3008,9 @@ gtag('config', 'G-6R8FPBQRFH');
             getRequiredColumns: () => ['NonCodingAnnotations'],
         },
         // The key is the same as before this column was renamed from "Motifs", so that links and saved column selections
-        // that name it keep working
+        // that name it keep working. Sorting by it uses VamosNumUniqueMotifs, which counts all of the locus's motifs,
+        // including those that would show as less than 0.2%, which the "N motifs" label leaves out (see
+        // MIN_SHARE_OF_TOTAL_COUNT_FOR_A_MOTIF_TO_BE_SHOWN), so the sort order can differ a little from the labels.
         VamosMotifFrequencies: {
             displayName: 'Motifs (Vamos)',
             defaultSortDirection: 'DESC',

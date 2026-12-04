@@ -560,7 +560,9 @@ def parse_hprc256_motif_frequencies_tsv(tsv_path, narrowest_interval_by_locus):
     The TSV, written by ../data-prep/hprc-lps/compute_HPRC256_motif_frequencies_by_locus_from_TRViz_decompositions.py,
     has the columns LocusId, interval and HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, and one row per (LocusId, interval),
     so a LocusId that HPRC256 genotyped in several TRGT intervals has several rows. Keeping only the row at the locus's
-    narrowest interval makes these columns describe the same interval as the catalog row's other HPRC256 columns.
+    narrowest interval makes these columns describe the same interval as the catalog row's HPRC256 longest pure segment
+    (LPS) statistics. Its total-length statistics (HPRC256TotalLength_Interval) and methylation distribution
+    (HPRC256_MethylationInterval) can come from other intervals.
 
     Only the kept rows are checked for duplicates: a LocusId has one narrowest interval, so a second kept row for it is
     a second row with the same (LocusId, interval). Checking every row would mean holding millions of keys in memory,

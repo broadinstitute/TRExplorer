@@ -29,17 +29,15 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+# The BigQuery proxy and the lookup service are handled separately, and every host not in
+# HOSTS_ALLOWED_TO_REACH_THE_NETWORK (the site's analytics) gets an empty answer
+from browser_context_that_answers_requests_locally import HOSTS_ALLOWED_TO_REACH_THE_NETWORK, get_host
+
 TESTS_DIR = Path(__file__).resolve().parent
 WEBSITE_TEMPLATES_DIR = TESTS_DIR.parent
 GENERATED_WEBSITE_DIR = WEBSITE_TEMPLATES_DIR.parent
 HPRC256_FIXTURES_DIR = TESTS_DIR / "fixtures" / "hprc256"
 RECORDED_RESPONSES_DIR = HPRC256_FIXTURES_DIR / "main_catalog_responses"
-
-# The hosts whose requests go out: the local server of the generated pages, and the CDNs of the page's libraries and
-# fonts. The BigQuery proxy and the lookup service are handled separately, and every other host (the site's analytics)
-# gets an empty answer.
-HOSTS_ALLOWED_TO_REACH_THE_NETWORK = {"127.0.0.1", "localhost", "cdn.jsdelivr.net", "cdnjs.cloudflare.com",
-                                      "code.jquery.com", "fonts.googleapis.com", "fonts.gstatic.com"}
 
 EXAMPLE_LOCUS_ID = "4-93448788-93448861-CCCTT"
 
@@ -65,11 +63,6 @@ class QuietHTTPHandler(http.server.SimpleHTTPRequestHandler):
 
     def log_message(self, format, *args):
         pass
-
-
-def get_host(url):
-    """Returns the host name of a URL."""
-    return urllib.parse.urlparse(url).hostname or ""
 
 
 def build_locus_page_recording_path(locus_id):

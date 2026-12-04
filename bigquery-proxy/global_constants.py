@@ -523,7 +523,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "FLOAT",
         "name": "FlanksAndLocusMappability",
-        "description": "UCSC 36-mer mappability scores averaged across the TR locus and +/- 150bp of its flanking sequences. Range: 0 to 1.",
+        "description": "UCSC 36-mer mappability scores averaged across the TR locus and ± 150bp of its flanking sequences. Range: 0 to 1.",
         "displayName": "Mappability",
         "allowCustomFilter": True,
         "allowExport": True,
@@ -1456,7 +1456,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "HPRC256_MotifFrequencies",
-        "description": "The motifs found in this locus's allele sequences in HPRC256 (256 samples), and how many times each occurs, as motif:count pairs. Each allele is split into pieces using the locus's motif (by TRViz for motifs longer than 2bp), and each piece is counted once for every haplotype that carries the allele. A piece is listed as its own motif when it is made only of A, C, G and T and its length equals the motif's length (motifs up to 4bp), is within 1bp of it (5 to 17bp motifs) or is within 2bp of it (motifs of 18bp or longer). All other pieces are counted together as “other”. At most the 100 most common motifs are listed, and the counts of the rest are added to “other”. Alleles that couldn't be split (for example, because they were too long) are left out. The counts come from the interval in HPRC256_NarrowestInterval, so for a locus that HPRC256 genotyped only as part of a variation cluster, they cover the whole cluster.",
+        "description": "The motifs found in this locus's allele sequences in HPRC256 (256 samples), and how many times each occurs, as motif:count pairs. Each allele is split into pieces using the locus's motif (by TRViz for motifs longer than 2bp), and each piece is counted once for every haplotype that carries the allele. A piece is listed as its own motif when it is made only of A, C, G and T and its length equals the motif's length (motifs up to 4bp), is within 1bp of it (5 to 17bp motifs) or is within 2bp of it (motifs of 18bp or longer). All other pieces are counted together as “other”. Only motifs that make up at least 0.15% of the counted pieces (0.2% or more when rounded to 0.1%) are listed, at most the 100 most common of them, and the counts of the rest are added to “other”. Alleles that couldn't be split (for example, because they were too long) are left out. The counts come from the interval in HPRC256_NarrowestInterval, so for a locus that HPRC256 genotyped only as part of a variation cluster, they cover the whole cluster.",
         "displayName": "HPRC256 Motif Frequencies",
         "allowExport": True,
         "group": GROUP_ADDITIONAL_LAYERS2,
@@ -1464,7 +1464,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "INTEGER",
         "name": "HPRC256_NumUniqueMotifs",
-        "description": "The number of different motifs in HPRC256_MotifFrequencies, not counting “other”. This includes the motifs beyond the 100 that HPRC256_MotifFrequencies lists.",
+        "description": "The number of different motifs that make up at least 0.15% of the pieces counted in HPRC256_MotifFrequencies (0.2% or more when rounded to 0.1%), not counting “other”. This includes any such motifs beyond the 100 that HPRC256_MotifFrequencies lists.",
         "displayName": "HPRC256 Num Unique Motifs",
         "allowCustomFilter": True,
         "allowExport": True,

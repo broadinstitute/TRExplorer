@@ -23,13 +23,12 @@ import pytest
 
 from browser_context_that_answers_requests_locally import open_browser_context_that_answers_requests_locally
 
-# A Vamos string whose motifs are all shorter than the 35 characters at which motifs were truncated before the
-# HPRC256 table was added, so that its table is the same as then
+# A Vamos string with 5 motifs, all short enough to be shown in full, including one with an efficient motif that differs
+# from it and two without an efficient motif
 VAMOS_STRING_WITH_5_MOTIFS = "CAG:CAG:150,CAA:CAG:30,CAGCAGCAGCAGCAGCAGCAGCAGCAGCAGCAG:CAG:10,CCG::5,CTG:1"
 
-# The table that the site showed for VAMOS_STRING_WITH_5_MOTIFS before the HPRC256 table was added, on the locus page
-# and in the search results popup (copied from the output of the code at that time)
-VAMOS_TABLE_HTML_BEFORE_THE_HPRC256_TABLE_WAS_ADDED = (
+# The table expected for VAMOS_STRING_WITH_5_MOTIFS, on the locus page and in the search results popup
+EXPECTED_VAMOS_TABLE_HTML_FOR_5_MOTIFS = (
     "<table style='border-spacing: 20px 3px'><tr><td><b>Frequency</b></td><td><b>Motif</b></td><td><span style='white-space: nowrap'><b>Efficient Motif</b></span></td></tr>"
     "<tr><td style='text-align:right'><i>77%</i></td><td><span style='white-space: nowrap; font-family: monospace'>CAG</span></td><td><span style='white-space: nowrap; font-family: monospace'><i>same as motif</i></span></td></tr>"
     "<tr><td style='text-align:right'><i>15%</i></td><td><span style='white-space: nowrap; font-family: monospace'>CAA</span></td><td><span style='white-space: nowrap; font-family: monospace'>CAG</span></td></tr>"
@@ -38,16 +37,16 @@ VAMOS_TABLE_HTML_BEFORE_THE_HPRC256_TABLE_WAS_ADDED = (
     "<tr style='color:#AAAAAA'><td style='text-align:right'><i>0.5%</i></td><td><span style='white-space: nowrap; font-family: monospace'>CTG</span></td><td><i>unavailable</i></td></tr>"
     "</table>")
 
-# A Vamos string with 25 motifs (AAA, AAC, ... CGA, with counts 100 down to 76), and the percentages that the search
-# results popup showed for its 20 most common motifs before the HPRC256 table was added
+# A Vamos string with 25 motifs (AAA, AAC, ... CGA, with counts 100 down to 76), and the percentages and table expected
+# in its search results popup, which lists the 20 most common motifs
 VAMOS_25_MOTIFS = ["".join(bases) for bases in itertools.product("ACGT", repeat=3)][:25]
 VAMOS_STRING_WITH_25_MOTIFS = ",".join(f"{motif}:{motif}:{100 - i}" for i, motif in enumerate(VAMOS_25_MOTIFS))
-VAMOS_POPUP_PERCENTAGES_BEFORE_THE_HPRC256_TABLE_WAS_ADDED = [5, 5] + [4] * 18
-VAMOS_POPUP_TABLE_HTML_BEFORE_THE_HPRC256_TABLE_WAS_ADDED = (
+EXPECTED_VAMOS_SEARCH_POPUP_PERCENTAGES_FOR_25_MOTIFS = [5, 5] + [4] * 18
+EXPECTED_VAMOS_SEARCH_POPUP_TABLE_HTML_FOR_25_MOTIFS = (
     "<table style='border-spacing: 20px 3px'><tr><td><b>Frequency</b></td><td><b>Motif</b></td><td><span style='white-space: nowrap'><b>Efficient Motif</b></span></td></tr>"
     + "".join(
         f"<tr><td style='text-align:right'><i>{percentage}%</i></td><td><span style='white-space: nowrap; font-family: monospace'>{motif}</span></td><td><span style='white-space: nowrap; font-family: monospace'><i>same as motif</i></span></td></tr>"
-        for motif, percentage in zip(VAMOS_25_MOTIFS, VAMOS_POPUP_PERCENTAGES_BEFORE_THE_HPRC256_TABLE_WAS_ADDED))
+        for motif, percentage in zip(VAMOS_25_MOTIFS, EXPECTED_VAMOS_SEARCH_POPUP_PERCENTAGES_FOR_25_MOTIFS))
     + "<tr><td colspan='3' style='text-align:center; color:#AAAAAA'><i>... 5 more motifs. See locus page ...</i></td></tr></table>")
 
 # HPRC256 strings of two test loci: 21-39511106-39511115-TG (1 motif) and 21-14671542-14671569-TATGTATA (6 motifs)
@@ -181,6 +180,10 @@ def site(browser, base_url):
     site_state["index_page"] = open_page("index.html")
     yield site_state
     context.close()
+    # Checked after the last test that used the site, whichever tests were selected: only the pages' files and their
+    # CDN libraries were fetched, every other request was answered locally, and no page had an uncaught error
+    assert not site_state["requests"]["escaped"], f"Requests reached the network: {site_state['requests']['escaped']}"
+    assert not site_state["page_errors"], f"Page errors: {site_state['page_errors']}"
 
 
 def generate_motif_variability_section(site, row):
@@ -248,16 +251,16 @@ def find_left_and_right_edges_shown_in_scrolling_box(locator, scrolling_box):
             visible_left <= box["x"] + box["width"] <= visible_right)
 
 
-def test_vamos_table_is_unchanged_apart_from_the_source_caption(site):
-    """The Vamos table is the same as before the HPRC256 table was added, under a "Source: Vamos" caption, on the locus
-    page and in the search results popup."""
+def test_vamos_table_has_frequency_motif_and_efficient_motif_columns_under_its_source_caption(site):
+    """The Vamos table lists Frequency, Motif and Efficient Motif for each motif, most common first, under a "Source:
+    Vamos" caption, on the locus page and in the search results popup."""
     row = {"LocusId": "1-100-200-CAG", "VamosMotifFrequencies": VAMOS_STRING_WITH_5_MOTIFS}
     assert site["locus_page"].evaluate(
         "(row) => computeMotifFrequenciesTableHtml(row, MOTIF_FREQUENCY_SOURCES.Vamos)", row) \
-        == VAMOS_TABLE_HTML_BEFORE_THE_HPRC256_TABLE_WAS_ADDED
+        == EXPECTED_VAMOS_TABLE_HTML_FOR_5_MOTIFS
 
     section_html, source_sections = generate_motif_variability_section(site, row)
-    assert VAMOS_TABLE_HTML_BEFORE_THE_HPRC256_TABLE_WAS_ADDED in section_html
+    assert EXPECTED_VAMOS_TABLE_HTML_FOR_5_MOTIFS in section_html
     assert "Motif Variability" in section_html
     assert [source_section["source"] for source_section in source_sections] == ["Vamos"]
     assert source_sections[0]["caption"] == "Source: Vamos"
@@ -266,16 +269,15 @@ def test_vamos_table_is_unchanged_apart_from_the_source_caption(site):
     cell = compute_search_results_cell(site, row, "Vamos")
     assert cell["text"] == "5 motifs"
     assert cell["popupCaption"] == "Source: Vamos"
-    assert VAMOS_TABLE_HTML_BEFORE_THE_HPRC256_TABLE_WAS_ADDED in cell["popupHtml"]
+    assert EXPECTED_VAMOS_TABLE_HTML_FOR_5_MOTIFS in cell["popupHtml"]
     assert "<b>Details:</b> Motifs detected at this locus by the Vamos v2.1 pipeline" in cell["popupHtml"]
 
 
-def test_vamos_search_popup_lists_20_motifs_then_how_many_more_as_before(site):
-    """A Vamos search results popup with 25 motifs lists the 20 most common ones and then "... 5 more motifs", as
-    before the HPRC256 table was added."""
+def test_vamos_search_popup_lists_20_motifs_then_how_many_more(site):
+    """A Vamos search results popup with 25 motifs lists the 20 most common ones and then "... 5 more motifs"."""
     cell = compute_search_results_cell(site, {"VamosMotifFrequencies": VAMOS_STRING_WITH_25_MOTIFS}, "Vamos")
     assert cell["text"] == "25 motifs"
-    assert VAMOS_POPUP_TABLE_HTML_BEFORE_THE_HPRC256_TABLE_WAS_ADDED in cell["popupHtml"]
+    assert EXPECTED_VAMOS_SEARCH_POPUP_TABLE_HTML_FOR_25_MOTIFS in cell["popupHtml"]
 
 
 @pytest.mark.parametrize("vamos_string, expected_cell_texts", [
@@ -349,6 +351,10 @@ def test_hprc256_caption_gives_the_number_of_haplotypes(site, num_haplotypes, ex
     (9991, 10000, "99.9%"),
     (1, 200, "0.5%"),
     (1, 1000, "0.1%"),
+    # Exactly 0.15%, the share at which a motif is still shown, rounds up to 0.2%; just under it shows as 0.1%
+    (3, 2000, "0.2%"),
+    (22, 12153, "0.2%"),
+    (18, 12153, "0.1%"),
     (99, 100, "99%"),
     (10, 10, "100%"),
     (1845, 2560, "72%"),
@@ -362,16 +368,70 @@ def test_motif_table_percentages_never_round_a_present_motif_to_0_or_a_partial_s
         == expected_percentage
 
 
-def test_hprc256_table_shows_rare_and_dominant_motifs_with_inequalities(site):
-    """GT:4095,AT:2 (from the catalog row of 1-2156921-2156937-GT) shows GT as >99.9% and AT as <0.1%, in the locus
-    table and in the search popup."""
+def test_hprc256_table_shows_a_dominant_motif_and_a_rare_other_with_inequalities(site):
+    """GT:4095,AT:2 (from the catalog row of 1-2156921-2156937-GT) shows GT as >99.9%, and AT, which would show as less
+    than 0.2%, in the "other" row as <0.1%. The search results cell is blank, since only one motif is shown."""
     row = {"LocusId": "1-2156921-2156937-GT", "HPRC256_MotifFrequencies": "GT:4095,AT:2",
            "HPRC256_NumUniqueMotifs": 2, "HPRC256_NumHaplotypesCountedInMotifFrequencies": 512}
     _, source_sections = generate_motif_variability_section(site, row)
-    assert get_cell_texts(source_sections[0]["rows"]) == [["Frequency", "Motif"], [">99.9%", "GT"], ["<0.1%", "AT"]]
+    assert get_cell_texts(source_sections[0]["rows"]) == [
+        ["Frequency", "Motif"], [">99.9%", "GT"], ["<0.1%", "other"]]
+    assert compute_search_results_cell(site, row, "HPRC256") == {"text": "", "popupHtml": None}
+
+
+@pytest.mark.parametrize("motif_frequencies_string, expected_shown_motifs, expected_other_count", [
+    ("TG:1997,CA:3", ["TG", "CA"], None),
+    ("TG:1998,CA:3", ["TG"], 3),
+    ("TG:1995,CA:2,other:3", ["TG"], 5),
+    ("TG:1990,CA:3,other:7", ["TG", "CA"], 7),
+], ids=["exactly 0.15% is shown", "just under 0.15% goes into a new other",
+        "under 0.15% is added to other", "exactly 0.15% with other is shown"])
+def test_motifs_under_0_15_percent_of_the_total_are_counted_as_other(
+        site, motif_frequencies_string, expected_shown_motifs, expected_other_count):
+    """A motif whose share of the total count (including "other") is under 0.15%, so that it would show as less than
+    0.2%, isn't shown, and its count is added to "other"; a share of exactly 0.15% is shown."""
+    parsed = site["locus_page"].evaluate(
+        "(text) => parseMotifFrequenciesStringAndCountRareMotifsAsOther(text)", motif_frequencies_string)
+    assert [entry["motif"] for entry in parsed["motifEntries"]] == expected_shown_motifs
+    assert parsed["otherCount"] == expected_other_count
+    # Each string lists TG and CA, shown or not
+    assert parsed["numMotifsListedInString"] == 2
+
+
+def test_vamos_table_gets_an_other_row_for_its_hidden_motifs_and_its_label_counts_only_shown_motifs(site):
+    """A Vamos string with 5 motifs, 2 of which would show as less than 0.2% (0.1% each), gets a table of the other 3
+    and an "other" row with their counts, and its search results cell reads "3 motifs"."""
+    row = {"LocusId": "1-100-200-CAG",
+           "VamosMotifFrequencies": "CAG:CAG:1980,CAA:CAG:10,CCG:CCG:6,CTG::2,CTT:CTT:2"}
+    expected_cell_texts = [["Frequency", "Motif", "Efficient Motif"], ["99%", "CAG", "same as motif"],
+                           ["0.5%", "CAA", "CAG"], ["0.3%", "CCG", "same as motif"], ["0.2%", "other", ""]]
+    _, source_sections = generate_motif_variability_section(site, row)
+    assert get_cell_texts(source_sections[0]["rows"]) == expected_cell_texts
+    assert source_sections[0]["rows"][-1]["italicTexts"] == ["0.2%", "other", ""]
+
+    cell = compute_search_results_cell(site, row, "Vamos")
+    assert cell["text"] == "3 motifs"
+    assert get_cell_texts(cell["popupRows"]) == expected_cell_texts
+
+
+@pytest.mark.parametrize("motif_frequencies_string, num_unique_motifs", [
+    ("CCCTT:9218,CCCTTC:2256,CCTT:76,CCCTC:22,other:581", 4),
+    ("CCCTT:9218,CCCTTC:2256,CCTT:76,CCCTC:22,CCCT:18,CCTTT:10,other:553", 4),
+], ids=["string with the rare motifs already in other", "string that still lists the rare motifs"])
+def test_ccctt_locus_shows_4_motifs(site, motif_frequencies_string, num_unique_motifs):
+    """The CCCTT locus (total count 12,153) shows CCCTT, CCCTTC, CCTT (0.6%) and CCCTC (22, 0.181%, shown as 0.2%), and
+    counts CCCT (18, 0.148%) and rarer motifs in "other", whether or not the string still lists them: the search
+    results cell reads "4 motifs"."""
+    row = {"LocusId": "4-93448788-93448861-CCCTT", "HPRC256_MotifFrequencies": motif_frequencies_string,
+           "HPRC256_NumUniqueMotifs": num_unique_motifs, "HPRC256_NumHaplotypesCountedInMotifFrequencies": 512}
+    expected_cell_texts = [["Frequency", "Motif"], ["76%", "CCCTT"], ["19%", "CCCTTC"], ["0.6%", "CCTT"],
+                           ["0.2%", "CCCTC"], ["5%", "other"]]
+    _, source_sections = generate_motif_variability_section(site, row)
+    assert get_cell_texts(source_sections[0]["rows"]) == expected_cell_texts
+
     cell = compute_search_results_cell(site, row, "HPRC256")
-    assert cell["text"] == "2 motifs"
-    assert "&gt;99.9%" in cell["popupHtml"] and "&lt;0.1%" in cell["popupHtml"]
+    assert cell["text"] == "4 motifs"
+    assert get_cell_texts(cell["popupRows"]) == expected_cell_texts
 
 
 def test_hprc256_search_cell_counts_the_motifs_and_lists_other_last(site):
@@ -518,10 +578,9 @@ def test_long_motifs_and_efficient_motifs_are_truncated_in_the_tables(site):
 
 
 def test_help_texts_with_apostrophes_and_quotes_reach_the_popups_intact(site):
-    """The help texts, which contain apostrophes, are escaped in the data-html attributes, so the popup library reads
-    them back exactly, including a text with both kinds of quotes and HTML."""
+    """The help texts are escaped in the data-html attributes, so the popup library reads them back exactly: the real
+    help texts, and a text with apostrophes, both kinds of quotes and HTML."""
     hprc256_help_text = site["locus_page"].evaluate("() => MOTIF_FREQUENCY_SOURCES.HPRC256.helpText")
-    assert "locus's motif" in hprc256_help_text
 
     _, source_sections = generate_motif_variability_section(site, {
         "LocusId": "21-39511106-39511115-TG", "VamosMotifFrequencies": "TG:TG:10",
@@ -543,8 +602,8 @@ def test_help_texts_with_apostrophes_and_quotes_reach_the_popups_intact(site):
 
 
 def test_locus_page_help_icon_and_truncated_motif_open_their_popups(site):
-    """On the locus page, the HPRC256 help icon opens its help text with the apostrophes and italics intact, and a
-    truncated motif opens a popup with its full sequence."""
+    """On the locus page, the HPRC256 help icon opens its help text intact, and a truncated motif opens a popup with
+    its full sequence."""
     page = site["open_page"]("locus.html")
     long_motif = build_test_motif(790)
     page.evaluate("""(row) => {
@@ -555,12 +614,13 @@ def test_locus_page_help_icon_and_truncated_motif_open_their_popups(site):
     }""", {"LocusId": "1-100-200-CAG", "HPRC256_MotifFrequencies": f"CAG:10,{long_motif}:5",
            "HPRC256_NumUniqueMotifs": 2, "HPRC256_NumHaplotypesCountedInMotifFrequencies": 512})
 
+    # The help text as the browser shows it: its HTML tags rendered, its apostrophes and quotes as they are
+    hprc256_help_text_shown = page.evaluate(
+        "() => $('<div>').html(MOTIF_FREQUENCY_SOURCES.HPRC256.helpText).text()")
     page.click("#locus-page-efficient-motifs [data-motif-frequencies-source='HPRC256'] .question")
-    help_popup = page.locator(".ui.popup.visible", has_text="Motifs found in the HPRC256 allele sequences")
+    help_popup = page.locator(".ui.popup.visible", has_text=hprc256_help_text_shown[:40])
     help_popup.wait_for()
-    assert "using this locus's motif, by TRViz for motifs longer than 2bp). Each piece is counted once" \
-        in help_popup.inner_text()
-    assert help_popup.locator("i", has_text="other").count() == 2
+    assert help_popup.inner_text().split() == hprc256_help_text_shown.split()
 
     page.click("#locus-page-efficient-motifs .show-popup")
     full_sequence_popup = page.locator(".ui.popup.visible", has_text="Full sequence")
@@ -740,6 +800,24 @@ def test_search_results_popup_with_a_truncated_motif_fits_in_the_window_and_scro
     page.close()
 
 
+@pytest.mark.parametrize("window_width, expected_scrolling_area_width", [(1400, 500), (800, 360)])
+def test_search_results_popup_is_500px_wide_unless_the_window_is_narrower_than_1080px(
+        site, window_width, expected_scrolling_area_width):
+    """The search results motif popup of a locus with a narrow table is 500px wide inside (about twice Semantic UI's
+    usual popup width), or half the window minus 40px in a window narrower than 1080px, and fits in the window."""
+    page = site["open_page"]("index.html", viewport_size={"width": window_width, "height": 900})
+    add_search_results_motif_cell_to_page(page, {
+        "HPRC256_MotifFrequencies": "CCCTT:9218,CCCTTC:2256,CCTT:76,CCCTC:22,other:581", "HPRC256_NumUniqueMotifs": 4,
+        "HPRC256_NumHaplotypesCountedInMotifFrequencies": 512}, "HPRC256", cell_top=600, cell_left=150)
+    page.click("#motif-test-cell .show-popup")
+    motif_popup = page.locator(".ui.popup.visible")
+    motif_popup.wait_for()
+    assert abs(motif_popup.locator("div").first.bounding_box()["width"] - expected_scrolling_area_width) <= 1
+    motif_popup_box = motif_popup.bounding_box()
+    assert 0 <= motif_popup_box["x"] and motif_popup_box["x"] + motif_popup_box["width"] <= window_width
+    page.close()
+
+
 def test_help_icons_in_a_standard_deviation_popup_open_on_hover(site):
     """The help icons (.nested-help-icon) inside a search results standard deviation popup, which
     initShowPopupsWithNestedHelpIcons also sets up, open their help text when hovered."""
@@ -799,7 +877,7 @@ def test_search_columns_are_defined_and_listed_after_each_other_and_shown_by_def
      ["21:14671542-14671569", "5 motifs"]),
     ("ReferenceRegion,VamosMotifFrequencies,HPRC256_MotifFrequencies",
      ["Interval (hg38)", "Motifs (Vamos)", "Motifs (HPRC256)"], ["21:14671542-14671569", "5 motifs", "6 motifs"]),
-], ids=["link from before the HPRC256 column", "link with both motif columns"])
+], ids=["link naming only the Vamos motif column", "link with both motif columns"])
 def test_search_page_link_naming_the_vamos_column_still_shows_it(site, show_columns, expected_headers,
                                                                    expected_cell_texts):
     """A search page link that names VamosMotifFrequencies shows the "Motifs (Vamos)" column, and the HPRC256 column
@@ -834,10 +912,3 @@ def test_search_page_link_naming_the_vamos_column_still_shows_it(site, show_colu
         assert all(column in selected_columns for column in hprc256_columns)
     else:
         assert not any(column in selected_columns for column in hprc256_columns)
-
-
-def test_no_request_reached_the_network_and_no_page_had_an_error(site):
-    """Only the pages' files and their CDN libraries were fetched, every other request was answered locally, and no
-    page had an uncaught error."""
-    assert not site["requests"]["escaped"], f"Requests reached the network: {site['requests']['escaped']}"
-    assert not site["page_errors"], f"Page errors: {site['page_errors']}"
