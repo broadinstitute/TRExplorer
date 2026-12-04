@@ -4706,11 +4706,12 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // The tables of each summary statistics section, in page order, by the alleles their rows describe: both alleles of
     // every sample, the shorter allele of each sample, and the one allele of each male sample on chrX and chrY. A row's
-    // alleleGroup says which table it is in.
+    // alleleGroup says which table it is in. Each title is shown in bold, followed by what the table is for, if given,
+    // in normal weight.
     const SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP = {
-        allAlleles: 'All alleles',
-        shorterAllele: 'Shorter alleles (for analyzing biallelic expansions)',
-        maleAlleleOnChrXOrY: 'Shorter alleles in males only (for analyzing hemizygous expansions)',
+        allAlleles: { title: 'All alleles' },
+        shorterAllele: { title: 'Shorter alleles', purpose: 'for analyzing biallelic expansions' },
+        maleAlleleOnChrXOrY: { title: 'Shorter alleles in males only', purpose: 'for analyzing hemizygous expansions' },
     }
 
     // The summary statistics table rows of a dataset's shorter alleles and of its male samples' alleles on chrX and chrY,
@@ -4858,14 +4859,14 @@ gtag('config', 'G-6R8FPBQRFH');
             html += `<div style="text-align: center; margin-bottom: 15px;"><span style="font-weight: bold">Allele Frequency Distribution Summary Statistics: ${section.title}</span></div>`
 
             // One table per allele group that has rows: the all-alleles table always, since it lists the datasets with no data
-            for (const [alleleGroup, title] of Object.entries(SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP)) {
+            for (const [alleleGroup, { title, purpose }] of Object.entries(SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP)) {
                 const datasetsInTable = datasetsInSection.filter(dataset => dataset.alleleGroup === alleleGroup)
                 if (alleleGroup !== 'allAlleles' && !datasetsInTable.length) continue
 
                 html += `<div data-allele-group="${alleleGroup}" style="margin-top: 20px;">`
                 // The key to the shaded cells is on the right of the first table's title, where it can't run into the
                 // section heading
-                html += `<div style="display: flex; justify-content: space-between; margin-bottom: 6px;"><span style="font-weight: bold;">${title}</span>${alleleGroup === 'allAlleles' ? `<span><span style="display: inline-block; width: 14px; height: 14px; background-color: #e8f4fc; border: 1px solid #888; vertical-align: middle;"></span> = number of repeats</span>` : ''}</div>`
+                html += `<div style="display: flex; justify-content: space-between; margin-bottom: 6px;"><span><b>${title}</b>${purpose ? ` (${purpose})` : ''}</span>${alleleGroup === 'allAlleles' ? `<span><span style="display: inline-block; width: 14px; height: 14px; background-color: #e8f4fc; border: 1px solid #888; vertical-align: middle;"></span> = number of repeats</span>` : ''}</div>`
                 // A fixed layout with the same Dataset column width lines up the number columns of all the tables
                 html += `<table class="ui compact celled table summary-stats-table" style="font-size: 0.95em; margin-top: 0; table-layout: fixed;">`
 
