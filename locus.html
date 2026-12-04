@@ -4668,9 +4668,13 @@ gtag('config', 'G-6R8FPBQRFH');
         totalLength: '#fdebd6',
         expansionHunter: '#fdf7d4',
     }
-    // The order of the summary statistics table's rows: the total length datasets, then the LPS datasets, then the
-    // short-read ExpansionHunter datasets, each group in the order of SUMMARY_STATS_DATASETS
-    const SUMMARY_STATS_MEASURES_IN_TABLE_ORDER = ['totalLength', 'lps', 'expansionHunter']
+    // The summary statistics sections, in page order, each with its own set of tables and the measures of the datasets
+    // it shows, in row order (each measure's datasets in the order of SUMMARY_STATS_DATASETS). ExpansionHunter
+    // estimates the repeat count across the whole locus, so the short-read datasets are in the total length section.
+    const SUMMARY_STATS_SECTIONS = [
+        { title: 'Total Allele Length', measures: ['totalLength', 'expansionHunter'] },
+        { title: 'Longest Pure Segment (LPS)', measures: ['lps'] },
+    ]
 
     // The datasets that also have a row in the shorter-allele summary statistics table and in the table of the male
     // samples' alleles on chrX and chrY, from their ShortAllele* and HemiAllele* columns
@@ -4700,13 +4704,13 @@ gtag('config', 'G-6R8FPBQRFH');
         { prefix: 'TenK10K_', name: 'TenK10K Phase 1', measure: 'expansionHunter', description: '1,925 short-read genomes from TenK10K genotyped using ExpansionHunter' },
     ]
 
-    // The summary statistics tables, in page order, by the alleles their rows describe: both alleles of every sample, the
-    // shorter allele of each sample, and the one allele of each male sample on chrX and chrY. A row's alleleGroup says
-    // which table it is in.
+    // The tables of each summary statistics section, in page order, by the alleles their rows describe: both alleles of
+    // every sample, the shorter allele of each sample, and the one allele of each male sample on chrX and chrY. A row's
+    // alleleGroup says which table it is in.
     const SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP = {
         allAlleles: 'All alleles',
-        shorterAllele: 'Shorter allele',
-        maleAlleleOnChrXOrY: 'Shorter allele in males only',
+        shorterAllele: 'Shorter alleles (for analyzing biallelic expansions)',
+        maleAlleleOnChrXOrY: 'Shorter alleles in males only (for analyzing hemizygous expansions)',
     }
 
     // The summary statistics table rows of a dataset's shorter alleles and of its male samples' alleles on chrX and chrY,
@@ -4817,7 +4821,7 @@ gtag('config', 'G-6R8FPBQRFH');
         const useIntervalRows = Array.isArray(hprc256IntervalRows) && hprc256IntervalRows.length > 0
         const showIntervalInName = useIntervalRows && hprc256IntervalRows.length > 1
         // Each dataset (HPRC256:LPS as one row per interval when there are interval rows) followed by its shorter-allele
-        // and hemizygous rows, then sorted by measure
+        // and hemizygous rows
         // The shorter-allele and hemizygous rows carry the label of the row their values come from: the AoU2High LPS
         // row's variation cluster, or, in the one row per interval layout, the HPRC256_NarrowestInterval row.
         const buildDatasetRows = (dataset) => {
@@ -4833,9 +4837,7 @@ gtag('config', 'G-6R8FPBQRFH');
                 ? [intervalDatasetRow, ...buildShortAndHemizygousAlleleDatasetRows(dataset, row, intervalDatasetRow.name)]
                 : [intervalDatasetRow])
         }
-        const datasets = SUMMARY_STATS_DATASETS.flatMap(buildDatasetRows).sort(
-            (a, b) => SUMMARY_STATS_MEASURES_IN_TABLE_ORDER.indexOf(a.measure) -
-                      SUMMARY_STATS_MEASURES_IN_TABLE_ORDER.indexOf(b.measure))
+        const datasets = SUMMARY_STATS_DATASETS.flatMap(buildDatasetRows)
 
         // Check if any dataset has Stdev data. Read from sourceRow when present
         // (per-interval mode), otherwise from the catalog row.
@@ -4846,58 +4848,67 @@ gtag('config', 'G-6R8FPBQRFH');
             return ''
         }
 
-        let html = `<div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">`
-        html += `<div style="position: relative; margin-bottom: 15px;"><div style="text-align: center;"><span style="font-weight: bold">Allele Frequency Distribution Summary Statistics</span></div><div style="position: absolute; right: 0; top: 0;"><span style="display: inline-block; width: 14px; height: 14px; background-color: #e8f4fc; border: 1px solid #888; vertical-align: middle;"></span> = number of repeats</div></div>`
+        let html = ''
+        // Every section is shown once the locus has any data, since its all-alleles table lists the datasets with no data
+        for (const section of SUMMARY_STATS_SECTIONS) {
+            const datasetsInSection = datasets.filter(dataset => section.measures.includes(dataset.measure)).sort(
+                (a, b) => section.measures.indexOf(a.measure) - section.measures.indexOf(b.measure))
 
-        // One table per allele group that has rows: the all-alleles table always, since it lists the datasets with no data
-        for (const [alleleGroup, title] of Object.entries(SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP)) {
-            const datasetsInTable = datasets.filter(dataset => dataset.alleleGroup === alleleGroup)
-            if (alleleGroup !== 'allAlleles' && !datasetsInTable.length) continue
+            html += `<div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">`
+            html += `<div style="text-align: center; margin-bottom: 15px;"><span style="font-weight: bold">Allele Frequency Distribution Summary Statistics: ${section.title}</span></div>`
 
-            html += `<div data-allele-group="${alleleGroup}" style="margin-top: 20px;">`
-            html += `<div style="font-weight: bold; margin-bottom: 6px;">${title}</div>`
-            // A fixed layout with the same Dataset column width lines up the number columns of the three tables
-            html += `<table class="ui compact celled table summary-stats-table" style="font-size: 0.95em; margin-top: 0; table-layout: fixed;">`
+            // One table per allele group that has rows: the all-alleles table always, since it lists the datasets with no data
+            for (const [alleleGroup, title] of Object.entries(SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP)) {
+                const datasetsInTable = datasetsInSection.filter(dataset => dataset.alleleGroup === alleleGroup)
+                if (alleleGroup !== 'allAlleles' && !datasetsInTable.length) continue
 
-            // Header row. Each statistic's header and cells carry data-summary-stats-column, and each dataset name cell
-            // the summary-stats-dataset-cell class, so that hovering over them highlights the column or the row
-            html += `<thead><tr><th style="width: 48%;">Dataset</th>`
-            for (const col of SUMMARY_STATS_COLUMNS) {
-                html += `<th data-summary-stats-column="${col.suffix}" style="text-align: center;${col.headerWidth ? ` width: ${col.headerWidth};` : ''}">${col.header}</th>`
-            }
-            html += `</tr></thead>`
+                html += `<div data-allele-group="${alleleGroup}" style="margin-top: 20px;">`
+                // The key to the shaded cells is on the right of the first table's title, where it can't run into the
+                // section heading
+                html += `<div style="display: flex; justify-content: space-between; margin-bottom: 6px;"><span style="font-weight: bold;">${title}</span>${alleleGroup === 'allAlleles' ? `<span><span style="display: inline-block; width: 14px; height: 14px; background-color: #e8f4fc; border: 1px solid #888; vertical-align: middle;"></span> = number of repeats</span>` : ''}</div>`
+                // A fixed layout with the same Dataset column width lines up the number columns of all the tables
+                html += `<table class="ui compact celled table summary-stats-table" style="font-size: 0.95em; margin-top: 0; table-layout: fixed;">`
 
-            // Data rows
-            html += `<tbody>`
-            const unavailableDatasets = []
-            for (const dataset of datasetsInTable) {
-                const sourceRow = dataset.sourceRow || row
-                if (!datasetHasStdev(dataset)) {
-                    unavailableDatasets.push(dataset.name)
-                    continue
-                }
-
-                html += `<tr>`
-                html += `<td class="summary-stats-dataset-cell" style="background-color: ${SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE[dataset.measure]};"><b style="white-space: nowrap;">${describeDatasetWithItsVariationCluster(dataset, sourceRow)}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
+                // Header row. Each statistic's header and cells carry data-summary-stats-column, and each dataset name cell
+                // the summary-stats-dataset-cell class, so that hovering over them highlights the column or the row
+                html += `<thead><tr><th style="width: 48%;">Dataset</th>`
                 for (const col of SUMMARY_STATS_COLUMNS) {
-                    const value = sourceRow[dataset.prefix + col.suffix]
-                    const bgStyle = col.highlight ? 'background-color: #e8f4fc;' : ''
-                    html += `<td data-summary-stats-column="${col.suffix}" style="text-align: center; ${bgStyle}">${col.format(value)}</td>`
+                    html += `<th data-summary-stats-column="${col.suffix}" style="text-align: center;${col.headerWidth ? ` width: ${col.headerWidth};` : ''}">${col.header}</th>`
                 }
-                html += `</tr>`
+                html += `</tr></thead>`
+
+                // Data rows
+                html += `<tbody>`
+                const unavailableDatasets = []
+                for (const dataset of datasetsInTable) {
+                    const sourceRow = dataset.sourceRow || row
+                    if (!datasetHasStdev(dataset)) {
+                        unavailableDatasets.push(dataset.name)
+                        continue
+                    }
+
+                    html += `<tr>`
+                    html += `<td class="summary-stats-dataset-cell" style="background-color: ${SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE[dataset.measure]};"><b style="white-space: nowrap;">${describeDatasetWithItsVariationCluster(dataset, sourceRow)}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
+                    for (const col of SUMMARY_STATS_COLUMNS) {
+                        const value = sourceRow[dataset.prefix + col.suffix]
+                        const bgStyle = col.highlight ? 'background-color: #e8f4fc;' : ''
+                        html += `<td data-summary-stats-column="${col.suffix}" style="text-align: center; ${bgStyle}">${col.format(value)}</td>`
+                    }
+                    html += `</tr>`
+                }
+
+                // Add row for unavailable datasets
+                if (unavailableDatasets.length > 0) {
+                    const numCols = SUMMARY_STATS_COLUMNS.length + 1
+                    html += `<tr><td colspan="${numCols}" style="text-align: left; color: #686868;">${unavailableDatasets.map(name => `<b>${name}</b>`).join(', ')} data is not available for this locus</td></tr>`
+                }
+
+                html += `</tbody></table>`
+                html += `</div>`
             }
 
-            // Add row for unavailable datasets
-            if (unavailableDatasets.length > 0) {
-                const numCols = SUMMARY_STATS_COLUMNS.length + 1
-                html += `<tr><td colspan="${numCols}" style="text-align: left; color: #686868;">${unavailableDatasets.map(name => `<b>${name}</b>`).join(', ')} data is not available for this locus</td></tr>`
-            }
-
-            html += `</tbody></table>`
             html += `</div>`
         }
-
-        html += `</div>`
         return html
     }
 
