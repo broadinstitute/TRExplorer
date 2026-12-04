@@ -26,10 +26,11 @@ from str_analysis.utils.misc_utils import parse_interval
 from str_analysis.utils.canonical_repeat_unit import compute_canonical_motif
 from str_analysis.utils.eh_catalog_utils import get_variant_catalog_iterator
 from str_analysis.utils.file_utils import tee_stdout_and_stderr_to_log_file
-from bigquery_loader_utils import compute_interval_span, compute_reference_lps_repeat_count_in_interval, \
+from bigquery_loader_utils import compute_hprc256_reference_lps_repeat_count, compute_interval_span, \
     create_or_replace_keep_best_non_overlapping_loci_function, get_garg_2019_and_2020_column_values, \
     get_tanudisastro_2024_column_values, get_zhang_2025_column_values, parse_all_samples_distribution_column, \
-    parse_hprc256_motif_frequencies_tsv, read_lookup_json
+    parse_asm305_motif_frequencies_tsv, parse_hprc256_motif_frequencies_tsv, \
+    read_hprc256_reference_allele_trgt_lps_values, read_lookup_json
 from global_constants import MAIN_BIGQUERY_TABLE_COLUMNS, SPLICEAI_COLUMN_NAMES
 from stdev_rank_by_motif import compute_stdev_rank_percentile, rank_stdev_among_loci_with_the_same_motif
 
@@ -82,6 +83,18 @@ parser.add_argument("--hprc256-motif-frequencies-tsv",
                          "../data-prep/hprc-lps/compute_HPRC256_motif_frequencies_by_locus_from_TRViz_decompositions.py. "
                          "The row at each locus's HPRC256_NarrowestInterval is loaded into the HPRC256_MotifFrequencies, "
                          "HPRC256_NumUniqueMotifs and HPRC256_NumHaplotypesCountedInMotifFrequencies columns.")
+parser.add_argument("--hprc256-reference-allele-trgt-lps-tsv",
+                    default="../data-prep/hprc-lps_2026-05-19/HPRC256_reference_allele_trgt_lps_values_that_differ_from_the_strict_lps.tsv.gz",
+                    help="The trgt-lps values of the HPRC256 reference alleles that differ from the largest number of "
+                         "consecutive copies of the motif, per LocusId and TRGT interval, from ../data-prep/hprc-lps/"
+                         "compare_trgt_lps_values_to_lps_recomputed_from_HPRC256_allele_sequences.py. Used for "
+                         "HPRC256_ReferenceLPSRepeatCount (see bigquery_loader_utils.compute_hprc256_reference_lps_repeat_count).")
+parser.add_argument("--asm305-motif-frequencies-tsv",
+                    default="../data-prep/assemblies/Asm305_data_for_each_locus_page/Asm305_motif_frequencies_by_locus.tsv.gz",
+                    help="Asm305 motif counts per LocusId, from ../data-prep/assemblies/"
+                         "combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py. Loaded "
+                         "into the Asm305_MotifFrequencies, Asm305_NumUniqueMotifs and "
+                         "Asm305_NumHaplotypesCountedInMotifFrequencies columns.")
 parser.add_argument("--spliceai-summary-tsv",
                     default=None,
                     help="Per-locus SpliceAI summary TSV (LocusId plus the SpliceAI_* columns) from "
@@ -501,7 +514,7 @@ def parse_spliceai_summary_tsv(spliceai_summary_tsv):
 # check that files exist
 for name in ("reference_fasta", "tenk10k_tsv", "hprc256_tsv", "hprc256_total_length_tsv", "aou1_tsv", "aou2_mid_tsv",
              "aou2_mid_total_length_tsv", "aou2_high_tsv", "aou2_high_total_length_tsv", "vamos_tsv",
-             "hprc256_motif_frequencies_tsv"):
+             "hprc256_motif_frequencies_tsv", "asm305_motif_frequencies_tsv", "hprc256_reference_allele_trgt_lps_tsv"):
     path = getattr(args, name)
     if path.startswith("http") or path.startswith("gs:"):
         continue
@@ -579,6 +592,11 @@ hprc256_narrowest_interval_by_locus = {
 # pure segment (LPS) statistics
 hprc256_motif_frequencies_lookup = parse_hprc256_motif_frequencies_tsv(
     args.hprc256_motif_frequencies_tsv, hprc256_narrowest_interval_by_locus)
+
+hprc256_reference_allele_trgt_lps_values = read_hprc256_reference_allele_trgt_lps_values(
+    args.hprc256_reference_allele_trgt_lps_tsv)
+
+asm305_motif_frequencies_lookup = parse_asm305_motif_frequencies_tsv(args.asm305_motif_frequencies_tsv)
 
 if args.hprc256_purity_stratified_tsv:
     purity_lookup = parse_all_samples_distribution_column(
@@ -1130,11 +1148,15 @@ for record_i, record in tqdm.tqdm(enumerate(catalog), unit=" records", unit_scal
             record["HPRC256_NarrowestInterval"] = narrowest
             # The reference allele's value on the HPRC256 LPS histograms, measured in the same interval as them.
             # chrom_fasta_obj holds this locus's chromosome, which is also the interval's.
-            record["HPRC256_ReferenceLPSRepeatCount"] = compute_reference_lps_repeat_count_in_interval(
-                chrom_fasta_obj, narrowest, record["LocusId"].split("-")[-1])
+            record["HPRC256_ReferenceLPSRepeatCount"] = compute_hprc256_reference_lps_repeat_count(
+                chrom_fasta_obj, narrowest, record["LocusId"], hprc256_reference_allele_trgt_lps_values)
             if record["LocusId"] in hprc256_motif_frequencies_lookup:
                 counters["rows_with_hprc256_motif_frequencies"] += 1
                 record.update(hprc256_motif_frequencies_lookup[record["LocusId"]])
+
+    if record["LocusId"] in asm305_motif_frequencies_lookup:
+        counters["rows_with_asm305_motif_frequencies"] += 1
+        record.update(asm305_motif_frequencies_lookup[record["LocusId"]])
 
     if record["LocusId"] in hprc256_total_length_lookup:
         counters["rows_with_hprc256_total_length_data"] += 1

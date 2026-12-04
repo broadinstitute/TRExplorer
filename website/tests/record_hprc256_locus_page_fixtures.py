@@ -118,12 +118,14 @@ def record_page(browser, page_url, perform_page_actions, lookup_service_response
         if host in HOSTS_ALLOWED_TO_REACH_THE_NETWORK:
             route.continue_()
         elif host.endswith("run.app"):
-            locus_id = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query).get("locusId", [""])[0]
-            if locus_id in lookup_service_responses:
+            query_parameters = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query)
+            locus_id = query_parameters.get("locusId", [""])[0]
+            # The fixtures hold the HPRC256 answers, to requests without a source parameter
+            if locus_id in lookup_service_responses and "source" not in query_parameters:
                 route.fulfill(status=200, content_type="application/json",
                               body=json.dumps(lookup_service_responses[locus_id]))
             else:
-                problems.append(f"aborted a lookup service request for a LocusId with no fixture: {request.url}")
+                problems.append(f"aborted a lookup service request with no HPRC256 fixture: {request.url}")
                 route.abort()
         elif host.endswith("cloudfunctions.net"):
             if request.method != "POST" or urllib.parse.urlparse(request.url).path != "/query_db":

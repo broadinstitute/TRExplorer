@@ -11,7 +11,8 @@ import re
 import ijson
 from google.cloud import bigquery
 
-from global_constants import HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS
+from global_constants import ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, \
+    MAIN_BIGQUERY_TABLE_COLUMNS
 
 PROJECT_ID = "cmg-analysis"
 DATASET_ID = "tandem_repeat_explorer"
@@ -608,10 +609,50 @@ def parse_hprc256_motif_frequencies_tsv(tsv_path, narrowest_interval_by_locus):
     return motif_frequencies_by_locus
 
 
+def parse_asm305_motif_frequencies_tsv(tsv_path):
+    """Returns each locus's Asm305 motif frequency columns.
+
+    The TSV, written by ../data-prep/assemblies/combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py
+    concatenate-chromosomes, has the columns LocusId and ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, and one row per locus
+    with at least one counted motif piece. Its counts cover the locus's own interval.
+
+    Args:
+        tsv_path (str): the gzipped TSV
+
+    Returns:
+        dict: LocusId -> {column name: value} for the columns in ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, with ints for
+            Asm305_NumUniqueMotifs and Asm305_NumHaplotypesCountedInMotifFrequencies
+
+    Raises:
+        SystemExit: if the header is not exactly LocusId and ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, or if a LocusId
+            appears more than once
+    """
+    expected_header = ["LocusId"] + ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES
+    motif_frequencies_column, num_unique_motifs_column, num_haplotypes_column = ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES
+    print(f"Parsing Asm305 motif frequencies from {tsv_path}")
+    motif_frequencies_by_locus = {}
+    with gzip.open(os.path.expanduser(tsv_path), "rt") as f:
+        header = f.readline().rstrip("\n").split("\t")
+        if header != expected_header:
+            raise SystemExit(f"The header of {tsv_path} is {header}, but should be {expected_header}")
+        for line in f:
+            locus_id, motif_frequencies, num_unique_motifs, num_haplotypes = line.rstrip("\n").split("\t")
+            if locus_id in motif_frequencies_by_locus:
+                raise SystemExit(f"{tsv_path} has more than one row for LocusId {locus_id}")
+            motif_frequencies_by_locus[locus_id] = {
+                motif_frequencies_column: motif_frequencies,
+                num_unique_motifs_column: int(num_unique_motifs),
+                num_haplotypes_column: int(num_haplotypes),
+            }
+    print(f"Read {len(motif_frequencies_by_locus):,d} rows from {tsv_path}")
+    return motif_frequencies_by_locus
+
+
 def compute_longest_pure_segment_repeat_count(sequence, motif):
     """Returns the longest pure segment (LPS) of a motif in a sequence: the largest number of consecutive copies of the
-    motif, starting at any position. This is how trgt-lps measures each allele of the HPRC256 data. Case is ignored,
-    since the reference genome writes repeats in lowercase.
+    motif, starting at any position. trgt-lps, which measured the HPRC256 alleles, gives this count for most alleles
+    but not all (see compute_hprc256_reference_lps_repeat_count). Case is ignored, since the reference genome writes
+    repeats in lowercase.
 
     Args:
         sequence (str): the sequence to search
@@ -622,16 +663,19 @@ def compute_longest_pure_segment_repeat_count(sequence, motif):
     """
     sequence = sequence.upper()
     motif = motif.upper()
+    if not motif:
+        return 0
     motif_size = len(motif)
+    # Visits only the positions where the motif occurs: the run that ends with the copy at a position is one longer
+    # than the run that ends with the copy just before it
+    run_length_ending_at_position = {}
     longest_run = 0
-    for offset in range(motif_size):
-        run = 0
-        for i in range(offset, len(sequence) - motif_size + 1, motif_size):
-            if sequence[i:i + motif_size] == motif:
-                run += 1
-                longest_run = max(longest_run, run)
-            else:
-                run = 0
+    position = sequence.find(motif)
+    while position != -1:
+        run_length = run_length_ending_at_position.get(position - motif_size, 0) + 1
+        run_length_ending_at_position[position] = run_length
+        longest_run = max(longest_run, run_length)
+        position = sequence.find(motif, position + 1)
     return longest_run
 
 
@@ -648,3 +692,45 @@ def compute_reference_lps_repeat_count_in_interval(chrom_sequence, interval, mot
     """
     start_0based, end_1based = map(int, interval.split(":", 1)[1].split("-"))
     return compute_longest_pure_segment_repeat_count(chrom_sequence[start_0based:end_1based], motif)
+
+
+def read_hprc256_reference_allele_trgt_lps_values(tsv_path):
+    """Returns {(LocusId, interval): the trgt-lps value of the reference allele} from the TSV that
+    data-prep/hprc-lps/compare_trgt_lps_values_to_lps_recomputed_from_HPRC256_allele_sequences.py writes, which lists
+    only the (LocusId, interval) pairs where that value differs from compute_longest_pure_segment_repeat_count's.
+    """
+    reference_allele_trgt_lps_values = {}
+    with gzip.open(os.path.expanduser(tsv_path), "rt") as tsv_file:
+        header = next(tsv_file).rstrip("\n").split("\t")
+        if header != ["LocusId", "interval", "reference_allele_strict_lps", "reference_allele_trgt_lps"]:
+            raise SystemExit(f"Unexpected header in {tsv_path}: {header}")
+        for line in tsv_file:
+            locus_id, interval, _, trgt_lps_value = line.rstrip("\n").split("\t")
+            reference_allele_trgt_lps_values[(locus_id, interval)] = int(trgt_lps_value)
+    print(f"Read {len(reference_allele_trgt_lps_values):,d} rows from {tsv_path}")
+    return reference_allele_trgt_lps_values
+
+
+def compute_hprc256_reference_lps_repeat_count(chrom_sequence, interval, locus_id, reference_allele_trgt_lps_values):
+    """Returns HPRC256_ReferenceLPSRepeatCount: the reference allele's value on the HPRC256 LPS histograms of a locus.
+
+    The histograms count trgt-lps values, so this is the trgt-lps value of the HPRC256 samples that carry the
+    reference allele at the interval. trgt-lps gives most alleles the largest number of consecutive copies of the motif
+    (compute_longest_pure_segment_repeat_count), but it joins two long runs across a small interruption, leaves out a
+    copy followed by an extra base, and counts some short runs as 0, so reference_allele_trgt_lps_values holds the
+    reference alleles whose trgt-lps value differs from that count. Every other locus, including one where no sample
+    carries the reference allele, gets the count from the reference sequence.
+
+    Args:
+        chrom_sequence (str): the reference sequence of the interval's chromosome
+        interval (str): "{chrom}:{start_0based}-{end_1based}", as in HPRC256_NarrowestInterval
+        locus_id (str): the LocusId, e.g. "4-93448788-93448861-CCCTT"
+        reference_allele_trgt_lps_values (dict): from read_hprc256_reference_allele_trgt_lps_values
+
+    Returns:
+        int: the number of copies
+    """
+    trgt_lps_value = reference_allele_trgt_lps_values.get((locus_id, interval))
+    if trgt_lps_value is not None:
+        return trgt_lps_value
+    return compute_reference_lps_repeat_count_in_interval(chrom_sequence, interval, locus_id.split("-")[-1])

@@ -517,6 +517,7 @@ gtag('config', 'G-6R8FPBQRFH');
         AoU1_OE_LengthPercentile: `Observed / Expected TR length metric from the TR constraint model described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>], displayed as a percentile rank relative to all other TR loci in the catalog`,
         VamosMotifFrequencies: 'Different motifs detected at this locus by the Vamos v2.1 pipeline when applied to 94 HPRC assemblies. Motifs that would show as less than 0.2% are counted together as <i>other</i>, and not in the number of motifs.',
         HPRC256_MotifFrequencies: MOTIF_FREQUENCY_SOURCES.HPRC256.helpText,
+        Asm305_MotifFrequencies: MOTIF_FREQUENCY_SOURCES.Asm305.helpText,
         FlanksAndLocusMappability: 'UCSC 36-mer mappability scores averaged across the TR locus and ± 150bp of its flanking sequences<br /><br /><b>Range:</b> 0 to 1',
 
         // UI-only columns (not in BigQuery schema)
@@ -645,6 +646,8 @@ gtag('config', 'G-6R8FPBQRFH');
         'hprc256_decomposed_alleles_sort_column': 'hprc256dasc',
         'hprc256_decomposed_alleles_sort_direction': 'hprc256dasd',
         'hprc256_selected_sample_ids': 'hprc256ssi',
+        // 'source' is the alias of sourceCatalog
+        'allele_sequences_source': 'alleleSource',
     }
 
     // Reverse mapping from URL param names to internal state names
@@ -3041,6 +3044,16 @@ gtag('config', 'G-6R8FPBQRFH');
             getRequiredColumns: () => ['HPRC256_NumUniqueMotifs', 'HPRC256_MotifFrequencies',
                                        'HPRC256_NumHaplotypesCountedInMotifFrequencies'],
         },
+        Asm305_MotifFrequencies: {
+            displayName: 'Motifs (Asm305)',
+            defaultSortDirection: 'DESC',
+            helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['Asm305_MotifFrequencies'],
+            getValue: (row) => computeMotifFrequenciesSearchResultsCellHtml(row, MOTIF_FREQUENCY_SOURCES.Asm305),
+            getSortColumns: () => ['Asm305_NumUniqueMotifs', 'Asm305_MotifFrequencies'],
+            // The number of haplotypes is shown in the popup's "Source: Asm305 (N haplotypes)" caption
+            getRequiredColumns: () => ['Asm305_NumUniqueMotifs', 'Asm305_MotifFrequencies',
+                                       'Asm305_NumHaplotypesCountedInMotifFrequencies'],
+        },
         FlanksAndLocusMappability: {
             displayName: 'Mappability',
             defaultSortDirection: 'DESC',
@@ -3449,6 +3462,45 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // ----- HPRC256 decomposed-allele rendering -----
 
+    // The sources of the allele sequences that the section can show, by the value of the page state's
+    // allele_sequences_source (URL alias alleleSource) that selects each. HPRC256, the default, is '' so that it isn't
+    // written to the URL. For each source:
+    //   name: the name in the section's heading and in its Source dropdown
+    //   intervalLabel: the label of the line that names the interval of the allele sequences, with a link to it in IGV
+    //   describeUniqueAlleles: (numUniqueAlleles) => the start of the sentence above the legend, given the number of
+    //       unique alleles that at least one haplotype carries
+    //   fetchDecomposedAllelesRow: (locusId, hprc256Interval) => a promise of the row that renderDecomposedAllelesSection
+    //       reads (see buildHprc256DecomposedAllelesRowFromLocusData), or of null when the source has no allele sequences
+    //       at the locus. hprc256Interval is the HPRC256 interval the section would show, or null when there is none.
+    const ALLELE_SEQUENCES_SOURCES = {
+        '': {
+            name: 'HPRC256',
+            intervalLabel: 'TRGT genotyped interval',
+            describeUniqueAlleles: (numUniqueAlleles) =>
+                `TRGT reported ${numUniqueAlleles} unique allele${numUniqueAlleles === 1 ? '' : 's'} at this locus`,
+            fetchDecomposedAllelesRow: async (locusId, hprc256Interval) => hprc256Interval
+                ? buildHprc256DecomposedAllelesRowFromLocusData(
+                    await fetchHprc256LocusDataFromLookupService(locusId), hprc256Interval)
+                : null,
+        },
+        [ASM305_LOOKUP_SERVICE_SOURCE]: {
+            name: 'Asm305',
+            intervalLabel: 'Catalog locus',
+            describeUniqueAlleles: (numUniqueAlleles) =>
+                `The Asm305 assemblies have ${numUniqueAlleles} unique allele${numUniqueAlleles === 1 ? '' : 's'} at this locus`,
+            // The Asm305 allele sequences are those of the locus itself, whichever HPRC256 interval the page shows
+            fetchDecomposedAllelesRow: async (locusId) => buildHprc256DecomposedAllelesRowFromLocusData(
+                await fetchAsm305LocusDataFromLookupService(locusId), null),
+        },
+    }
+
+    // The source of allele sequences selected in the page state (a key of ALLELE_SEQUENCES_SOURCES), HPRC256 for any
+    // value that names no source
+    const getSelectedAlleleSequencesSource = () => {
+        const pageStateValue = GLOBAL_PAGE_STATE['allele_sequences_source']
+        return Object.hasOwn(ALLELE_SEQUENCES_SOURCES, pageStateValue) ? pageStateValue : ''
+    }
+
     // State of the allele sequences section. renderDecomposedAllelesSection resets it for each locus.
     const DECOMPOSED_ALLELES_STATE = {
         alleles: [],            // parsed { seq, count, isRef, skipReason, motifUnits, alleleSequenceRowId } records
@@ -3458,7 +3510,16 @@ gtag('config', 'G-6R8FPBQRFH');
         sortColumn: null,       // null = default order (input order = by count desc)
         sortDirection: null,    // 'ASC' | 'DESC' | null
         sequenceMode: 'boxes',  // 'boxes' | 'dotted' | 'collapsed'
+        source: '',             // the key in ALLELE_SEQUENCES_SOURCES of the source whose allele sequences are shown
+        // What the repeat units of each sequence cell not drawn yet are drawn from ({motifUnits, colorMap, mode}), by the
+        // id in the cell's placeholder (see renderAlleleSequenceCell and observeCompositionPlaceholders)
+        compositionByPlaceholderId: new Map(),
+        numCompositionPlaceholders: 0,  // the number of placeholders made so far, which gives each new one its id
     }
+
+    // Whether the section shows Asm305 allele sequences, whose rows hold no HPRC256 samples, so that the HPRC256 sample
+    // selection neither highlights them nor selects samples from them
+    const areAsm305AlleleSequencesShown = () => DECOMPOSED_ALLELES_STATE.source === ASM305_LOOKUP_SERVICE_SOURCE
 
     const DECOMPOSED_ALLELES_PAGE_SIZE = 100
     const MAX_BOXES_PER_ALLELE = 500  // hard cap on visible blocks per allele, applied only in 'collapsed' mode
@@ -3561,44 +3622,75 @@ gtag('config', 'G-6R8FPBQRFH');
         }
     }
 
-    // Loading placeholder for the HPRC256 Allele Sequences section, shown while the
-    // (sometimes slow) fetch of the locus's per-sample data from the lookup service runs.
-    const alleleSequencesLoadingHtml = () => `
+    // Loading placeholder for the Allele Sequences section, under the heading of a source (a key of
+    // ALLELE_SEQUENCES_SOURCES, by default the selected one), shown while the (sometimes slow) fetch of the locus's data
+    // from the lookup service runs.
+    const alleleSequencesLoadingHtml = (source = getSelectedAlleleSequencesSource()) => `
         <div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">
-            <h3 style="margin:0 0 12px 0;">HPRC256 Allele Sequences</h3>
+            <h3 style="margin:0 0 12px 0;">${ALLELE_SEQUENCES_SOURCES[source].name} Allele Sequences</h3>
             <div class="loading-indicator"><div class="ui small active inline loader"></div><span>Loading allele sequences&hellip;</span></div>
         </div>`
 
-    // Each call of fetchAndRenderDecomposedAlleles gets the next id, and only the latest call updates the section, so a
-    // slow response for an interval the user has since switched away from can't replace the current interval's sequences
-    let latestDecomposedAllelesRequestId = 0
+    // The latest call of fetchAndRenderDecomposedAlleles that may update the section: {locusId, hprc256Interval}. Only
+    // that call updates it, so that a slow response for a locus, interval or source the user has since moved away from
+    // can't replace what the section shows now. A change of the Source dropdown repeats the call with these arguments.
+    let latestDecomposedAllelesRequest = {locusId: null, hprc256Interval: null}
 
-    // Renders the HPRC256 Allele Sequences section of a locus for one of its intervals, from the locus's per-sample data
-    // from the HPRC256 locus lookup service (see buildHprc256DecomposedAllelesRowFromLocusData). The section is left
-    // empty when that interval has no allele sequences.
-    const fetchAndRenderDecomposedAlleles = async (locusId, interval) => {
-        const requestId = ++latestDecomposedAllelesRequestId
-        if (!locusId || !interval) {
-            // No interval to show (e.g. a locus with no HPRC256 data): render nothing
-            $('#locus-page-allele-sequences').html('')
+    // Renders the Allele Sequences section of a locus from the source selected in the page state (see
+    // getSelectedAlleleSequencesSource): the HPRC256 allele sequences at hprc256Interval, or the Asm305 allele sequences
+    // of the locus itself, from the HPRC256 locus lookup service. When the selected source has no allele sequences at
+    // the locus, those of the other source are shown, and the Source dropdown says that the selected one has none (so
+    // a locus with no HPRC256 allele sequences opens on Asm305). The section is left empty when neither source has
+    // any, and when a fetch fails.
+    //
+    // Args:
+    //   locusId: the LocusId
+    //   hprc256Interval: the HPRC256 interval whose allele sequences to show, or null when the locus has none
+    const fetchAndRenderDecomposedAlleles = async (locusId, hprc256Interval) => {
+        const sectionEl = $('#locus-page-allele-sequences')
+        const selectedSource = getSelectedAlleleSequencesSource()
+        // The Asm305 allele sequences don't depend on the HPRC256 interval, so while the section shows this locus's
+        // Asm305 allele sequences, a new interval (from the charts' interval selector) only replaces the one kept for a
+        // switch back to HPRC256, and the section stays as it is
+        const shownSectionEl = sectionEl.children('[data-allele-sequences-source]')
+        if (selectedSource === ASM305_LOOKUP_SERVICE_SOURCE
+                && shownSectionEl.attr('data-allele-sequences-source') === ASM305_LOOKUP_SERVICE_SOURCE
+                && shownSectionEl.attr('data-locus-id') === locusId) {
+            latestDecomposedAllelesRequest.hprc256Interval = hprc256Interval
             return
         }
+        const request = {locusId, hprc256Interval}
+        latestDecomposedAllelesRequest = request
+        if (!locusId) {
+            sectionEl.html('')
+            return
+        }
+        const sourcesInOrderOfPreference = [selectedSource,
+            ...Object.keys(ALLELE_SEQUENCES_SOURCES).filter(source => source !== selectedSource)]
+        // A locus with no HPRC256 interval has no HPRC256 allele sequences, which the Source dropdown says even when the
+        // section shows Asm305 without trying HPRC256 first (HPRC256's key in ALLELE_SEQUENCES_SOURCES is '')
+        const sourcesWithoutAlleleSequences = new Set(hprc256Interval ? [] : [''])
         try {
-            // Show a loading indicator while the (sometimes slow) fetch from the lookup service runs.
-            $('#locus-page-allele-sequences').html(alleleSequencesLoadingHtml())
-            const decomposedAllelesRow = buildHprc256DecomposedAllelesRowFromLocusData(
-                await fetchHprc256LocusDataFromLookupService(locusId), interval)
-            if (requestId !== latestDecomposedAllelesRequestId) return
-            if (!decomposedAllelesRow) {
-                $('#locus-page-allele-sequences').html('')
+            for (const source of sourcesInOrderOfPreference) {
+                // Show a loading indicator while the (sometimes slow) fetch from the lookup service runs
+                sectionEl.html(alleleSequencesLoadingHtml(source))
+                const decomposedAllelesRow = await ALLELE_SEQUENCES_SOURCES[source].fetchDecomposedAllelesRow(
+                    locusId, hprc256Interval)
+                if (request !== latestDecomposedAllelesRequest) return
+                if (!decomposedAllelesRow) {
+                    sourcesWithoutAlleleSequences.add(source)
+                    continue
+                }
+                sectionEl.html(renderDecomposedAllelesSection(
+                    decomposedAllelesRow, locusId, source, sourcesWithoutAlleleSequences))
+                rerenderDecomposedAllelesTable()
                 return
             }
-            $('#locus-page-allele-sequences').html(renderDecomposedAllelesSection(decomposedAllelesRow))
-            rerenderDecomposedAllelesTable()
+            sectionEl.html('')
         } catch (e) {
             // The allele sequences section is optional: on a fetch error, log it and leave the section empty
             console.warn('Decomposed alleles fetch failed:', e)
-            if (requestId === latestDecomposedAllelesRequestId) $('#locus-page-allele-sequences').html('')
+            if (request === latestDecomposedAllelesRequest) sectionEl.html('')
         }
     }
 
@@ -3771,6 +3863,22 @@ gtag('config', 'G-6R8FPBQRFH');
         return `<div style="display:flex; flex-wrap:wrap; align-items:stretch; line-height:0;">${boxParts.join('')}</div>`
     }
 
+    // Build the HTML of an allele's repeat units in the 'dotted' display style: text like "CAG&middot;CAG&middot;CAT".
+    // Each motif unit is colored by its canonical-class color (same map used for the boxes). The parent div's gray
+    // `color` shows through on the &middot; separators between motifs.
+    const renderDottedMotifUnits = (motifUnits, colorMap) => {
+        const parts = motifUnits.map(m => {
+            const color = colorMap[m] || OTHER_MOTIFS_COLOR
+            return `<span style="color:${color}; font-weight:600;">${escapeHtmlText(m)}</span>`
+        })
+        return `<div style="font-family:monospace; font-size:0.85em; overflow-wrap:anywhere; color:#aaa;">${parts.join('&middot;')}</div>`
+    }
+
+    // Build the HTML of an allele's repeat units in a display style ('boxes', 'collapsed' or 'dotted')
+    const renderComposition = (motifUnits, colorMap, mode) => mode === 'dotted'
+        ? renderDottedMotifUnits(motifUnits, colorMap)
+        : renderCompositionBoxes(buildAlleleBlocks(motifUnits, mode), colorMap)
+
     // Build the HTML for the Sequence cell. `mode` controls the form:
     //   'boxes'     — one colored box per repeat unit.
     //   'collapsed' — always RLE; every run is a labeled block.
@@ -3788,26 +3896,19 @@ gtag('config', 'G-6R8FPBQRFH');
             return `<div style="font-style:italic; color:#888;">${escapeHtmlText(note)}</div>
                 <div style="margin-top:4px; font-family:monospace; font-size:0.85em; overflow-wrap:anywhere; color:#333;">${escapeHtmlText(allele.seq)}</div>`
         }
-        if (mode === 'dotted') {
-            // Each motif unit is colored by its canonical-class color (same map used for
-            // the boxes). The parent div's gray `color` shows through on the &middot;
-            // separators between motifs.
-            const parts = allele.motifUnits.map(m => {
-                const color = colorMap[m] || OTHER_MOTIFS_COLOR
-                return `<span style="color:${color}; font-weight:600;">${escapeHtmlText(m)}</span>`
-            })
-            return `<div style="font-family:monospace; font-size:0.85em; overflow-wrap:anywhere; color:#aaa;">${parts.join('&middot;')}</div>`
-        }
-        // 'boxes' or 'collapsed' — same renderer, different block-building strategy.
-        const blocks = buildAlleleBlocks(allele.motifUnits, mode)
-        const blocksHtml = renderCompositionBoxes(blocks, colorMap)
-        // Lazy-render: stash the markup in a data attribute and let
-        // observeCompositionPlaceholders swap it in when the row scrolls into view.
-        return `<div class="allele-composition-placeholder" data-blocks-html="${escapeHtmlText(blocksHtml)}" style="min-height:24px;"></div>`
+        // Lazy-render: keep what the repeat units are drawn from under the placeholder's id, and let
+        // observeCompositionPlaceholders draw them (see renderComposition) when the row scrolls into view. The table's
+        // HTML holds none of them, since an allele can have thousands of repeat units, and those of all rows can be too
+        // long for one string.
+        const state = DECOMPOSED_ALLELES_STATE
+        const placeholderId = ++state.numCompositionPlaceholders
+        state.compositionByPlaceholderId.set(placeholderId, {motifUnits: allele.motifUnits, colorMap, mode})
+        return `<div class="allele-composition-placeholder" data-composition-placeholder-id="${placeholderId}" style="min-height:24px;"></div>`
     }
 
-    // Build the HTML for a single allele <tr> in the table.
-    const renderAlleleTableRow = (allele, totalCalled, colorMap, mode) => {
+    // Build the HTML for the cells of a single allele's row, one per ALLELE_TABLE_COLUMNS column. Also used by the
+    // selected HPRC256 samples' allele sequences table.
+    const renderAlleleTableCells = (allele, totalCalled, colorMap, mode) => {
         const freq = totalCalled > 0 ? (100 * allele.count / totalCalled).toFixed(1) : '0.0'
         const lengthBp = allele.skipReason === 'spanning_del' ? 0 : allele.seq.length
         // Reference rows place the orange badge at the right edge of the Sequence cell.
@@ -3821,14 +3922,16 @@ gtag('config', 'G-6R8FPBQRFH');
             ? `<div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">${seqCell}${refBadge}</div>`
             : seqCell
         const widthFor = key => ALLELE_TABLE_COLUMNS[key].width ? `width:${ALLELE_TABLE_COLUMNS[key].width};` : ''
-        return `<tr data-allele-sequence-row-id="${allele.alleleSequenceRowId}">
-            <td style="padding:8px; vertical-align:top;">${cellContent}</td>
+        return `<td style="padding:8px; vertical-align:top;">${cellContent}</td>
             <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; ${widthFor('size')}">${lengthBp.toLocaleString('en-US')} bp</td>
             <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; ${widthFor('repeats')}">${allele.motifUnits.length}</td>
             <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; color:#666; ${widthFor('fraction')}">${allele.count}/${totalCalled}</td>
-            <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; font-weight:600; color:#333; ${widthFor('percent')}">${freq}%</td>
-        </tr>`
+            <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; font-weight:600; color:#333; ${widthFor('percent')}">${freq}%</td>`
     }
+
+    // Build the HTML for a single allele <tr> in the table.
+    const renderAlleleTableRow = (allele, totalCalled, colorMap, mode) =>
+        `<tr data-allele-sequence-row-id="${allele.alleleSequenceRowId}">${renderAlleleTableCells(allele, totalCalled, colorMap, mode)}</tr>`
 
     // Build the sortable <thead>. The icon reflects the current sort state for the
     // column (neutral / up / down). Click handling is wired in wireDecomposedAllelesHandlers.
@@ -3849,20 +3952,9 @@ gtag('config', 'G-6R8FPBQRFH');
         return `<thead><tr>${cells}</tr></thead>`
     }
 
-    // A table row that stands for the rows of the sort order that the table skips between two rows it shows (see
-    // getVisibleAlleles), so that the shown rows' order isn't misread
-    const renderSkippedAlleleRowsSeparator = (numSkippedRows) => `<tr class="decomposed-alleles-skipped-rows">
-            <td colspan="${Object.keys(ALLELE_TABLE_COLUMNS).length}" style="padding:4px 8px; text-align:center; font-style:italic; color:#888; background:#fafafa;">${numSkippedRows.toLocaleString('en-US')} row${numSkippedRows === 1 ? '' : 's'} not shown</td>
-        </tr>`
-
-    // Assemble the full <table> for the visible alleles (see getVisibleAlleles), with a separator row wherever rows of
-    // the sort order are skipped between two shown ones.
+    // Assemble the full <table> for the visible alleles (see getVisibleAlleles)
     const renderAlleleTable = (visible, totalCalled, colorMap, mode, sortColumn, sortDirection) => {
-        const rowsHtml = visible.map(({allele, sortedIndex}, i) => {
-            const numSkippedRows = sortedIndex - (i > 0 ? visible[i - 1].sortedIndex : -1) - 1
-            return (numSkippedRows > 0 ? renderSkippedAlleleRowsSeparator(numSkippedRows) : '')
-                + renderAlleleTableRow(allele, totalCalled, colorMap, mode)
-        }).join('')
+        const rowsHtml = visible.map(allele => renderAlleleTableRow(allele, totalCalled, colorMap, mode)).join('')
         return `<table class="ui sortable celled table" style="margin:0;">
             ${renderAlleleTableHeader(sortColumn, sortDirection)}
             <tbody>${rowsHtml}</tbody>
@@ -3884,12 +3976,18 @@ gtag('config', 'G-6R8FPBQRFH');
         ).join('')
     }
 
-    // Dropdown above the table that toggles the sequence-column display mode.
-    // When the locus has multiple HPRC256 intervals, the interval selector is
-    // rendered on the same row to the LEFT of "Sequence display:". Both pairs
-    // use the same bold-label / default-select styling as the Population/Sex
-    // row in the polymorphism section so the controls look visually consistent.
-    const renderSequenceModeSelector = (mode) => {
+    // The dropdowns above the table, in one row: the Source dropdown, in which a source found to have no allele
+    // sequences at this locus can't be chosen; when HPRC256 allele sequences are shown at a locus with multiple HPRC256
+    // intervals, the interval selector; and the dropdown that toggles the sequence-column display mode. They use the
+    // same bold-label / default-select styling as the Population/Sex row in the polymorphism section so the controls
+    // look visually consistent.
+    //
+    // Args:
+    //   mode: the sequence-column display mode ('boxes', 'dotted' or 'collapsed')
+    //   shownSource: the key in ALLELE_SEQUENCES_SOURCES of the source whose allele sequences are shown
+    //   sourcesWithoutAlleleSequences: the keys in ALLELE_SEQUENCES_SOURCES of the sources found to have no allele
+    //       sequences at this locus
+    const renderAlleleSequencesSelectors = (mode, shownSource, sourcesWithoutAlleleSequences) => {
         const opts = [
             { value: 'boxes', label: 'Repeat boxes' },
             { value: 'dotted', label: 'Dotted text (e.g. CAG·CAG·CAT)' },
@@ -3898,22 +3996,30 @@ gtag('config', 'G-6R8FPBQRFH');
         const optsHtml = opts.map(o =>
             `<option value="${o.value}"${o.value === mode ? ' selected' : ''}>${o.label}</option>`
         ).join('')
+        const sourceOptionsHtml = Object.entries(ALLELE_SEQUENCES_SOURCES).map(([source, {name}]) => {
+            const hasNoAlleleSequences = sourcesWithoutAlleleSequences.has(source)
+            return `<option value="${source}"${source === shownSource ? ' selected' : ''}${hasNoAlleleSequences ? ' disabled' : ''}>`
+                + `${name}${hasNoAlleleSequences ? ' (no data for this locus)' : ''}</option>`
+        }).join('')
         // The decomp section tracks its own interval, independent of the "above"
         // dropdowns in the Population/Sex rows: changes to the decomp dropdown
         // never propagate upward, but changes to any "above" dropdown sync down
-        // into this one.
+        // into this one. The Asm305 allele sequences have no interval to choose.
         const decompInterval = window.__HPRC256_DECOMP_INTERVAL || GLOBAL_PAGE_STATE['hprc256_interval']
-        const intervalOptions = renderHprc256IntervalOptions(decompInterval)
+        const intervalOptions = shownSource !== ASM305_LOOKUP_SERVICE_SOURCE ? renderHprc256IntervalOptions(decompInterval) : null
         const intervalHtml = intervalOptions
             ? `<label style="display: inline-flex; align-items: center;"><b>Genotyped interval:</b>&nbsp;&nbsp;<select class="hprc256-interval-select hprc256-interval-select-decomp">${intervalOptions}</select></label>`
             : ''
         return `<div style="margin-top: 0.5em; margin-bottom: 10px; display: flex; justify-content: flex-start; align-items: center; gap: 1em; flex-wrap: wrap;">
+            <label style="display: inline-flex; align-items: center;"><b>Source:</b>&nbsp;&nbsp;<select id="decomposed-alleles-source">${sourceOptionsHtml}</select></label>
             ${intervalHtml}
             <label style="display: inline-flex; align-items: center;"><b>Sequence display style:</b>&nbsp;&nbsp;<select id="decomposed-alleles-sequence-mode">${optsHtml}</select></label>
         </div>`
     }
 
-    const renderLegend = ({ colorMap, motifCounts, rankedTop, rankedRare, rareTotal }) => {
+    // The legend of the motif colors. sourceName names the allele sequences' source in the file that the "Other"
+    // entry's popup downloads.
+    const renderLegend = ({ colorMap, motifCounts, rankedTop, rankedRare, rareTotal }, sourceName) => {
         const items = rankedTop.map(m => {
             return `<span style="display:inline-flex; align-items:center; margin:0 12px 4px 0;">
                 <span style="display:inline-block; width:14px; height:14px; background:${colorMap[m]}; margin-right:5px; border:1px solid #ccc;"></span>
@@ -3942,7 +4048,7 @@ gtag('config', 'G-6R8FPBQRFH');
             // the single-quoted data-html attribute below.
             // The counts are of occurrences in the distinct allele sequences, not weighted by how many haplotypes have each
             // (see buildMotifColorMap)
-            const allMotifsTsv = 'motif\toccurrences_in_distinct_HPRC256_alleles\n' + Object.keys(motifCounts)
+            const allMotifsTsv = `motif\toccurrences_in_distinct_${sourceName}_alleles\n` + Object.keys(motifCounts)
                 .sort((a, b) => motifCounts[b] - motifCounts[a] || (a < b ? -1 : a > b ? 1 : 0))
                 .map(m => `${m}\t${motifCounts[m]}`)
                 .join('\n')
@@ -3953,7 +4059,7 @@ gtag('config', 'G-6R8FPBQRFH');
             // column (horizontal scroll) instead of scrolling down. The Download link
             // sits after the columns (full-width, past a blank-line gap) so it appears
             // at the very bottom of the scroll.
-            const popupHtml = `<div style="min-width:240px; max-width:min(90vw, 640px);"><div style="font-size:0.9em; font-weight:700; color:#333; margin-bottom:6px;">Rare motif units</div><div style="max-height:50vh; overflow-y:auto; overflow-x:hidden;"><div style="column-width:${rareColCh}ch; column-gap:18px; font-size:0.9em; line-height:1.5;">${rareHtml}</div><div style="margin-top:1.4em; font-size:0.9em;"><a href="${downloadHref}" download="HPRC256_motif_occurrences_in_distinct_alleles.tsv" style="color:#4183c4; text-decoration:underline;">Download</a></div></div></div>`
+            const popupHtml = `<div style="min-width:240px; max-width:min(90vw, 640px);"><div style="font-size:0.9em; font-weight:700; color:#333; margin-bottom:6px;">Rare motif units</div><div style="max-height:50vh; overflow-y:auto; overflow-x:hidden;"><div style="column-width:${rareColCh}ch; column-gap:18px; font-size:0.9em; line-height:1.5;">${rareHtml}</div><div style="margin-top:1.4em; font-size:0.9em;"><a href="${downloadHref}" download="${sourceName}_motif_occurrences_in_distinct_alleles.tsv" style="color:#4183c4; text-decoration:underline;">Download</a></div></div></div>`
             items.push(`<span class="show-popup action-link" data-position="top center" data-html='${popupHtml}'
                 style="display:inline-flex; align-items:center; margin:0 12px 4px 0;">
                 <span style="display:inline-block; width:14px; height:14px; background:${OTHER_MOTIFS_COLOR}; margin-right:5px; border:1px solid #ccc;"></span>
@@ -3966,16 +4072,11 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     // Helpers for getting the visible alleles and the load-more button HTML.
-    // The visible alleles are the first visibleCount alleles of the sort order, plus any allele past them whose row is
-    // highlighted for the selected HPRC256 samples (at most 2 per sample), each as {allele, sortedIndex}, in sort
-    // order. Loading more raises visibleCount, which fills the gaps before the highlighted rows.
+    // The visible alleles are the first visibleCount alleles of the sort order. The selected HPRC256 samples' allele
+    // sequences past them are listed in the selected samples panel. Loading more raises visibleCount.
     const getVisibleAlleles = () => {
         const state = DECOMPOSED_ALLELES_STATE
-        const highlightedRowIds = findHighlightedHprc256AlleleSequenceRowIds()
-        return sortAlleles(state.alleles, state.sortColumn, state.sortDirection)
-            .map((allele, sortedIndex) => ({allele, sortedIndex}))
-            .filter(({allele, sortedIndex}) =>
-                sortedIndex < state.visibleCount || highlightedRowIds.has(allele.alleleSequenceRowId))
+        return sortAlleles(state.alleles, state.sortColumn, state.sortDirection).slice(0, state.visibleCount)
     }
     const renderLoadMoreButton = (numVisibleAlleles) => {
         const state = DECOMPOSED_ALLELES_STATE
@@ -3987,18 +4088,31 @@ gtag('config', 'G-6R8FPBQRFH');
                 </div>`
     }
 
-    const renderDecomposedAllelesSection = (queryRow) => {
+    // Returns the Allele Sequences section of a locus, without its legend and table, which rerenderDecomposedAllelesTable
+    // fills in, and resets DECOMPOSED_ALLELES_STATE for its allele sequences.
+    //
+    // Args:
+    //   queryRow: the allele sequences (see buildHprc256DecomposedAllelesRowFromLocusData)
+    //   locusId: the LocusId
+    //   source: the key in ALLELE_SEQUENCES_SOURCES of the source of the allele sequences
+    //   sourcesWithoutAlleleSequences: the keys in ALLELE_SEQUENCES_SOURCES of the sources found to have no allele
+    //       sequences at this locus
+    const renderDecomposedAllelesSection = (queryRow, locusId, source, sourcesWithoutAlleleSequences) => {
         const alleles = parseAlleleData(queryRow.allele_data)
         const totalCalled = parseInt(queryRow.total_allele_number, 10) || 0
-        const totalUnique = parseInt(queryRow.total_unique_alleles, 10) || alleles.length
+        const sourceSettings = ALLELE_SEQUENCES_SOURCES[source]
+        // The reference allele is listed even when no haplotype carries it, with a count of 0, and then isn't counted
+        // among the unique alleles
+        const numUniqueAllelesCarriedByAtLeastOneHaplotype = alleles.filter(allele => allele.count > 0).length
 
         // Reset the allele list and paging for this locus.
         const state = DECOMPOSED_ALLELES_STATE
         state.alleles = alleles
         state.totalCalledHaplotypes = totalCalled
         state.visibleCount = Math.min(DECOMPOSED_ALLELES_PAGE_SIZE, alleles.length)
+        state.source = source
         // sequenceMode + sort persist across page loads via the URL hash
-        // (hprc256dam, hprc256dasc, hprc256dasd). Sort state is validated against
+        // (hprc256dam, hprc256dasc, hprc256dasd), and apply to both sources. Sort state is validated against
         // ALLELE_TABLE_COLUMNS / 'ASC'|'DESC' to ignore stale or malformed URLs.
         state.sequenceMode = GLOBAL_PAGE_STATE['hprc256_decomposed_alleles_mode']
         const urlSortColumn = GLOBAL_PAGE_STATE['hprc256_decomposed_alleles_sort_column']
@@ -4008,27 +4122,29 @@ gtag('config', 'G-6R8FPBQRFH');
         state.sortColumn = validSort ? urlSortColumn : null
         state.sortDirection = validSort ? urlSortDirection : null
 
-        // Full VCF-record span (shared across all sub-TRIDs of a compound TRGT record).
+        // For HPRC256, the full VCF-record span (shared across all sub-TRIDs of a compound TRGT record).
         // ``vcf_start_0based``/``vcf_end_1based`` come from VCF POS / INFO/END and may
         // extend past this sub-TRID's own coordinates when TRGT clusters adjacent loci.
+        // For Asm305, the catalog locus itself.
         const vcfChrom = queryRow.chrom || ''
         const vcfStart = parseInt(queryRow.vcf_start_0based, 10)
         const vcfEnd = parseInt(queryRow.vcf_end_1based, 10)
-        let trgtRegionHtml = ''
+        let intervalLineHtml = ''
         if (vcfChrom && Number.isFinite(vcfStart) && Number.isFinite(vcfEnd)) {
             // Shown with its 0-based start, like the catalog's intervals, but IGV reads a locus's start as 1-based
             const locus = `${vcfChrom}:${vcfStart}-${vcfEnd}`
-            trgtRegionHtml = `<div style="color:#666; font-size:0.95em; margin-top:4px;">TRGT genotyped interval: <a href="#" class="decomposed-alleles-igv-link" data-locus="${vcfChrom}:${vcfStart + 1}-${vcfEnd}">${locus}</a></div>`
+            intervalLineHtml = `<div style="color:#666; font-size:0.95em; margin-top:4px;">${sourceSettings.intervalLabel}: <a href="#" class="decomposed-alleles-igv-link" data-locus="${vcfChrom}:${vcfStart + 1}-${vcfEnd}">${locus}</a></div>`
         }
 
+        // The attributes say which locus and source the section shows (see fetchAndRenderDecomposedAlleles)
         return `
-            <div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">
+            <div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;" data-allele-sequences-source="${source}" data-locus-id="${escapeHtmlText(locusId)}">
                 <div style="margin-bottom:10px;">
-                    <h3 style="margin:0;">HPRC256 Allele Sequences</h3>
-                    ${trgtRegionHtml}
-                    ${renderSequenceModeSelector(state.sequenceMode)}
+                    <h3 style="margin:0;">${sourceSettings.name} Allele Sequences</h3>
+                    ${intervalLineHtml}
+                    ${renderAlleleSequencesSelectors(state.sequenceMode, source, sourcesWithoutAlleleSequences)}
                     <div style="color:#666; font-size:0.95em; margin-top:2px;">
-                        TRGT reported ${totalUnique} unique allele${totalUnique === 1 ? '' : 's'} at this locus; <a href="https://github.com/Jong-hun-Park/trviz" target="_blank">TRViz</a> (<a href="https://doi.org/10.1093/bioadv/vbad058" target="_blank">Park <i>et al.</i> 2023</a>) then decomposed these alleles into the following motifs:
+                        ${sourceSettings.describeUniqueAlleles(numUniqueAllelesCarriedByAtLeastOneHaplotype)}; <a href="https://github.com/Jong-hun-Park/trviz" target="_blank">TRViz</a> (<a href="https://doi.org/10.1093/bioadv/vbad058" target="_blank">Park <i>et al.</i> 2023</a>) then decomposed these alleles into the following motifs:
                     </div>
                 </div>
                 <div id="decomposed-alleles-legend" style="margin-bottom:12px;"></div>
@@ -4068,32 +4184,45 @@ gtag('config', 'G-6R8FPBQRFH');
             .on('mouseleave', '.allele-motif-box', () => motifBoxTooltipEl.hide())
     }
 
-    // Inject composition markup for an allele row when it scrolls into view, then stop
-    // observing it. Off-screen alleles never pay DOM cost for the colored boxes.
+    // Draw the repeat units of an allele row (its colored boxes or dotted text) when it scrolls into view (see
+    // renderAlleleSequenceCell), then stop observing it. Off-screen alleles never pay the cost of drawing them.
     const observeCompositionPlaceholders = () => {
         ensureMotifBoxTooltip()
-        if (DECOMPOSED_ALLELES_STATE.observer) {
-            DECOMPOSED_ALLELES_STATE.observer.disconnect()
+        const state = DECOMPOSED_ALLELES_STATE
+        if (state.observer) {
+            state.observer.disconnect()
         }
-        const injectCompositionBoxes = (placeholderEl) => {
-            const html = placeholderEl.getAttribute('data-blocks-html') || ''
+        // Forget the placeholders that a later render removed from the page before they scrolled into view
+        const placeholderIdsInPage = new Set([...document.querySelectorAll('.allele-composition-placeholder')].map(
+            placeholderEl => Number(placeholderEl.dataset.compositionPlaceholderId)))
+        for (const placeholderId of state.compositionByPlaceholderId.keys()) {
+            if (!placeholderIdsInPage.has(placeholderId)) state.compositionByPlaceholderId.delete(placeholderId)
+        }
+        const injectComposition = (placeholderEl) => {
+            const placeholderId = Number(placeholderEl.dataset.compositionPlaceholderId)
+            const composition = state.compositionByPlaceholderId.get(placeholderId)
+            // None for a placeholder that a later render removed from the page
+            if (!composition) return
+            state.compositionByPlaceholderId.delete(placeholderId)
             placeholderEl.classList.remove('allele-composition-placeholder')
-            placeholderEl.innerHTML = html
-            placeholderEl.removeAttribute('data-blocks-html')
+            placeholderEl.removeAttribute('data-composition-placeholder-id')
+            // The placeholder's height was only kept until its content is drawn, which may be shorter (dotted text)
+            placeholderEl.style.removeProperty('min-height')
+            placeholderEl.innerHTML = renderComposition(composition.motifUnits, composition.colorMap, composition.mode)
         }
         if (typeof IntersectionObserver === 'undefined') {
-            document.querySelectorAll('.allele-composition-placeholder').forEach(injectCompositionBoxes)
+            document.querySelectorAll('.allele-composition-placeholder').forEach(injectComposition)
             return
         }
-        DECOMPOSED_ALLELES_STATE.observer = new IntersectionObserver((entries, observer) => {
+        state.observer = new IntersectionObserver((entries, observer) => {
             entries.forEach(entry => {
                 if (!entry.isIntersecting) return
-                injectCompositionBoxes(entry.target)
+                injectComposition(entry.target)
                 observer.unobserve(entry.target)
             })
         }, { rootMargin: '200px 0px' })
         document.querySelectorAll('.allele-composition-placeholder').forEach(el => {
-            DECOMPOSED_ALLELES_STATE.observer.observe(el)
+            state.observer.observe(el)
         })
     }
 
@@ -4106,7 +4235,7 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // Render the table body + legend + load-more button using the current state, and set up their handlers.
     // Called after renderDecomposedAllelesSection's section is inserted, and after any state change (sort,
-    // load-more, sequence-mode change, HPRC256 sample selection).
+    // load-more, sequence-mode change).
     const rerenderDecomposedAllelesTable = () => {
         const state = DECOMPOSED_ALLELES_STATE
         // Legend tally and color map are computed over all alleles (not the visible
@@ -4118,7 +4247,7 @@ gtag('config', 'G-6R8FPBQRFH');
             state.sortColumn, state.sortDirection,
         )
         $('#decomposed-alleles-table-container').html(tableHtml)
-        $('#decomposed-alleles-legend').html(renderLegend(colorInfo))
+        $('#decomposed-alleles-legend').html(renderLegend(colorInfo, ALLELE_SEQUENCES_SOURCES[state.source].name))
         $('#decomposed-alleles-load-more-container').html(renderLoadMoreButton(visible.length))
         initLegendPopup()
         wireDecomposedAllelesHandlers()
@@ -4160,7 +4289,14 @@ gtag('config', 'G-6R8FPBQRFH');
             writePersistentPageStateToUrl()
             rerenderDecomposedAllelesTable()
         })
-        // Opens IGV at the TRGT-genotyped reference region for this VCF record.
+        // Shows the chosen source's allele sequences, for the locus and HPRC256 interval of the latest request
+        $('#decomposed-alleles-source').off('change').on('change', function() {
+            GLOBAL_PAGE_STATE['allele_sequences_source'] = $(this).val()
+            writePersistentPageStateToUrl()
+            fetchAndRenderDecomposedAlleles(latestDecomposedAllelesRequest.locusId, latestDecomposedAllelesRequest.hprc256Interval)
+        })
+        // Opens IGV at the interval of the allele sequences: for HPRC256, the TRGT-genotyped reference region of this VCF
+        // record, and for Asm305, the catalog locus.
         $('.decomposed-alleles-igv-link').off('click').on('click', function(e) {
             e.preventDefault()
             showIgvAt($(this).data('locus'))

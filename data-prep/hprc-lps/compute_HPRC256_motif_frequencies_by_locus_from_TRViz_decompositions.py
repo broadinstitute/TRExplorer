@@ -16,9 +16,12 @@ for the row.
 Counting rules:
 1. An allele record adds nothing when its count is 0, when it has a skip_reason (e.g. too_long,
    contains_invalid_bases, spanning_del), or when its composition is empty (e.g. "||391|0").
-2. Each piece of a counted allele adds the allele's haplotype count to the row of the piece's motif, so a piece that
-   occurs 4 times in an allele carried by 309 haplotypes adds 4 x 309.
-3. With L the length of the LocusId's motif, a piece made only of A, C, G and T gets its own motif row (keyed by its
+2. An allele's first piece, when the allele has more than one piece, and its last piece are left out when they are
+   shorter than the LocusId's motif: they are partial copies where the interval cuts the repeat. They are counted
+   nowhere, neither as a motif row nor in "other". An allele with no piece left adds nothing, like rule 1.
+3. Each remaining piece of a counted allele adds the allele's haplotype count to the row of the piece's motif, so a
+   piece that occurs 4 times in an allele carried by 309 haplotypes adds 4 x 309.
+4. With L the length of the LocusId's motif, a piece made only of A, C, G and T gets its own motif row (keyed by its
    exact sequence; rotations and reverse complements are not merged) when its length differs from L by at most
    0 bp if L <= 4, 1 bp if 5 <= L <= 17, or 2 bp if L >= 18. Every other piece is counted in one row called "other".
 
@@ -36,8 +39,8 @@ same total. (Long motifs can give thousands of motif rows at one locus, since ea
 sequence.) HPRC256_NumUniqueMotifs is the number of motif rows with at least that share, before the cap of 100, not
 counting "other", so it can be larger than the number of motif rows in HPRC256_MotifFrequencies; the difference is how
 many of those motifs "other" includes. HPRC256_NumHaplotypesCountedInMotifFrequencies is the
-sum of the haplotype counts of the counted allele records (those that rule 1 doesn't skip), including alleles whose
-pieces all go to "other".
+sum of the haplotype counts of the counted allele records (those that rules 1 and 2 don't skip), including alleles
+whose pieces all go to "other".
 The gzip header has mtime 0 and no file name, and the compression level is fixed, so with the same zlib library the
 same input always gives the same bytes. The output is written to a ".partial" file next to it first, which replaces
 the output only when every row has been written.
@@ -83,6 +86,8 @@ ACGT_BASES = frozenset("ACGT")
 
 EMPTY_COMPOSITION_SKIP_REASON = "empty composition"
 
+ONLY_PARTIAL_END_PIECES_SKIP_REASON = "only partial end pieces"
+
 PRINT_PROGRESS_EVERY_N_ROWS = 100_000
 
 # zlib's default level. Set explicitly because gzip.GzipFile's default level differs between Python versions.
@@ -125,6 +130,26 @@ def get_motif_row_of_piece(piece, catalog_motif):
     return OTHER_MOTIF_ROW
 
 
+def remove_partial_end_pieces(pieces, catalog_motif_length):
+    """Returns an allele's pieces without the partial copies at its ends.
+
+    The first piece is removed when there is more than one piece and it is shorter than the catalog motif, and the
+    last piece when it is shorter than the catalog motif. This is the same rule as the prefix and suffix of
+    str-analysis's filter_vcf_to_tandem_repeats.py genotype --add-motif-composition trviz.
+
+    Args:
+        pieces (list): the allele's pieces, in order.
+        catalog_motif_length (int): length of the LocusId's motif.
+
+    Returns:
+        list: the pieces in between, possibly empty. For example, ["T", "GT", "GT", "G"] with a 2 bp motif gives
+            ["GT", "GT"], and ["CC"] with a 3 bp motif gives [].
+    """
+    first_kept_piece_index = 1 if len(pieces) > 1 and len(pieces[0]) < catalog_motif_length else 0
+    end_of_kept_pieces = len(pieces) - 1 if pieces and len(pieces[-1]) < catalog_motif_length else len(pieces)
+    return pieces[first_kept_piece_index:end_of_kept_pieces]
+
+
 def count_motif_pieces_weighted_by_haplotype_count(allele_data, catalog_motif):
     """Counts the pieces of a row's allele decompositions by motif row, weighted by each allele's haplotype count.
 
@@ -134,11 +159,11 @@ def count_motif_pieces_weighted_by_haplotype_count(allele_data, catalog_motif):
 
     Returns:
         tuple: (collections.Counter of motif row to weighted piece count, the sum of the haplotype counts of the
-            counted allele records (count above 0, no skip_reason and a non-empty composition, including alleles
-            whose pieces all go to "other"), collections.Counter of skip reason to the number of haplotypes in the
-            allele records skipped for that reason). Skip reasons are the records' skip_reason values plus
-            "empty composition". Allele records with count 0 are skipped without being tallied, since they hold no
-            haplotypes.
+            counted allele records (count above 0, no skip_reason, a non-empty composition and at least one piece
+            left after remove_partial_end_pieces, including alleles whose pieces all go to "other"),
+            collections.Counter of skip reason to the number of haplotypes in the allele records skipped for that
+            reason). Skip reasons are the records' skip_reason values plus "empty composition" and "only partial end
+            pieces". Allele records with count 0 are skipped without being tallied, since they hold no haplotypes.
 
     Raises:
         ValueError: if an allele record doesn't have 4 or 5 "|"-separated fields.
@@ -165,8 +190,12 @@ def count_motif_pieces_weighted_by_haplotype_count(allele_data, catalog_motif):
         if not composition:
             skipped_haplotype_count_by_reason[EMPTY_COMPOSITION_SKIP_REASON] += haplotype_count
             continue
+        counted_pieces = remove_partial_end_pieces(composition.split(","), len(catalog_motif))
+        if not counted_pieces:
+            skipped_haplotype_count_by_reason[ONLY_PARTIAL_END_PIECES_SKIP_REASON] += haplotype_count
+            continue
         counted_haplotype_count += haplotype_count
-        for piece, occurrences_in_allele in collections.Counter(composition.split(",")).items():
+        for piece, occurrences_in_allele in collections.Counter(counted_pieces).items():
             weighted_count_by_piece[piece] += occurrences_in_allele * haplotype_count
 
     for piece, weighted_count in weighted_count_by_piece.items():

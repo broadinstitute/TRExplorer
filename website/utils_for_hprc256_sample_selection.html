@@ -32,6 +32,8 @@
     //       match the per-sample data, which get no sample selection and whose Population and Sex dropdowns are
     //       turned off
     //   parsedAllelesByInterval: the allele sequences of each interval, parsed by parseAlleleData when first needed
+    //   motifColorMapByInterval: the motif colors of each interval's allele sequences, from buildMotifColorMap when first
+    //       needed
     //   isInitialized: whether initializeHprc256SampleSelection has set up the selection for mainCatalogRow
     const buildEmptyHprc256SampleSelectionState = () => ({
         mainCatalogRow: null,
@@ -39,6 +41,7 @@
         selectedSampleCodes: new Set(),
         chartKindsTurnedOff: new Set(),
         parsedAllelesByInterval: new Map(),
+        motifColorMapByInterval: new Map(),
         isInitialized: false,
     })
     const HPRC256_SAMPLE_SELECTION_STATE = buildEmptyHprc256SampleSelectionState()
@@ -73,6 +76,17 @@
             parsedAllelesByInterval.set(intervalData.interval, parseAlleleData(intervalData.uniqueAllelesString))
         }
         return parsedAllelesByInterval.get(intervalData.interval)
+    }
+
+    // The colors of the motifs in an interval's allele sequences, as the Allele Sequences table colors them. Computed
+    // once per interval, since the selected samples' allele sequences table is drawn again after every chart change.
+    const getHprc256MotifColorMapOfInterval = (intervalData) => {
+        const motifColorMapByInterval = HPRC256_SAMPLE_SELECTION_STATE.motifColorMapByInterval
+        if (!motifColorMapByInterval.has(intervalData.interval)) {
+            motifColorMapByInterval.set(intervalData.interval,
+                buildMotifColorMap(getParsedHprc256AllelesOfInterval(intervalData)).colorMap)
+        }
+        return motifColorMapByInterval.get(intervalData.interval)
     }
 
     // The allele sequence row ids of a sample's alleles, in allele order (an allele with no sequence has none)
@@ -261,16 +275,23 @@
         const state = HPRC256_SAMPLE_SELECTION_STATE
         if (!state.isInitialized || state.mainCatalogRow !== mainCatalogRow) return
         renderHprc256SelectionNoteOfChart(controlsEl)
-        renderHprc256SelectedSamplesTable()
+        renderHprc256SelectedSamplesTables()
     }
 
+    // The per-sample data of the interval whose HPRC256 allele sequences the Allele Sequences table shows, or undefined
+    // when the locus has none there, or while the table shows Asm305 allele sequences, whose rows hold no HPRC256
+    // samples
+    const findHprc256IntervalDataOfAlleleSequencesTable = (mainCatalogRow) => areAsm305AlleleSequencesShown()
+        ? undefined
+        : findHprc256IntervalData(getHprc256AlleleSequencesTableInterval(mainCatalogRow))
+
     // The Allele Sequences table rows, by allele sequence row id, that hold a selected sample and show a count from 1
-    // to HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN
+    // to HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN (none while the table shows Asm305 allele sequences)
     const findHighlightedHprc256AlleleSequenceRowIds = () => {
         const state = HPRC256_SAMPLE_SELECTION_STATE
         const highlightedRowIds = new Set()
         if (!state.isInitialized) return highlightedRowIds
-        const intervalData = findHprc256IntervalData(getHprc256AlleleSequencesTableInterval(state.mainCatalogRow))
+        const intervalData = findHprc256IntervalDataOfAlleleSequencesTable(state.mainCatalogRow)
         if (!intervalData) return highlightedRowIds
         const parsedAlleles = getParsedHprc256AllelesOfInterval(intervalData)
         for (const sample of intervalData.samples) {
@@ -283,34 +304,43 @@
     }
 
     // The note above the Allele Sequences table about the selected samples it doesn't highlight: those only in rows
-    // with a count above HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN, and those with no allele sequence at the table's interval
+    // with a count above HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN, those whose rows with a count from 1 to that number are
+    // all past the rows the table shows (see getVisibleAlleles), and those with no allele sequence at the table's interval
     const describeHprc256SelectedSamplesNotHighlightedInAlleleSequencesTable = (intervalData) => {
         const parsedAlleles = getParsedHprc256AllelesOfInterval(intervalData)
+        const shownRowIds = new Set(getVisibleAlleles().map(allele => allele.alleleSequenceRowId))
         let numOnlyInCommonerRows = 0
+        let numOnlyInRowsNotShown = 0
         let numWithoutAlleleSequences = 0
         for (const sample of intervalData.samples) {
             if (!HPRC256_SAMPLE_SELECTION_STATE.selectedSampleCodes.has(sample.code)) continue
             const rowIds = listHprc256SampleAlleleSequenceRowIds(sample)
+            const selectableRowIds = rowIds.filter(rowId => isHprc256CountSelectable(parsedAlleles[rowId].count))
             if (rowIds.length === 0) {
                 numWithoutAlleleSequences += 1
-            } else if (!rowIds.some(rowId => isHprc256CountSelectable(parsedAlleles[rowId].count))) {
+            } else if (selectableRowIds.length === 0) {
                 numOnlyInCommonerRows += 1
+            } else if (!selectableRowIds.some(rowId => shownRowIds.has(rowId))) {
+                numOnlyInRowsNotShown += 1
             }
         }
         return describeHprc256SelectedSamplesNotHighlighted([
             [numOnlyInCommonerRows, `only in rows with a count above ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN}`],
+            [numOnlyInRowsNotShown, `whose rows with a count of ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN} or less are further `
+                + 'down this table (listed under Selected HPRC256 Samples)'],
             [numWithoutAlleleSequences, 'with no allele sequence in this table'],
         ])
     }
 
     // Marks the Allele Sequences table rows that can be clicked (a count from 1 to
     // HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN) and those that hold a selected sample, updates the note above the table,
-    // and updates the selected samples table, whose allele lengths follow the table's interval. Called after every
-    // render of the table.
+    // and updates the selected samples tables, whose allele lengths and sequences follow the table's HPRC256 interval.
+    // Called after every render of the table and every change of the selection. While the table shows Asm305 allele
+    // sequences, no row is marked and there is no note.
     const applyHprc256SampleSelectionToAlleleSequencesTable = () => {
         const state = HPRC256_SAMPLE_SELECTION_STATE
         if (!state.isInitialized) return
-        const intervalData = findHprc256IntervalData(getHprc256AlleleSequencesTableInterval(state.mainCatalogRow))
+        const intervalData = findHprc256IntervalDataOfAlleleSequencesTable(state.mainCatalogRow)
         const parsedAlleles = intervalData ? getParsedHprc256AllelesOfInterval(intervalData) : []
         const highlightedRowIds = findHighlightedHprc256AlleleSequenceRowIds()
         $('#decomposed-alleles-table-container tbody tr[data-allele-sequence-row-id]').each(function() {
@@ -320,23 +350,7 @@
         })
         const noteText = intervalData ? describeHprc256SelectedSamplesNotHighlightedInAlleleSequencesTable(intervalData) : ''
         $('#locus-page-allele-sequences .hprc256-selection-note').text(noteText).toggle(!!noteText)
-        renderHprc256SelectedSamplesTable()
-    }
-
-    // Shows the selection in the Allele Sequences table. The table is rendered again only when the selection changes
-    // which rows it shows (see getVisibleAlleles), since rendering it again resets the rows' lazily drawn sequences,
-    // which can move the page under the mouse; otherwise its rows are marked in place.
-    const showHprc256SampleSelectionInAlleleSequencesTable = () => {
-        const tableContainer = $('#decomposed-alleles-table-container')
-        const renderedRowIds = tableContainer.find('tbody tr[data-allele-sequence-row-id]').get()
-            .map(tr => tr.dataset.alleleSequenceRowId).join(',')
-        if (tableContainer.length > 0
-                && renderedRowIds !== getVisibleAlleles().map(({allele}) => allele.alleleSequenceRowId).join(',')) {
-            // It calls applyHprc256SampleSelectionToAlleleSequencesTable
-            rerenderDecomposedAllelesTable()
-        } else {
-            applyHprc256SampleSelectionToAlleleSequencesTable()
-        }
+        renderHprc256SelectedSamplesTables()
     }
 
     // Selects exactly these samples: writes their ids to the page state and the URL, and redraws the highlights, the
@@ -356,7 +370,7 @@
             Chart.getChart(controlsEl.parentElement.querySelector('canvas'))?.update('none')
             renderHprc256SelectionNoteOfChart(controlsEl)
         }
-        showHprc256SampleSelectionInAlleleSequencesTable()
+        applyHprc256SampleSelectionToAlleleSequencesTable()
     }
 
     // Called with the codes of the samples that a clicked bar, heatmap cell or Allele Sequences table row holds: clears
@@ -446,13 +460,65 @@
         ? sortHprc256AllelesSmallestFirst(findHprc256AlleleSequenceLengths(sample, intervalData), length => length).join(', ')
         : '-'
 
-    // Shows the selected samples in the panel, each with its values at the intervals the charts and the Allele
-    // Sequences table show
-    const renderHprc256SelectedSamplesTable = () => {
+    // The interval of a panel table column, shown under the column's header when the locus has several intervals
+    const formatHprc256IntervalUnderPanelColumnHeader = (interval) =>
+        `<br /><span style="font-weight: normal; color: #686868; font-size: 0.9em;">${escapeHtmlText(interval)}</span>`
+
+    // The table of the selected samples' allele sequences, under the selected samples table: one row per allele of each
+    // selected sample, shortest first, at the Allele Sequences table's interval and with that table's cells, motif colors
+    // and sequence display style. An allele that wasn't called gets a row that says so. Returns '' when the interval has
+    // no allele sequences.
+    const buildHprc256SelectedSamplesAlleleSequencesTableHtml = () => {
+        const state = HPRC256_SAMPLE_SELECTION_STATE
+        const interval = getHprc256AlleleSequencesTableInterval(state.mainCatalogRow)
+        const intervalData = findHprc256IntervalData(interval)
+        if (!intervalData || !intervalData.uniqueAllelesString) return ''
+        const parsedAlleles = getParsedHprc256AllelesOfInterval(intervalData)
+        const totalCalledHaplotypes = parsedAlleles.reduce((sum, allele) => sum + allele.count, 0)
+        const colorMap = getHprc256MotifColorMapOfInterval(intervalData)
+        // Aligned to the top like the allele sequence cells beside it
+        const renderSampleIdCell = (sample) =>
+            `<td style="padding: 8px; vertical-align: top; white-space: nowrap;">${escapeHtmlText(sample.sampleId)}</td>`
+        const renderUncalledAlleleRow = (sample) => `<tr>${renderSampleIdCell(sample)}<td colspan="${
+            Object.keys(ALLELE_TABLE_COLUMNS).length}" style="color: #686868; font-style: italic;">allele not called</td></tr>`
+        // The samples of every interval are in code order. At an interval with allele sequences, every sample has a row
+        // id or '.' for each allele.
+        const rowsHtml = state.locusData.intervals[0].samples.map((sample, sampleIndex) => {
+            if (!state.selectedSampleCodes.has(sample.code)) return ''
+            const intervalSample = intervalData.samples[sampleIndex]
+            const lengths = findHprc256AlleleSequenceLengths(intervalSample, intervalData)
+            // Alleles of equal length are ordered by LPS, as in the LPS alleles column (see formatHprc256LpsAllelesForPanel).
+            // The LPS values are in genotype order, like the row ids.
+            const lpsValues = intervalSample.lps ? intervalSample.lps.split(',') : []
+            return sortHprc256AllelesSmallestFirst(
+                intervalSample.alleleSequenceRowIds.split(',').map((rowId, position) => ({
+                    rowId, length: lengths[position], lps: lpsValues.length === lengths.length ? lpsValues[position] : 0})),
+                allele => allele.length, allele => allele.lps,
+            ).map(({rowId}) => rowId === '.'
+                ? renderUncalledAlleleRow(sample)
+                : `<tr>${renderSampleIdCell(sample)}${renderAlleleTableCells(parsedAlleles[parseInt(rowId, 10)],
+                    totalCalledHaplotypes, colorMap, DECOMPOSED_ALLELES_STATE.sequenceMode)}</tr>`).join('')
+        }).join('')
+        const headerCellsHtml = `<th style="width: 1%; white-space: nowrap;">Sample ID</th>`
+            + Object.entries(ALLELE_TABLE_COLUMNS).map(([key, column]) => `<th${column.width ? ` style="width: ${column.width};"` : ''}>`
+                + escapeHtmlText(column.displayName).replace(/\n/g, '<br />')
+                + `${key === 'sequence' && state.locusData.intervals.length > 1 ? formatHprc256IntervalUnderPanelColumnHeader(interval) : ''}</th>`).join('')
+        return `
+            <table class="ui compact celled table" style="font-size: 0.95em;">
+                <thead><tr>${headerCellsHtml}</tr></thead>
+                <tbody>${rowsHtml}</tbody>
+            </table>`
+    }
+
+    // Shows the selected samples in the panel's two tables: each sample with its values at the intervals the charts and
+    // the Allele Sequences table show, and under it, each sample's allele sequences
+    const renderHprc256SelectedSamplesTables = () => {
         const state = HPRC256_SAMPLE_SELECTION_STATE
         const tableContainer = $('#hprc256-selected-samples-table')
+        const alleleSequencesTableContainer = $('#hprc256-selected-samples-allele-sequences-table')
         if (state.selectedSampleCodes.size === 0) {
             tableContainer.html('')
+            alleleSequencesTableContainer.html('')
             return
         }
         const columns = [
@@ -473,7 +539,7 @@
         const showsIntervals = state.locusData.intervals.length > 1
         const headerCellsHtml = ['Sample ID', 'Population', 'Sex'].map(header => `<th>${header}</th>`).join('')
             + columns.map(column => `<th>${column.header}${showsIntervals && column.interval
-                ? `<br /><span style="font-weight: normal; color: #686868; font-size: 0.9em;">${escapeHtmlText(column.interval)}</span>`
+                ? formatHprc256IntervalUnderPanelColumnHeader(column.interval)
                 : ''}</th>`).join('')
         // The samples of every interval are in code order
         const rowsHtml = state.locusData.intervals[0].samples.map((sample, sampleIndex) => {
@@ -489,10 +555,13 @@
                 <thead><tr>${headerCellsHtml}</tr></thead>
                 <tbody>${rowsHtml}</tbody>
             </table>`)
+        alleleSequencesTableContainer.html(buildHprc256SelectedSamplesAlleleSequencesTableHtml())
+        // The allele sequences' boxes are drawn when they scroll into view
+        observeCompositionPlaceholders()
     }
 
     // Shows the sample selection panel below the locus page's last chart: its title and instructions with a Clear
-    // Selection button beside them, and the selected samples table
+    // Selection button beside them, the selected samples table, and the table of their allele sequences
     const renderHprc256SampleSelectionPanel = () => {
         $('#locus-page-hprc256-selected-samples').html(`
             <div style="border-top: 1px dashed #ccc; margin-top: 10px; padding: 23px 20px 15px 15px;">
@@ -504,6 +573,7 @@
                     <button id="hprc256-clear-selected-samples-button" class="ui small button" style="flex-shrink: 0;">Clear Selection</button>
                 </div>
                 <div id="hprc256-selected-samples-table" style="margin-top: 10px;"></div>
+                <div id="hprc256-selected-samples-allele-sequences-table" style="margin-top: 10px;"></div>
             </div>`)
         $('#hprc256-clear-selected-samples-button').on('click', () => setHprc256SelectedSampleCodes([]))
     }
@@ -567,8 +637,8 @@
         // copy a sequence) does nothing.
         $(document).off('click.hprc256sampleselection').on('click.hprc256sampleselection',
             '#decomposed-alleles-table-container tr.hprc256-selectable-allele-row', function() {
-                if (window.getSelection().toString()) return
-                const intervalData = findHprc256IntervalData(getHprc256AlleleSequencesTableInterval(state.mainCatalogRow))
+                const intervalData = findHprc256IntervalDataOfAlleleSequencesTable(state.mainCatalogRow)
+                if (window.getSelection().toString() || !intervalData) return
                 const rowId = parseInt(this.dataset.alleleSequenceRowId, 10)
                 selectClickedHprc256SamplesOrClearIfAlreadySelected(intervalData.samples
                     .filter(sample => listHprc256SampleAlleleSequenceRowIds(sample).includes(rowId))
@@ -579,7 +649,7 @@
             // The chart was drawn before the per-sample data arrived, so it's drawn again with its sampleSelection
             handleHprc256DropdownChange(controlsEl, mainCatalogRow)
         }
-        showHprc256SampleSelectionInAlleleSequencesTable()
+        applyHprc256SampleSelectionToAlleleSequencesTable()
     }
 
     /** --------- END of utils for HPRC256 sample selection  ---------- */

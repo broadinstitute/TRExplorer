@@ -48,8 +48,7 @@ MODULE_FIELDS_NOT_IN_THE_TABLES = {"TRID"}
 TABLE_COLUMN_PREFIXES_NOT_IN_THE_MODULE = ("ShortAllele", "HemiAllele")
 
 # The decomposed alleles table's columns that the locus page reads
-DECOMPOSED_ALLELES_COLUMNS = ["chrom", "vcf_start_0based", "vcf_end_1based", "total_allele_number",
-                              "total_unique_alleles", "allele_data"]
+DECOMPOSED_ALLELES_COLUMNS = ["chrom", "vcf_start_0based", "vcf_end_1based", "total_allele_number", "allele_data"]
 
 # Builds the module's rows of a locus for the given chart kinds and intervals
 BUILD_MODULE_ROWS_JS = """

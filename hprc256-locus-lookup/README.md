@@ -1,4 +1,4 @@
-This folder contains the `hprc256-locus-lookup` [Cloud Run](https://cloud.google.com/run/docs) service used by the HPRC256 sections of [TRExplorer](https://trexplorer.broadinstitute.org) locus pages. For one locus it returns the per-sample values and allele sequences of the 256 HPRC samples, from the per-sample table in `gs://tandem-repeat-explorer/HPRC256_data_for_each_locus_page/2026_05_19/`.
+This folder contains the `hprc256-locus-lookup` [Cloud Run](https://cloud.google.com/run/docs) service used by the HPRC256 sections of [TRExplorer](https://trexplorer.broadinstitute.org) locus pages. For one locus it returns the per-sample values and allele sequences of the 256 HPRC samples, from the per-sample table in `gs://tandem-repeat-explorer/HPRC256_data_for_each_locus_page/2026_05_19/`. With `source=asm305` it instead returns the locus's allele sequences from 305 assembled genomes, from the Asm305 table in `gs://tandem-repeat-explorer/Asm305_data_for_each_locus_page/2026_12_04/`, which has the same columns and is stored the same way (see [API](#api)).
 
 The table has one row per (LocusId, genotyped interval): a locus genotyped both on its own and as part of a variation cluster has two rows. Each row holds, for each sample, its population, sex, allele sizes (LPS and total length), the ids of its allele sequences, and its purity and methylation values, plus the interval's distinct allele sequences. The table is stored as two files:
 
@@ -29,17 +29,34 @@ GET https://hprc256-locus-lookup-422849809944.us-central1.run.app/?locusId=4-934
 }
 ```
 
+```
+GET https://hprc256-locus-lookup-422849809944.us-central1.run.app/?locusId=4-93448788-93448861-CCCTT&source=asm305
+```
+
+```json
+{
+  "locusId": "4-93448788-93448861-CCCTT",
+  "sampleIdsInCodeOrder": [],
+  "intervals": [
+    {"interval": "4:93448788-93448861", "vc": "", "trid": "4-93448788-93448861-CCCTT",
+     "perSampleEntries": "", "uniqueAlleles": "CCCTTCCCTT...|CCCTT,CCCTT,...|156|0;..."}
+  ],
+  "errors": []
+}
+```
+
 * `locusId` is a TRExplorer LocusId: chromosome without `chr`, 0-based start, end, and motif.
-* `sampleIdsInCodeOrder` lists the 256 sample ids from the row index's header. The sample with code `00` comes first, so a sample's code is its position in this list as 2 hexadecimal digits.
+* `source` (optional) chooses the table. `hprc256`, the default when `source` is absent, reads the HPRC256 per-sample table and gives the same response as a request without `source`. `asm305` reads the Asm305 table, which holds the allele sequences of each locus in 305 assembled genomes. Its rows have the same columns, but each row's `interval` is the locus itself and its `vc` and `perSampleEntries` are empty. Since it has no per-sample entries, its row index header is not read and `sampleIdsInCodeOrder` is always empty.
+* `sampleIdsInCodeOrder` lists the 256 sample ids from the HPRC256 row index's header (and is empty for `source=asm305`). The sample with code `00` comes first, so a sample's code is its position in this list as 2 hexadecimal digits.
 * `intervals` holds the table rows of the locus, narrowest interval first (by end minus start, then by the interval string). It is empty when the table has no rows for the locus.
-* `perSampleEntries` holds the 256 sample entries in code order, joined by `;`. Each entry is `code|population|sex|lps|total_length|allele_sequence_row_ids|purity|methylation`. `uniqueAlleles` is the interval's list of distinct allele sequences, `sequence|composition|count|isRef[|skipReason]` joined by `;`; an allele sequence row id is a position in this list.
+* In the HPRC256 table, `perSampleEntries` holds the 256 sample entries in code order, joined by `;`. Each entry is `code|population|sex|lps|total_length|allele_sequence_row_ids|purity|methylation`. `uniqueAlleles` is the interval's list of distinct allele sequences, `sequence|composition|count|isRef[|skipReason]` joined by `;`; an allele sequence row id is a position in this list.
 * `errors` lists any read of the table that failed (each read times out after 10 seconds). The response is then not cached.
-* An invalid `locusId`, or a request that has a body, returns a 400 with an `error` message. Methods other than `GET` and `OPTIONS` return a 405.
+* An invalid `locusId`, a `source` other than `hprc256` or `asm305` (or `source` given more than once), or a request that has a body, returns a 400 with an `error` message. Methods other than `GET` and `OPTIONS` return a 405.
 * Responses allow any origin, are cached for an hour, and are gzipped when the request's `Accept-Encoding` allows it (a quality of `q=0` turns gzip off).
 
 ### Development
 
-* `npm install` then `npm test` runs the tests, which need no network. Some of them write a small table to a temporary directory and serve it from a local HTTP server; they need the `bgzip` and `tabix` command line tools and are skipped without them. One starts `index.js` in its own process and checks that a gzipped POST that would inflate to 1 GiB is answered with a 405 while the server's memory stays flat. To also run the tests that read a real copy of the table, set `HPRC256_TABLE_PATH` or `HPRC256_TABLE_URL` as below.
-* `npm start` runs the server locally, on the port in `PORT` (8080 when unset). `HPRC256_TABLE_URL` (an `http` or `https` URL) or `HPRC256_TABLE_PATH` (a local file) names the data file, and the row index and its `.tbi` must sit next to it, with the final `.tsv.gz` replaced by `.row_offsets.tsv.gz`. Without either, the server reads the public copy in Cloud Storage. For example: `HPRC256_TABLE_PATH=/path/to/table.tsv.gz npm start`, then `curl -s --compressed "http://localhost:8080/?locusId=4-93448788-93448861-CCCTT"`.
+* `npm install` then `npm test` runs the tests, which need no network. Some of them write small HPRC256 and Asm305 tables to a temporary directory and serve them from a local HTTP server; they need the `bgzip` and `tabix` command line tools and are skipped without them. One starts `index.js` in its own process and checks that a gzipped POST that would inflate to 1 GiB is answered with a 405 while the server's memory stays flat. To also run the tests that read a real copy of the HPRC256 table, set `HPRC256_TABLE_PATH` or `HPRC256_TABLE_URL` as below.
+* `npm start` runs the server locally, on the port in `PORT` (8080 when unset). `HPRC256_TABLE_URL` (an `http` or `https` URL) or `HPRC256_TABLE_PATH` (a local file) names the HPRC256 table's data file, and the row index and its `.tbi` must sit next to it, with the final `.tsv.gz` replaced by `.row_offsets.tsv.gz`. Without either, the server reads the public copy in Cloud Storage. `ASM305_TABLE_URL` or `ASM305_TABLE_PATH` name the Asm305 table's data file the same way; without either, the server reads its public copy, `https://storage.googleapis.com/tandem-repeat-explorer/Asm305_data_for_each_locus_page/2026_12_04/Asm305_allele_sequences_by_locus.tsv.gz`. Both tables are opened once when the server starts, but no file is read until the first request for that table. For example: `HPRC256_TABLE_PATH=/path/to/table.tsv.gz ASM305_TABLE_PATH=/path/to/Asm305_table.tsv.gz npm start`, then `curl -s --compressed "http://localhost:8080/?locusId=4-93448788-93448861-CCCTT"` or `curl -s --compressed "http://localhost:8080/?locusId=4-93448788-93448861-CCCTT&source=asm305"`.
 * `python3 deploy.py --dev` deploys a no-traffic revision tagged `dev`. `python3 deploy.py --promote` then moves all traffic to it. `python3 deploy.py` deploys straight to production. Cloud Run builds the folder with Google Cloud buildpacks, which run `npm start`.
-* Sizing: an instance serves at most 10 requests at once, with 2 GiB of memory and a 1 GiB Node heap (`NODE_OPTIONS=--max-old-space-size=1024`). A lookup holds about 4 to 5 times its response size while it is served, and the largest responses are about 23 MB before gzip, so 10 simultaneous largest lookups peak near 1.2 GiB. The comments in `deploy.py` list the measurements behind these numbers.
+* Sizing: an instance serves at most 10 requests at once, with 2 GiB of memory and a 1 GiB Node heap (`NODE_OPTIONS=--max-old-space-size=1024`). A lookup holds about 4 to 5 times its response size while it is served, and the largest HPRC256 responses are about 23 MB before gzip, so 10 simultaneous largest lookups peak near 1.2 GiB. The Asm305 table has not been measured yet. The comments in `deploy.py` list the measurements behind these numbers.

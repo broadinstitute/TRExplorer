@@ -1,0 +1,23 @@
+{
+ "locusId": "X-104460991-104461000-CAA",
+ "description": "The lookup service's response to ?locusId=X-104460991-104461000-CAA&source=asm305, and the locus's Asm305 catalog columns, read from the local Asm305_allele_sequences_by_locus.tsv.gz and Asm305_motif_frequencies_by_locus.tsv.gz",
+ "serviceResponse": {
+  "locusId": "X-104460991-104461000-CAA",
+  "sampleIdsInCodeOrder": [],
+  "intervals": [
+   {
+    "interval": "X:104460991-104461000",
+    "vc": "",
+    "trid": "X-104460991-104461000-CAA",
+    "perSampleEntries": "",
+    "uniqueAlleles": "CAACAACAA|CAA,CAA,CAA|468|1"
+   }
+  ],
+  "errors": []
+ },
+ "catalogColumns": {
+  "Asm305_MotifFrequencies": "CAA:1404",
+  "Asm305_NumUniqueMotifs": 1,
+  "Asm305_NumHaplotypesCountedInMotifFrequencies": 468
+ }
+}

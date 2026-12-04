@@ -1,12 +1,16 @@
 <script>
     /** --------- START of utils for HPRC256 per-sample data  ---------- */
 
-    // The service that returns a locus's HPRC256 per-sample values and allele sequences, one set per TRGT interval
+    // The service that returns a locus's HPRC256 per-sample values and allele sequences, one set per TRGT interval. With
+    // source=asm305 (ASM305_LOOKUP_SERVICE_SOURCE) it returns the locus's allele sequences in Asm305 instead, the
+    // haplotype-resolved assemblies of 305 genomes, as one interval (the locus itself) with no per-sample entries.
     const HPRC256_LOCUS_LOOKUP_SERVICE_URL = 'https://hprc256-locus-lookup-422849809944.us-central1.run.app'
+    const ASM305_LOOKUP_SERVICE_SOURCE = 'asm305'
 
-    // The promise of each locus's data from the lookup service, by LocusId, so that the charts, the summary table and
-    // the allele sequences of a locus share one request. A failed request is removed, so that a later call retries it.
-    const HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID = new Map()
+    // The promise of each locus's data from the lookup service, by the service's source parameter ('' for none, which
+    // gives the HPRC256 data) and LocusId, so that the charts, the summary table and the allele sequences of a locus
+    // share one request. A failed request is removed, so that a later call retries it.
+    const LOOKUP_SERVICE_LOCUS_DATA_PROMISE_BY_SOURCE_AND_LOCUS_ID = new Map()
 
     // What the rows of each stratified-chart kind (a key of HPRC256_STRATIFIED_CHARTS) are computed from:
     //   perSampleField:      the sample field that holds each sample's alleles or cells
@@ -134,8 +138,9 @@
     // "code|population|sex|lps|total_length|allele_sequence_row_ids|purity|methylation", for example
     // "3f|AMR|XY|15,85|17,89|3,0|17/0.92,89/0.4|17/0.1,89/0.12". The code is the sample's position in
     // sampleIdsInCodeOrder as 2 lowercase hex digits, sex is XX or XY, and purity and methylation are
-    // "repeatCount/value" cells joined by ",".
+    // "repeatCount/value" cells joined by ",". An Asm305 response has no samples and an empty string here.
     const parseHprc256PerSampleEntries = (perSampleEntriesString, sampleIdsInCodeOrder) => {
+        if (perSampleEntriesString === '' && sampleIdsInCodeOrder.length === 0) return []
         const entries = perSampleEntriesString.split(';')
         if (entries.length !== sampleIdsInCodeOrder.length) {
             throw new Error(`Expected ${sampleIdsInCodeOrder.length} HPRC256 sample entries, found ${entries.length}`)
@@ -166,8 +171,8 @@
         })
     }
 
-    // Parses the lookup service's response for a locus into {locusId, sampleIdsInCodeOrder, intervals}, with each
-    // interval's samples parsed, or null when the locus has no HPRC256 intervals
+    // Parses the lookup service's response for a locus (HPRC256 or Asm305) into {locusId, sampleIdsInCodeOrder,
+    // intervals}, with each interval's samples parsed, or null when the locus has no intervals
     const parseHprc256LocusLookupServiceResponse = (response, locusId) => {
         if (response.locusId !== locusId) {
             throw new Error(`The HPRC256 locus lookup service returned data for ${response.locusId} instead of ${locusId}`)
@@ -195,35 +200,48 @@
         }
     }
 
-    // Fetches a locus's HPRC256 per-sample data from the lookup service. Returns a promise of null when the locus has
-    // no HPRC256 intervals, or else of {locusId, sampleIdsInCodeOrder, intervals}, where intervals are narrowest first,
-    // each {interval, vc, trid, chrom, vcfStart0based, vcfEnd1based, uniqueAllelesString, samples}, and samples are in
-    // code order, each {code, sampleId, population, sex, lps, totalLength, alleleSequenceRowIds, purityCells,
-    // methylationCells}. The promise rejects when the service doesn't answer with HTTP 200 or reports errors.
-    const fetchHprc256LocusDataFromLookupService = (locusId) => {
-        if (HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.has(locusId)) {
-            return HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.get(locusId)
+    // Fetches a locus's data from the lookup service, with the given source parameter ('' sends none). Returns a
+    // promise of null when the locus has no intervals, or else of {locusId, sampleIdsInCodeOrder, intervals}, where
+    // intervals are narrowest first, each {interval, vc, trid, chrom, vcfStart0based, vcfEnd1based, uniqueAllelesString,
+    // samples}, and samples are in code order, each {code, sampleId, population, sex, lps, totalLength,
+    // alleleSequenceRowIds, purityCells, methylationCells}. The promise rejects when the service doesn't answer with
+    // HTTP 200 or reports errors.
+    const fetchLocusDataFromLookupService = (locusId, lookupServiceSource) => {
+        const cacheKey = `${lookupServiceSource}|${locusId}`
+        if (LOOKUP_SERVICE_LOCUS_DATA_PROMISE_BY_SOURCE_AND_LOCUS_ID.has(cacheKey)) {
+            return LOOKUP_SERVICE_LOCUS_DATA_PROMISE_BY_SOURCE_AND_LOCUS_ID.get(cacheKey)
         }
+        const requestDescription = `${locusId}${lookupServiceSource ? ` with source=${lookupServiceSource}` : ''}`
         const locusDataPromise = (async () => {
+            const sourceParameter = lookupServiceSource ? `&source=${encodeURIComponent(lookupServiceSource)}` : ''
             const response = await fetch(
-                `${HPRC256_LOCUS_LOOKUP_SERVICE_URL}/?locusId=${encodeURIComponent(locusId)}`, {credentials: 'omit'})
+                `${HPRC256_LOCUS_LOOKUP_SERVICE_URL}/?locusId=${encodeURIComponent(locusId)}${sourceParameter}`,
+                {credentials: 'omit'})
             if (response.status !== 200) {
-                throw new Error(`The HPRC256 locus lookup service returned HTTP ${response.status} for ${locusId}`)
+                throw new Error(`The HPRC256 locus lookup service returned HTTP ${response.status} for ${requestDescription}`)
             }
             const responseJson = await response.json()
             if (responseJson.errors && responseJson.errors.length > 0) {
-                throw new Error(`The HPRC256 locus lookup service reported errors for ${locusId}: ${responseJson.errors.join('; ')}`)
+                throw new Error(`The HPRC256 locus lookup service reported errors for ${requestDescription}: ${responseJson.errors.join('; ')}`)
             }
             return parseHprc256LocusLookupServiceResponse(responseJson, locusId)
         })()
-        HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.set(locusId, locusDataPromise)
+        LOOKUP_SERVICE_LOCUS_DATA_PROMISE_BY_SOURCE_AND_LOCUS_ID.set(cacheKey, locusDataPromise)
         locusDataPromise.catch(() => {
-            if (HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.get(locusId) === locusDataPromise) {
-                HPRC256_LOCUS_DATA_PROMISE_BY_LOCUS_ID.delete(locusId)
+            if (LOOKUP_SERVICE_LOCUS_DATA_PROMISE_BY_SOURCE_AND_LOCUS_ID.get(cacheKey) === locusDataPromise) {
+                LOOKUP_SERVICE_LOCUS_DATA_PROMISE_BY_SOURCE_AND_LOCUS_ID.delete(cacheKey)
             }
         })
         return locusDataPromise
     }
+
+    // Fetches a locus's HPRC256 per-sample data from the lookup service (see fetchLocusDataFromLookupService)
+    const fetchHprc256LocusDataFromLookupService = (locusId) => fetchLocusDataFromLookupService(locusId, '')
+
+    // Fetches a locus's Asm305 allele sequences from the lookup service (see fetchLocusDataFromLookupService): null, or
+    // one interval, the locus itself, whose samples are []
+    const fetchAsm305LocusDataFromLookupService = (locusId) =>
+        fetchLocusDataFromLookupService(locusId, ASM305_LOOKUP_SERVICE_SOURCE)
 
     // Parses a sample's allele sizes, e.g. "9,15", "85" (a hemizygous call), "15,." (one allele was not measured),
     // ".,." or ".". Returns {alleleSizes, isPartiallyCalled}, where isPartiallyCalled says that one of the alleles is
@@ -404,10 +422,11 @@
 
     // The row the HPRC256 decomposed alleles table holds for a locus and one of its intervals, as
     // renderDecomposedAllelesSection reads it: {chrom, vcf_start_0based, vcf_end_1based, total_allele_number,
-    // total_unique_alleles, allele_data}. allele_data is the interval's TRViz records ("seq|composition|count|isRef",
-    // with "|skipReason" for a skipped allele, joined by ";"), total_allele_number the sum of their counts, and
-    // total_unique_alleles the number of records. Returns null when the interval has no allele sequences. A falsy
-    // interval means the narrowest interval that has them.
+    // allele_data}. allele_data is the interval's TRViz records ("seq|composition|count|isRef", with "|skipReason" for a
+    // skipped allele, joined by ";") and total_allele_number the sum of their counts. Returns null when the interval has
+    // no allele sequences. A falsy
+    // interval means the narrowest interval that has them. Also builds the row of the Asm305 allele sequences, from
+    // fetchAsm305LocusDataFromLookupService's data.
     const buildHprc256DecomposedAllelesRowFromLocusData = (locusData, interval) => {
         if (!locusData) return null
         const intervalData = locusData.intervals.find(
@@ -427,7 +446,6 @@
             vcf_start_0based: intervalData.vcfStart0based,
             vcf_end_1based: intervalData.vcfEnd1based,
             total_allele_number: totalAlleleNumber,
-            total_unique_alleles: alleleRecords.length,
             allele_data: intervalData.uniqueAllelesString,
         }
     }

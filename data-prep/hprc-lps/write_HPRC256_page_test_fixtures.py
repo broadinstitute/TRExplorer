@@ -53,7 +53,7 @@ DECOMPOSED_ALLELES_TABLE = "decomposed_alleles"
 
 # The decomposed alleles table's columns that the locus page reads, after the two that identify a row
 DECOMPOSED_ALLELES_COLUMNS = ["locus_id", "interval", "chrom", "vcf_start_0based", "vcf_end_1based",
-                              "total_allele_number", "total_unique_alleles", "allele_data"]
+                              "total_allele_number", "allele_data"]
 
 # The whole fixture folder stays small enough to keep in git
 DEFAULT_MAX_TOTAL_FIXTURE_MEGABYTES = 5

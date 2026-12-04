@@ -239,6 +239,9 @@
         "HPRC256_MotifFrequencies",
         "HPRC256_NumUniqueMotifs",
         "HPRC256_NumHaplotypesCountedInMotifFrequencies",
+        "Asm305_MotifFrequencies",
+        "Asm305_NumUniqueMotifs",
+        "Asm305_NumHaplotypesCountedInMotifFrequencies",
         // Read by the footnote of the HPRC256 motif table, along with LocusId, VariationCluster and
         // HPRC256_NarrowestInterval
         "VariationClusterMotifs",
@@ -274,6 +277,9 @@
     DEFAULT_GLOBAL_PAGE_STATE['locusId'] = ''
     // The genotyped interval selected for the HPRC256 charts and allele sequences, or '' for the default (narrowest) one
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_interval'] = ''
+    // The source of the Allele Sequences section: '' for HPRC256 (the default) or 'asm305' (a key of
+    // ALLELE_SEQUENCES_SOURCES). The display style and sort below apply to both sources.
+    DEFAULT_GLOBAL_PAGE_STATE['allele_sequences_source'] = ''
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_decomposed_alleles_mode'] = 'boxes'
     // Empty string = default sort order (no column sort, ranked by haplotype count).
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_decomposed_alleles_sort_column'] = ''
@@ -468,15 +474,16 @@
     }
 
     // Returns the Motif Variability section: for each source in MOTIF_FREQUENCY_SOURCES that has counts for this locus
-    // (Vamos first), a table of its motifs under a "Source: ..." caption, or '' when no source has counts. The HPRC256
-    // table gets a footnote when checkIfHprc256MotifCountsComeFromVariationClusterWithDifferentMotifs.
+    // (Vamos, then HPRC256, then Asm305), a table of its motifs under a "Source: ..." caption, or '' when no source has
+    // counts. The HPRC256 table gets a footnote when checkIfHprc256MotifCountsComeFromVariationClusterWithDifferentMotifs.
+    // The Asm305 table never does, since its counts always come from the locus's own interval.
     //
     // The section is laid out like the other locus page sections (buildLocusPageSectionHtml), left-aligned. Each table is
     // in a box that scrolls sideways when the table is wider than the page column (motifs of up to 100bp are shown in
     // full), so that a wide table neither sticks out of the page nor hides its Frequency column.
     function generateMotifVariabilitySectionHtml(row) {
         const sourceSectionHtmls = []
-        for (const source of [MOTIF_FREQUENCY_SOURCES.Vamos, MOTIF_FREQUENCY_SOURCES.HPRC256]) {
+        for (const source of [MOTIF_FREQUENCY_SOURCES.Vamos, MOTIF_FREQUENCY_SOURCES.HPRC256, MOTIF_FREQUENCY_SOURCES.Asm305]) {
             const tableHtml = computeMotifFrequenciesTableHtml(row, source)
             if (!tableHtml) continue
 
@@ -671,13 +678,15 @@
                         handleHprc256DropdownChange(this, row)
                     }
                 })
+                // While the Allele Sequences section shows this locus's Asm305 allele sequences, this only keeps the new
+                // interval for a switch back to HPRC256 (see fetchAndRenderDecomposedAlleles)
                 fetchAndRenderDecomposedAlleles(locusId, newInterval)
             }
 
             // The interval selector is rendered next to "Sequence display:" (above
             // the allele table) and copied into each Population/Sex row.
             // Expose the intervals list so other render paths
-            // (renderSequenceModeSelector, stratum-controls DOM injection) can
+            // (renderAlleleSequencesSelectors, stratum-controls DOM injection) can
             // render the selector without having to await this fetch themselves.
             window.__HPRC256_INTERVALS = intervals
 

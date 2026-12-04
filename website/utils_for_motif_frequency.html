@@ -34,6 +34,15 @@
             hasEfficientMotifColumn: false,
             helpText: `Motifs found by running TRViz decompose on the TRGT consensus allele sequences from HPRC256 PacBio HiFi samples. Each motif is counted once for every time it occurs within these allele sequences. Only motifs with frequency ≥ 0.2% are shown. The rest are counted together in the 'other' row.`,
         },
+        Asm305: {
+            sourceName: 'Asm305',
+            motifFrequenciesColumnName: 'Asm305_MotifFrequencies',
+            // Asm305 strings list at most 100 motifs, as HPRC256 strings do
+            numUniqueMotifsColumnName: 'Asm305_NumUniqueMotifs',
+            numHaplotypesColumnName: 'Asm305_NumHaplotypesCountedInMotifFrequencies',
+            hasEfficientMotifColumn: false,
+            helpText: `Motifs found in the sequences of 305 diploid haplotype-resolved assemblies. 205 of these individuals are also in the HPRC256 data. Motifs are counted by the same rules as in the HPRC256 table: only motifs with frequency ≥ 0.2% are shown, and the rest are counted together in the 'other' row.`,
+        },
     }
 
     // Returns the HTML of a motif in a motif table cell, in a monospace font: the motif itself if it's at most

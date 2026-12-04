@@ -230,6 +230,10 @@ window.hprc256PageTestHelpers = {
             panelHeaders: [...document.querySelectorAll('#hprc256-selected-samples-table thead th')].map(th => th.innerText.trim()),
             panelRows: [...document.querySelectorAll('#hprc256-selected-samples-table tbody tr')].map(
                 tr => [...tr.children].map(td => td.innerText.trim())),
+            alleleSequencesPanelHeaders: [...document.querySelectorAll('#hprc256-selected-samples-allele-sequences-table thead th')]
+                .map(th => th.innerText.trim()),
+            alleleSequencesPanelRows: [...document.querySelectorAll('#hprc256-selected-samples-allele-sequences-table tbody tr')].map(
+                tr => [...tr.children].map(td => td.innerText.trim())),
         }
     },
 
@@ -264,17 +268,16 @@ window.hprc256PageTestHelpers = {
         }
     },
 
-    // The Allele Sequences table rows, by allele sequence row id, that the selection marks as selectable and as
-    // highlighted, and the selection note above the table
+    // The Allele Sequences table rows, by allele sequence row id: those it shows, those the selection marks as
+    // selectable and as highlighted, and the selection note above the table
     readAlleleSequencesTable: () => {
         const rows = [...document.querySelectorAll('#decomposed-alleles-table-container tbody tr[data-allele-sequence-row-id]')]
         const rowIds = (filteredRows) => filteredRows.map(tr => Number(tr.dataset.alleleSequenceRowId))
         const noteEl = document.querySelector('#locus-page-allele-sequences .hprc256-selection-note')
         return {
+            shownRowIds: rowIds(rows),
             selectableRowIds: rowIds(rows.filter(tr => tr.classList.contains('hprc256-selectable-allele-row'))),
             highlightedRowIds: rowIds(rows.filter(tr => tr.classList.contains('hprc256-highlighted-allele-row'))),
-            highlightedRowLengths: rows.filter(tr => tr.classList.contains('hprc256-highlighted-allele-row'))
-                .map(tr => tr.children[1].innerText.trim()),
             note: noteEl && noteEl.style.display !== 'none' ? noteEl.textContent : '',
         }
     },
@@ -612,6 +615,13 @@ def find_expected_highlighted_allele_sequence_row_ids(locus_id, interval, select
                    if 1 <= counts[row_id] <= MAX_COUNT_OF_A_SELECTABLE_BIN})
 
 
+def keep_allele_sequence_rows_shown_in_table(row_ids, allele_sequences_table):
+    """Returns the row ids that the Allele Sequences table (read by read_allele_sequences_table) shows, sorted. The
+    selection outlines only those, since the table shows only its first rows of the sort order; the selected samples'
+    allele sequences are all listed in the table under the selected samples table."""
+    return sorted(row_id for row_id in row_ids if row_id in allele_sequences_table["shownRowIds"])
+
+
 def assert_no_unexpected_requests_and_no_errors(events):
     """Fails if the page sent a request that no fixture answers (saying how to record the catalog responses again when
     one is a query_db request), or logged an error."""
@@ -630,6 +640,25 @@ def fail_with_unanswered_requests_when_waiting_times_out(events, wait_for_page):
     except PlaywrightTimeoutError:
         assert_no_unexpected_requests_and_no_errors(events)
         raise
+
+
+def answer_query_db_request_from_recordings(route, events, change_catalog_row=None):
+    """Answers a request to the BigQuery proxy with the recorded response whose SQL matches that of its query_db
+    request, after change_catalog_row(row), if given, changes the response's catalog row. A request that no recording
+    answers is aborted and added to events["unexpectedRequests"]."""
+    request = route.request
+    response_body = None
+    if request.method == "POST" and urllib.parse.urlparse(request.url).path == "/query_db":
+        response_body = RECORDED_RESPONSE_BODY_BY_REPLAY_KEY.get(
+            build_replay_key_of_sql((request.post_data_json or {}).get("sql", "")))
+    if response_body is None:
+        events["unexpectedRequests"].append(f"{request.method} {request.url} {request.post_data}")
+        route.abort()
+        return
+    if change_catalog_row:
+        response_body = copy.deepcopy(response_body)
+        change_catalog_row(response_body["rows"][0])
+    route.fulfill(status=200, content_type="application/json", body=json.dumps(response_body))
 
 
 @pytest.fixture
@@ -652,8 +681,11 @@ def open_site_page(browser, base_url):
             if host in HOSTS_ALLOWED_TO_REACH_THE_NETWORK:
                 route.continue_()
             elif host.endswith("run.app"):
-                locus_id = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query).get("locusId", [""])[0]
-                if locus_id not in LOCUS_FIXTURES_BY_LOCUS_ID:
+                query_parameters = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query)
+                locus_id = query_parameters.get("locusId", [""])[0]
+                # The fixtures hold the HPRC256 answers, to requests without a source parameter (e.g. not the Asm305
+                # allele sequences, which these pages don't show)
+                if locus_id not in LOCUS_FIXTURES_BY_LOCUS_ID or "source" in query_parameters:
                     events["unexpectedRequests"].append(request.url)
                     route.abort()
                     return
@@ -661,18 +693,7 @@ def open_site_page(browser, base_url):
                 route.fulfill(status=200, content_type="application/json",
                               body=json.dumps(LOCUS_FIXTURES_BY_LOCUS_ID[locus_id]["serviceResponse"]))
             elif host.endswith("cloudfunctions.net"):
-                response_body = None
-                if request.method == "POST" and urllib.parse.urlparse(request.url).path == "/query_db":
-                    response_body = RECORDED_RESPONSE_BODY_BY_REPLAY_KEY.get(
-                        build_replay_key_of_sql((request.post_data_json or {}).get("sql", "")))
-                if response_body is None:
-                    events["unexpectedRequests"].append(f"{request.method} {request.url} {request.post_data}")
-                    route.abort()
-                    return
-                if change_catalog_row:
-                    response_body = copy.deepcopy(response_body)
-                    change_catalog_row(response_body["rows"][0])
-                route.fulfill(status=200, content_type="application/json", body=json.dumps(response_body))
+                answer_query_db_request_from_recordings(route, events, change_catalog_row)
             else:
                 route.fulfill(status=200, body="")
 
@@ -755,12 +776,12 @@ def click_allele_sequences_row(page, row_id):
 
 def assert_selection_is_cleared(page):
     """Fails unless nothing is selected: no selected samples in the state, the page state or the URL, no rows in the
-    panel, and no highlights or selection notes in the charts and the Allele Sequences table."""
+    panel's tables, and no highlights or selection notes in the charts and the Allele Sequences table."""
     selection = read_selection(page)
     assert selection["selectedSampleIds"] == []
     assert selection["pageStateValue"] == ""
     assert "hprc256ssi" not in selection["urlHash"]
-    assert selection["panelRows"] == []
+    assert selection["panelRows"] == [] and selection["alleleSequencesPanelRows"] == []
     for chart_kind in CHART_KIND_PROPERTIES:
         reading = read_chart(page, chart_kind)
         if reading:
@@ -847,9 +868,9 @@ def test_every_chart_for_every_population_and_sex_and_the_summary_table_equal_th
     assert_no_unexpected_requests_and_no_errors(events)
 
 
-def test_the_85_repeat_bar_selects_its_sample_and_highlights_its_cells_and_allele_sequence_rows(open_site_page):
-    """Clicking the example locus's 85-repeat LPS bar (count 1) selects its one sample, keeps it in the URL, and
-    highlights that bar, the cells that hold the sample and its allele sequence rows."""
+def test_the_85_repeat_bar_selects_its_sample_and_highlights_its_cells_and_lists_its_allele_sequences(open_site_page):
+    """Clicking the example locus's 85-repeat LPS bar (count 1) selects its one sample, keeps it in the URL, highlights
+    that bar and the cells that hold the sample, and lists its allele sequences under the selected samples table."""
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID)
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
     interval = catalog_row["HPRC256_NarrowestInterval"]
@@ -874,14 +895,25 @@ def test_the_85_repeat_bar_selects_its_sample_and_highlights_its_cells_and_allel
     table = read_allele_sequences_table(page)
     expected_row_ids = find_expected_highlighted_allele_sequence_row_ids(EXAMPLE_LOCUS_ID, interval, holders)
     assert expected_row_ids
-    assert sorted(table["highlightedRowIds"]) == expected_row_ids
+    assert sorted(table["highlightedRowIds"]) == keep_allele_sequence_rows_shown_in_table(expected_row_ids, table)
+    # The selection adds no rows past the Allele Sequences table's first page, which leaves out the sample's 431 bp
+    # allele sequence. The table under the selected samples table lists both of the sample's allele sequences, shorter
+    # allele first.
+    assert len(table["shownRowIds"]) == page.evaluate("() => DECOMPOSED_ALLELES_PAGE_SIZE")
+    assert not set(expected_row_ids) & set(table["shownRowIds"])
+    assert table["note"] == ("Selected samples not highlighted: 1 whose rows with a count of 5 or less are further "
+                             "down this table (listed under Selected HPRC256 Samples)")
+    # The Allele Sequence header also names the interval, since the locus has several
+    assert selection["alleleSequencesPanelHeaders"][:3] == ["Sample ID", f"Allele Sequence\n{interval}", "Length"]
+    assert [(row[0], row[2]) for row in selection["alleleSequencesPanelRows"]] == [
+        (holders[0], "47 bp"), (holders[0], "431 bp")]
     assert_no_unexpected_requests_and_no_errors(events)
 
 
-def test_the_87_92_total_length_cell_selects_its_sample_and_highlights_its_449_and_458_bp_rows(open_site_page):
+def test_the_87_92_total_length_cell_selects_its_sample_and_lists_its_449_and_458_bp_allele_sequences(open_site_page):
     """Clicking the example locus's total length genotype cell 87-92 x 87-92 (count 1) replaces the selection (here the
-    sample of the 85-repeat LPS bar) with the cell's one sample, whose 449 and 458 bp allele sequences are highlighted
-    in the variation cluster's Allele Sequences table."""
+    sample of the 85-repeat LPS bar) with the cell's one sample, whose 449 and 458 bp allele sequences are listed under
+    the selected samples table once the Allele Sequences table shows the variation cluster."""
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID)
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
     total_length_interval = catalog_row["HPRC256TotalLength_Interval"]
@@ -907,9 +939,11 @@ def test_the_87_92_total_length_cell_selects_its_sample_and_highlights_its_449_a
     page.locator(".hprc256-interval-select-decomp").select_option(total_length_interval)
     wait_for_allele_sequences_table_interval(page, total_length_interval)
     table = read_allele_sequences_table(page)
-    assert sorted(table["highlightedRowLengths"]) == ["449 bp", "458 bp"]
-    assert sorted(table["highlightedRowIds"]) == find_expected_highlighted_allele_sequence_row_ids(
-        EXAMPLE_LOCUS_ID, total_length_interval, [sample["sampleId"]])
+    assert sorted(table["highlightedRowIds"]) == keep_allele_sequence_rows_shown_in_table(
+        find_expected_highlighted_allele_sequence_row_ids(EXAMPLE_LOCUS_ID, total_length_interval, [sample["sampleId"]]),
+        table)
+    assert [(row[0], row[2]) for row in read_selection(page)["alleleSequencesPanelRows"]] == [
+        (sample["sampleId"], "449 bp"), (sample["sampleId"], "458 bp")]
     assert read_selection(page)["selectedSampleIds"] == [sample["sampleId"]]
     assert_no_unexpected_requests_and_no_errors(events)
 
@@ -998,6 +1032,7 @@ def test_the_clear_selection_button_clears_the_selection_and_its_url_parameter(o
     selection = read_selection(page)
     assert selection["selectedSampleIds"] == sample_ids
     assert len(selection["panelRows"]) == 2
+    assert [row[0] for row in selection["alleleSequencesPanelRows"]] == [sample_ids[0]] * 2 + [sample_ids[1]] * 2
     assert read_highlighted_data_points(page, "allele") == [(85, 1)]
 
     page.click("#hprc256-clear-selected-samples-button")
@@ -1144,8 +1179,9 @@ def test_switching_intervals_keeps_the_selection(open_site_page):
         assert selection["selectedSampleIds"] == [sample_id], interval
         assert f"hprc256ssi={sample_id}" in selection["urlHash"], interval
         assert not find_highlighting_differences(page, EXAMPLE_LOCUS_ID, catalog_row, [sample_id], selected_interval)
-        assert sorted(read_allele_sequences_table(page)["highlightedRowIds"]) == \
-            find_expected_highlighted_allele_sequence_row_ids(EXAMPLE_LOCUS_ID, interval, [sample_id])
+        table = read_allele_sequences_table(page)
+        assert sorted(table["highlightedRowIds"]) == keep_allele_sequence_rows_shown_in_table(
+            find_expected_highlighted_allele_sequence_row_ids(EXAMPLE_LOCUS_ID, interval, [sample_id]), table)
         lps_alleles_column = selection["panelHeaders"].index(next(
             header for header in selection["panelHeaders"] if header.startswith("LPS alleles")))
         assert interval in selection["panelHeaders"][lps_alleles_column]
@@ -1155,6 +1191,9 @@ def test_switching_intervals_keeps_the_selection(open_site_page):
                                      if header.startswith("Allele lengths (bp)"))
         assert interval in selection["panelHeaders"][allele_lengths_column]
         assert selection["panelRows"][0][allele_lengths_column] == expected_allele_lengths_by_interval[interval]
+        # The table under the selected samples table lists the sample's allele sequences at the same interval
+        assert [(row[0], row[2]) for row in selection["alleleSequencesPanelRows"]] == [
+            (sample_id, f"{length} bp") for length in expected_allele_lengths_by_interval[interval].split(", ")]
     assert_no_unexpected_requests_and_no_errors(events)
 
 
@@ -1261,9 +1300,10 @@ def test_opening_or_reloading_with_hprc256ssi_restores_the_selection(open_site_p
         assert read_highlighted_data_points(page, "allele") == [(85, 1)]
         assert ("87-92", "87-92", 1) in read_highlighted_data_points(page, "totalLengthBiallelic")
         assert not find_highlighting_differences(page, EXAMPLE_LOCUS_ID, catalog_row, sample_ids)
-        assert sorted(read_allele_sequences_table(page)["highlightedRowIds"]) == \
+        table = read_allele_sequences_table(page)
+        assert sorted(table["highlightedRowIds"]) == keep_allele_sequence_rows_shown_in_table(
             find_expected_highlighted_allele_sequence_row_ids(
-                EXAMPLE_LOCUS_ID, catalog_row["HPRC256_NarrowestInterval"], sample_ids)
+                EXAMPLE_LOCUS_ID, catalog_row["HPRC256_NarrowestInterval"], sample_ids), table)
     assert_no_unexpected_requests_and_no_errors(events)
 
 

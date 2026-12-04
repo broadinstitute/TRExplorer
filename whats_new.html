@@ -13,11 +13,22 @@
 <table class="ui very basic table" style="width: 100%; border: 0px !important; font-weight: 400 !important">
   <tbody class="ui table body">
         <tr class="ui table row" style="border: 0px !important;">
+          <td style="vertical-align: top; font-size: 1.1em;"><b>12/4/2026</b></td>
+          <td style="vertical-align: top; font-size: 1.1em;">
+            <ul>
+		<li>Added a third motif table to locus pages, <b>Source: Asm305</b>. It counts motifs in 305 diploid haplotype-resolved assemblies, using the same rules as the HPRC256 table.</li>
+		<li>The <b>Allele Sequences</b> section has a new Source dropdown that switches between the HPRC256 (TRGT) and Asm305 (assembly) allele sequences.</li>
+		<li>Added a <b>Motifs (Asm305)</b> search column, hidden by default. It can be added using the <i class="setting icon"></i> icon in the top-left above the search results table.</li>
+              </ul>
+          </td>
+        </tr>
+        <tr class="ui table row" style="border: 0px !important;">
           <td style="vertical-align: top; font-size: 1.1em;"><b>12/2/2026</b></td>
           <td style="vertical-align: top; font-size: 1.1em;">
             <ul>
 		<li>Renamed the All of Us phase 1 dataset from <b>AoU1027</b> to <b>AoU1</b>.</li>
-		<li>Added population summary statistics from the <b>All of Us phase 2</b> long-read PacBio HiFi genomes as four new datasets: <b>AoU2Mid:LPS</b>, <b>AoU2Mid:Length</b> (11,150 mid-coverage genomes, depth ~11-23x), and <b>AoU2High:LPS</b>, <b>AoU2High:Length</b> (1,145 high-coverage genomes, depth ~28-40x). The LPS datasets are based on each allele's longest pure segment, while the Length datasets report each allele's total length, regardless of interruptions. Each dataset includes the <code>min</code>, <code>mode</code>, <code>median</code>, <code>99th percentile</code> and <code>max</code> allele size. The AoU2High datasets also provide the <code>99th percentile</code> and <code>max</code> of each sample's shorter allele, and of the male samples' alleles on chrX and chrY in order to support biallelic (ie. recessive) and hemizygous genotype comparisons.<br />These new columns can be viewed by clicking the <i class="setting icon"></i> icon in the top-left above the search results table, and used as polymorphism filters. Locus pages show all four new AoU2 datasets in the summary stats table. Also, the new columns can be used within custom search filters or downloaded using the Export feature.</li>
+		<li>Added population summary statistics from the <b>All of Us phase 2</b> long-read PacBio HiFi genomes as four new datasets: <b>AoU2Mid:LPS</b>, <b>AoU2Mid:Length</b> (11,150 mid-coverage genomes, depth ~11-23x), and <b>AoU2High:LPS</b>, <b>AoU2High:Length</b> (1,145 high-coverage genomes, depth ~28-40x). The LPS datasets are based on each allele's longest pure segment, while the Length datasets report each allele's total length, regardless of interruptions. Each dataset includes the <code>min</code>, <code>mode</code>, <code>median</code>, <code>99th percentile</code> and <code>max</code> allele size.</li>
+		<li>AoU2High now also provides the <code>99th percentile</code> and <code>max</code> of each sample's shorter allele, and of the male samples' alleles on chrX and chrY in order to support biallelic (ie. recessive) and hemizygous genotype comparisons.<br />These new columns can be viewed by clicking the <i class="setting icon"></i> icon in the top-left above the search results table, and used as polymorphism filters. Locus pages show all four new AoU2 datasets in the summary stats table. Also, the new columns can be used within custom search filters or downloaded using the Export feature.</li>
               </ul>
           </td>
         </tr>

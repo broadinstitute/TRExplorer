@@ -1,10 +1,13 @@
 /*
- * Looks up the HPRC256 per-sample values and allele sequences of one TRExplorer locus in the
- * per-sample table in gs://tandem-repeat-explorer.
+ * Looks up the rows of one TRExplorer locus in one of two tables in gs://tandem-repeat-explorer:
+ *   - the HPRC256 per-sample table: one row per (LocusId, genotyped interval), with the 256 samples'
+ *     allele sizes, purity, methylation and allele sequence ids, plus the interval's distinct allele
+ *     sequences. Its row index header lists the 256 sample ids in code order.
+ *   - the Asm305 table: the distinct allele sequences of each locus in 305 assembled genomes, in rows
+ *     whose interval is the locus itself and whose vc and per_sample_entries columns are empty. It has
+ *     no per-sample entries, so its row index header is never read.
  *
- * The table has one row per (LocusId, genotyped interval), with the 256 samples' allele sizes, purity,
- * methylation and allele sequence ids, plus the interval's distinct allele sequences. It is stored as
- * two files:
+ * Both tables have the same columns and are stored the same way, as two files:
  *   - the data file (.tsv.gz): a gzip member holding the header lines, then one gzip member per row.
  *   - the row index (.row_offsets.tsv.gz, bgzipped, with a .tbi): one line per data row, positioned at
  *     the row's LocusId and giving the byte offset and length of the row's gzip member.
@@ -18,7 +21,23 @@ import { gunzip } from 'node:zlib'
 
 import { TabixIndexedFile } from '@gmod/tabix'
 
-const HPRC256_DATA_FILE_PUBLIC_URL = 'https://storage.googleapis.com/tandem-repeat-explorer/HPRC256_data_for_each_locus_page/2026_05_19/HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz'
+/* Where createLocusTable finds each table's data file: the URL in the environment variable named by
+ * dataFileUrlEnvironmentVariableName, else the local file in the one named by
+ * dataFilePathEnvironmentVariableName, else dataFilePublicUrl. hasSampleIdsInCodeOrderHeader says
+ * whether the row index header has the ##HPRC256_sample_ids_in_code_order= line that a lookup returns. */
+export const HPRC256_TABLE_SETTINGS = {
+    dataFileUrlEnvironmentVariableName: 'HPRC256_TABLE_URL',
+    dataFilePathEnvironmentVariableName: 'HPRC256_TABLE_PATH',
+    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/HPRC256_data_for_each_locus_page/2026_05_19/HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz',
+    hasSampleIdsInCodeOrderHeader: true,
+}
+
+export const ASM305_TABLE_SETTINGS = {
+    dataFileUrlEnvironmentVariableName: 'ASM305_TABLE_URL',
+    dataFilePathEnvironmentVariableName: 'ASM305_TABLE_PATH',
+    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/Asm305_data_for_each_locus_page/2026_12_04/Asm305_allele_sequences_by_locus.tsv.gz',
+    hasSampleIdsInCodeOrderHeader: false,
+}
 
 const DATA_FILE_SUFFIX = '.tsv.gz'
 const ROW_INDEX_FILE_SUFFIX = '.row_offsets.tsv.gz'
@@ -90,17 +109,24 @@ const readLocalByteRange = async (path, offset, length) => {
     }
 }
 
-/* Opens the per-sample table. Its data file is the URL in HPRC256_TABLE_URL when that is set, else the
- * local file in HPRC256_TABLE_PATH when that is set, else the public copy in Cloud Storage. The row
- * index is at the same location with the final .tsv.gz replaced by .row_offsets.tsv.gz, and its .tbi
- * next to it. Returns { rowIndexFile, readDataFileBytes }, where readDataFileBytes(offset, length,
- * signal) returns a promise of those bytes of the data file (the signal aborts a read from a URL). */
-export const createLocusTable = (environment = process.env) => {
-    const { HPRC256_TABLE_URL: dataFileUrlSetting, HPRC256_TABLE_PATH: dataFilePath } = environment
+/* Opens the table that tableSettings (HPRC256_TABLE_SETTINGS, the default, or ASM305_TABLE_SETTINGS)
+ * describes. Its data file is the URL in the table's URL environment variable (HPRC256_TABLE_URL or
+ * ASM305_TABLE_URL) when that is set, else the local file in its path environment variable
+ * (HPRC256_TABLE_PATH or ASM305_TABLE_PATH) when that is set, else the public copy in Cloud Storage.
+ * The row index is at the same location with the final .tsv.gz replaced by .row_offsets.tsv.gz, and
+ * its .tbi next to it. Returns { rowIndexFile, readDataFileBytes, hasSampleIdsInCodeOrderHeader },
+ * where readDataFileBytes(offset, length, signal) returns a promise of those bytes of the data file
+ * (the signal aborts a read from a URL). */
+export const createLocusTable = (environment = process.env, tableSettings = HPRC256_TABLE_SETTINGS) => {
+    const {
+        dataFileUrlEnvironmentVariableName, dataFilePathEnvironmentVariableName, dataFilePublicUrl, hasSampleIdsInCodeOrderHeader,
+    } = tableSettings
+    const dataFileUrlSetting = environment[dataFileUrlEnvironmentVariableName]
+    const dataFilePath = environment[dataFilePathEnvironmentVariableName]
     if (dataFileUrlSetting && !/^https?:\/\//.test(dataFileUrlSetting)) {
-        throw new Error(`HPRC256_TABLE_URL must start with http:// or https://, got: ${dataFileUrlSetting}`)
+        throw new Error(`${dataFileUrlEnvironmentVariableName} must start with http:// or https://, got: ${dataFileUrlSetting}`)
     }
-    const dataFileUrl = dataFileUrlSetting || (dataFilePath ? undefined : HPRC256_DATA_FILE_PUBLIC_URL)
+    const dataFileUrl = dataFileUrlSetting || (dataFilePath ? undefined : dataFilePublicUrl)
     const dataFileLocation = dataFileUrl || dataFilePath
     if (!dataFileLocation.endsWith(DATA_FILE_SUFFIX)) {
         throw new Error(`The data file's name must end with ${DATA_FILE_SUFFIX}, got: ${dataFileLocation}`)
@@ -113,6 +139,7 @@ export const createLocusTable = (environment = process.env) => {
         readDataFileBytes: dataFileUrl
             ? (offset, length, signal) => fetchByteRange(dataFileUrl, offset, length, signal)
             : (offset, length) => readLocalByteRange(dataFilePath, offset, length),
+        hasSampleIdsInCodeOrderHeader,
     }
 }
 
@@ -213,10 +240,12 @@ const errorMessage = (e) => String(e && e.message ? e.message : e)
 
 /* Reads the sample ids and the rows of one locus from the table, in parallel. Returns the response
  * body: { locusId, sampleIdsInCodeOrder, intervals, errors }, where errors holds a message for each
- * read that failed (its part of the body is then an empty list). */
+ * read that failed (its part of the body is then an empty list). A table without the sample ids
+ * header (Asm305) has no per-sample entries, so its header isn't read and sampleIdsInCodeOrder is
+ * always empty. */
 export const lookupLocus = async (table, locus) => {
     const [sampleIdsResult, intervalsResult] = await Promise.allSettled([
-        readSampleIdsInCodeOrder(table),
+        table.hasSampleIdsInCodeOrderHeader ? readSampleIdsInCodeOrder(table) : [],
         readIntervalsOfLocus(table, locus),
     ])
     const errors = []

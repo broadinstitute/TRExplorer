@@ -1,0 +1,306 @@
+sample_id	population	sex	population_source
+CHM1_CHM13	EUR	female	HPRC256 sample metadata
+HG002	EUR	male	HPRC256 sample metadata
+HG005	EAS	male	HPRC256 sample metadata
+HG00438	EAS	female	HPRC256 sample metadata
+HG00621	EAS	male	HPRC256 sample metadata
+HG00673	EAS	male	HPRC256 sample metadata
+HG00733	AMR	female	HPRC256 sample metadata
+HG00735	AMR	female	HPRC256 sample metadata
+HG00741	AMR	female	HPRC256 sample metadata
+HG01071	AMR	female	HPRC256 sample metadata
+HG01106	AMR	male	HPRC256 sample metadata
+HG01109	AMR	male	HPRC256 sample metadata
+HG01123	AMR	female	HPRC256 sample metadata
+HG01175	AMR	female	HPRC256 sample metadata
+HG01243	AMR	male	HPRC256 sample metadata
+HG01258	AMR	male	HPRC256 sample metadata
+HG01358	AMR	male	HPRC256 sample metadata
+HG01361	AMR	female	HPRC256 sample metadata
+HG01891	AFR	female	HPRC256 sample metadata
+HG01928	AMR	male	HPRC256 sample metadata
+HG01952	AMR	male	HPRC256 sample metadata
+HG01978	AMR	female	HPRC256 sample metadata
+HG02055	AFR	male	HPRC256 sample metadata
+HG02080	EAS	female	HPRC256 sample metadata
+HG02109	AFR	female	HPRC256 sample metadata
+HG02145	AFR	male	HPRC256 sample metadata
+HG02148	AMR	female	HPRC256 sample metadata
+HG02257	AFR	female	HPRC256 sample metadata
+HG02486	AFR	male	HPRC256 sample metadata
+HG02559	AFR	female	HPRC256 sample metadata
+HG02572	AFR	male	HPRC256 sample metadata
+HG02622	AFR	female	HPRC256 sample metadata
+HG02630	AFR	female	HPRC256 sample metadata
+HG02717	AFR	male	HPRC256 sample metadata
+HG02723	AFR	female	HPRC256 sample metadata
+HG02818	AFR	female	HPRC256 sample metadata
+HG02886	AFR	female	HPRC256 sample metadata
+HG03098	AFR	male	HPRC256 sample metadata
+HG03453	AFR	female	HPRC256 sample metadata
+HG03486	AFR	female	HPRC256 sample metadata
+HG03492	SAS	male	HPRC256 sample metadata
+HG03516	AFR	female	HPRC256 sample metadata
+HG03540	AFR	female	HPRC256 sample metadata
+HG03579	AFR	male	HPRC256 sample metadata
+NA18906	AFR	female	HPRC256 sample metadata
+NA19240	AFR	female	HPRC256 sample metadata
+NA20129	AFR	female	HPRC256 sample metadata
+NA21309	AFR	female	HPRC256 sample metadata
+HG03683	SAS	female	HPRC256 sample metadata
+NA19238	AFR	female	HPRC256 sample metadata
+HG00514	EAS	female	HPRC256 sample metadata
+HG03125	AFR	female	HPRC256 sample metadata
+HG00732	AMR	female	HPRC256 sample metadata
+NA12329	EUR	female	HPRC256 sample metadata
+NA19983	AFR	female	HPRC256 sample metadata
+HG00513	EAS	female	HPRC256 sample metadata
+NA12878	EUR	female	HPRC256 sample metadata
+HG00171	EUR	female	HPRC256 sample metadata
+HG00864	EAS	female	HPRC256 sample metadata
+HG01114	AMR	female	HPRC256 sample metadata
+HG02587	AFR	female	HPRC256 sample metadata
+NA18939	EAS	female	HPRC256 sample metadata
+NA20847	SAS	female	HPRC256 sample metadata
+HG00097	EUR	female	HPRC256 sample metadata
+HG00099	EUR	female	HPRC256 sample metadata
+HG00126	EUR	male	HPRC256 sample metadata
+HG00128	EUR	female	HPRC256 sample metadata
+HG00133	EUR	female	HPRC256 sample metadata
+HG00140	EUR	male	HPRC256 sample metadata
+HG00146	EUR	female	HPRC256 sample metadata
+HG00232	EUR	female	HPRC256 sample metadata
+HG00235	EUR	female	HPRC256 sample metadata
+HG00253	EUR	female	HPRC256 sample metadata
+HG00272	EUR	female	HPRC256 sample metadata
+HG00280	EUR	male	HPRC256 sample metadata
+HG00290	EUR	male	HPRC256 sample metadata
+HG00320	EUR	female	HPRC256 sample metadata
+HG00321	EUR	male	HPRC256 sample metadata
+HG00323	EUR	female	HPRC256 sample metadata
+HG00329	EUR	male	HPRC256 sample metadata
+HG00344	EUR	female	HPRC256 sample metadata
+HG00350	EUR	female	HPRC256 sample metadata
+HG00408	EAS	female	HPRC256 sample metadata
+HG00423	EAS	female	HPRC256 sample metadata
+HG00544	EAS	female	HPRC256 sample metadata
+HG00558	EAS	female	HPRC256 sample metadata
+HG00597	EAS	female	HPRC256 sample metadata
+HG00609	EAS	male	HPRC256 sample metadata
+HG00639	AMR	female	HPRC256 sample metadata
+HG00642	AMR	male	HPRC256 sample metadata
+HG00658	EAS	male	HPRC256 sample metadata
+HG00706	EAS	male	HPRC256 sample metadata
+HG00738	AMR	male	HPRC256 sample metadata
+HG01074	AMR	male	HPRC256 sample metadata
+HG01081	AMR	female	HPRC256 sample metadata
+HG01099	AMR	male	HPRC256 sample metadata
+HG01150	AMR	female	HPRC256 sample metadata
+HG01167	AMR	male	HPRC256 sample metadata
+HG01192	AMR	male	HPRC256 sample metadata
+HG01252	AMR	male	HPRC256 sample metadata
+HG01255	AMR	male	HPRC256 sample metadata
+HG01261	AMR	male	HPRC256 sample metadata
+HG01346	AMR	female	HPRC256 sample metadata
+HG01433	AMR	male	HPRC256 sample metadata
+HG01496	AMR	female	HPRC256 sample metadata
+HG01530	EUR	male	HPRC256 sample metadata
+HG01784	EUR	female	HPRC256 sample metadata
+HG01786	EUR	female	HPRC256 sample metadata
+HG01884	AFR	female	HPRC256 sample metadata
+HG01934	AMR	male	HPRC256 sample metadata
+HG01940	AMR	female	HPRC256 sample metadata
+HG01943	AMR	male	HPRC256 sample metadata
+HG01960	AFR	female	HPRC256 sample metadata
+HG01969	AMR	female	HPRC256 sample metadata
+HG01975	AMR	female	HPRC256 sample metadata
+HG01981	AMR	female	HPRC256 sample metadata
+HG01993	AMR	female	HPRC256 sample metadata
+HG02004	AMR	female	HPRC256 sample metadata
+HG02015	EAS	male	HPRC256 sample metadata
+HG02027	EAS	male	HPRC256 sample metadata
+HG02040	EAS	male	HPRC256 sample metadata
+HG02056	EAS	male	HPRC256 sample metadata
+HG02071	EAS	male	HPRC256 sample metadata
+HG02074	EAS	male	HPRC256 sample metadata
+HG02083	EAS	male	HPRC256 sample metadata
+HG02129	EAS	male	HPRC256 sample metadata
+HG02132	EAS	male	HPRC256 sample metadata
+HG02135	EAS	male	HPRC256 sample metadata
+HG02155	EAS	female	HPRC256 sample metadata
+HG02165	EAS	female	HPRC256 sample metadata
+HG02178	EAS	female	HPRC256 sample metadata
+HG02258	AFR	male	HPRC256 sample metadata
+HG02273	AMR	female	HPRC256 sample metadata
+HG02280	AFR	female	HPRC256 sample metadata
+HG02293	AMR	female	HPRC256 sample metadata
+HG02300	AMR	female	HPRC256 sample metadata
+HG02391	EAS	male	HPRC256 sample metadata
+HG02392	EAS	male	HPRC256 sample metadata
+HG02451	AFR	female	HPRC256 sample metadata
+HG02514	EAS	male	HPRC256 sample metadata
+HG02523	EAS	female	HPRC256 sample metadata
+HG02583	AFR	female	HPRC256 sample metadata
+HG02602	SAS	male	HPRC256 sample metadata
+HG02615	AFR	female	HPRC256 sample metadata
+HG02647	AFR	male	HPRC256 sample metadata
+HG02668	AFR	male	HPRC256 sample metadata
+HG02698	SAS	male	HPRC256 sample metadata
+HG02735	SAS	male	HPRC256 sample metadata
+HG02738	SAS	male	HPRC256 sample metadata
+HG02809	AFR	female	HPRC256 sample metadata
+HG02841	AFR	female	HPRC256 sample metadata
+HG02922	AFR	female	HPRC256 sample metadata
+HG02965	AFR	male	HPRC256 sample metadata
+HG02976	AFR	female	HPRC256 sample metadata
+HG02984	AFR	male	HPRC256 sample metadata
+HG03017	SAS	male	HPRC256 sample metadata
+HG03041	AFR	female	HPRC256 sample metadata
+HG03050	AFR	male	HPRC256 sample metadata
+HG03130	AFR	male	HPRC256 sample metadata
+HG03139	AFR	male	HPRC256 sample metadata
+HG03195	AFR	female	HPRC256 sample metadata
+HG03209	AFR	male	HPRC256 sample metadata
+HG03225	AFR	male	HPRC256 sample metadata
+HG03239	SAS	female	HPRC256 sample metadata
+HG03270	AFR	female	HPRC256 sample metadata
+HG03369	AFR	female	HPRC256 sample metadata
+HG03470	AFR	female	HPRC256 sample metadata
+HG03471	AFR	male	HPRC256 sample metadata
+HG03521	AFR	male	HPRC256 sample metadata
+HG03583	AFR	female	HPRC256 sample metadata
+HG03654	SAS	male	HPRC256 sample metadata
+HG03669	SAS	female	HPRC256 sample metadata
+HG03688	SAS	male	HPRC256 sample metadata
+HG03704	SAS	female	HPRC256 sample metadata
+HG03710	SAS	male	HPRC256 sample metadata
+HG03742	SAS	male	HPRC256 sample metadata
+HG03784	SAS	female	HPRC256 sample metadata
+HG03804	SAS	female	HPRC256 sample metadata
+HG03816	SAS	female	HPRC256 sample metadata
+HG03831	SAS	female	HPRC256 sample metadata
+HG03834	SAS	female	HPRC256 sample metadata
+HG03874	SAS	female	HPRC256 sample metadata
+HG03927	SAS	female	HPRC256 sample metadata
+HG03942	SAS	male	HPRC256 sample metadata
+HG04115	SAS	male	HPRC256 sample metadata
+HG04157	SAS	male	HPRC256 sample metadata
+HG04160	SAS	male	HPRC256 sample metadata
+HG04184	SAS	female	HPRC256 sample metadata
+HG04187	SAS	male	HPRC256 sample metadata
+HG04199	SAS	male	HPRC256 sample metadata
+HG04204	SAS	male	HPRC256 sample metadata
+HG04228	SAS	male	HPRC256 sample metadata
+HG06807	AFR	female	HPRC256 sample metadata
+NA18505	AFR	female	HPRC256 sample metadata
+NA18508	AFR	female	HPRC256 sample metadata
+NA18522	AFR	male	HPRC256 sample metadata
+NA18565	EAS	female	HPRC256 sample metadata
+NA18570	EAS	female	HPRC256 sample metadata
+NA18608	EAS	male	HPRC256 sample metadata
+NA18620	EAS	male	HPRC256 sample metadata
+NA18747	EAS	male	HPRC256 sample metadata
+NA18879	AFR	male	HPRC256 sample metadata
+NA18940	EAS	male	HPRC256 sample metadata
+NA18943	EAS	male	HPRC256 sample metadata
+NA18944	EAS	male	HPRC256 sample metadata
+NA18945	EAS	male	HPRC256 sample metadata
+NA18948	EAS	male	HPRC256 sample metadata
+NA18952	EAS	male	HPRC256 sample metadata
+NA18959	EAS	male	HPRC256 sample metadata
+NA18960	EAS	male	HPRC256 sample metadata
+NA18967	EAS	male	HPRC256 sample metadata
+NA18970	EAS	male	HPRC256 sample metadata
+NA18971	EAS	male	HPRC256 sample metadata
+NA18974	EAS	male	HPRC256 sample metadata
+NA18976	EAS	female	HPRC256 sample metadata
+NA18982	EAS	male	HPRC256 sample metadata
+NA18983	EAS	male	HPRC256 sample metadata
+NA19036	AFR	female	HPRC256 sample metadata
+NA19043	AFR	male	HPRC256 sample metadata
+NA19087	EAS	female	HPRC256 sample metadata
+NA19159	AFR	female	HPRC256 sample metadata
+NA19185	AFR	female	HPRC256 sample metadata
+NA19338	AFR	female	HPRC256 sample metadata
+NA19391	AFR	female	HPRC256 sample metadata
+NA19443	AFR	male	HPRC256 sample metadata
+NA19468	AFR	female	HPRC256 sample metadata
+NA19682	AMR	male	HPRC256 sample metadata
+NA19700	AFR	male	HPRC256 sample metadata
+NA19776	AMR	female	HPRC256 sample metadata
+NA19835	AFR	female	HPRC256 sample metadata
+NA19909	AFR	female	HPRC256 sample metadata
+NA20282	AFR	female	HPRC256 sample metadata
+NA20346	AFR	male	HPRC256 sample metadata
+NA20503	EUR	female	HPRC256 sample metadata
+NA20752	EUR	male	HPRC256 sample metadata
+NA20762	EUR	male	HPRC256 sample metadata
+NA20799	EUR	female	HPRC256 sample metadata
+NA20805	EUR	male	HPRC256 sample metadata
+NA20806	EUR	male	HPRC256 sample metadata
+NA20809	EUR	male	HPRC256 sample metadata
+NA20827	EUR	male	HPRC256 sample metadata
+NA20850	SAS	male	HPRC256 sample metadata
+NA20870	SAS	male	HPRC256 sample metadata
+NA20905	SAS	male	HPRC256 sample metadata
+NA21093	SAS	male	HPRC256 sample metadata
+NA21102	SAS	female	HPRC256 sample metadata
+NA21106	SAS	female	HPRC256 sample metadata
+NA21110	SAS	female	HPRC256 sample metadata
+NA21144	SAS	female	HPRC256 sample metadata
+APR-F	MID	male	assembly metadata population 'MiddleEast'
+APR-M	MID	female	assembly metadata population 'MiddleEast'
+APR001	MID	female	assembly metadata population 'MiddleEast'
+APR002	MID	female	assembly metadata population 'MiddleEast'
+APR003	MID	male	assembly metadata population 'MiddleEast'
+APR004	MID	female	assembly metadata population 'MiddleEast'
+APR005	MID	male	assembly metadata population 'MiddleEast'
+APR006	MID	male	assembly metadata population 'MiddleEast'
+APR007	MID	female	assembly metadata population 'MiddleEast'
+APR008	MID	female	assembly metadata population 'MiddleEast'
+APR009	MID	female	assembly metadata population 'MiddleEast'
+APR010	MID	male	assembly metadata population 'MiddleEast'
+APR011	MID	female	assembly metadata population 'MiddleEast'
+APR012	MID	male	assembly metadata population 'MiddleEast'
+APR013	MID	male	assembly metadata population 'MiddleEast'
+APR014	MID	female	assembly metadata population 'MiddleEast'
+APR015	MID	female	assembly metadata population 'MiddleEast'
+APR016	MID	female	assembly metadata population 'MiddleEast'
+APR018	MID	female	assembly metadata population 'MiddleEast'
+APR019	MID	female	assembly metadata population 'MiddleEast'
+APR020	MID	female	assembly metadata population 'MiddleEast'
+APR021	MID	female	assembly metadata population 'MiddleEast'
+APR022	MID	female	assembly metadata population 'MiddleEast'
+APR023	MID	male	assembly metadata population 'MiddleEast'
+APR024	MID	male	assembly metadata population 'MiddleEast'
+APR025	MID	male	assembly metadata population 'MiddleEast'
+APR026	MID	male	assembly metadata population 'MiddleEast'
+APR027	MID	female	assembly metadata population 'MiddleEast'
+APR029	MID	female	assembly metadata population 'MiddleEast'
+APR030	MID	female	assembly metadata population 'MiddleEast'
+APR031	MID	female	assembly metadata population 'MiddleEast'
+APR032	MID	female	assembly metadata population 'MiddleEast'
+APR033	MID	male	assembly metadata population 'MiddleEast'
+APR034	MID	female	assembly metadata population 'MiddleEast'
+APR035	MID	female	assembly metadata population 'MiddleEast'
+APR036	MID	male	assembly metadata population 'MiddleEast'
+APR037	MID	female	assembly metadata population 'MiddleEast'
+APR038	MID	male	assembly metadata population 'MiddleEast'
+APR039	MID	male	assembly metadata population 'MiddleEast'
+APR040	MID	female	assembly metadata population 'MiddleEast'
+APR042	MID	male	assembly metadata population 'MiddleEast'
+APR043	MID	female	assembly metadata population 'MiddleEast'
+APR044	MID	female	assembly metadata population 'MiddleEast'
+APR045	MID	male	assembly metadata population 'MiddleEast'
+APR046	MID	male	assembly metadata population 'MiddleEast'
+APR047	MID	female	assembly metadata population 'MiddleEast'
+APR048	MID	female	assembly metadata population 'MiddleEast'
+APR049	MID	male	assembly metadata population 'MiddleEast'
+APR050	MID	male	assembly metadata population 'MiddleEast'
+APR051	MID	male	assembly metadata population 'MiddleEast'
+APR052	MID	female	assembly metadata population 'MiddleEast'
+CN1	EAS	male	assembly metadata population 'EastAsia'
+I002C	SAS	male	assembly metadata population 'SouthAsia'
+KOREF1	EAS	male	assembly metadata population 'EastAsia'
+KSA001	MID	female	assembly metadata population 'MiddleEast'
+YAO	EAS	male	assembly metadata population 'EastAsia'

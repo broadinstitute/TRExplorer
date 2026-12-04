@@ -1,0 +1,23 @@
+{
+ "locusId": "21-39511106-39511115-TG",
+ "description": "The lookup service's response to ?locusId=21-39511106-39511115-TG&source=asm305, and the locus's Asm305 catalog columns, read from the local Asm305_allele_sequences_by_locus.tsv.gz and Asm305_motif_frequencies_by_locus.tsv.gz",
+ "serviceResponse": {
+  "locusId": "21-39511106-39511115-TG",
+  "sampleIdsInCodeOrder": [],
+  "intervals": [
+   {
+    "interval": "21:39511106-39511115",
+    "vc": "",
+    "trid": "21-39511106-39511115-TG",
+    "perSampleEntries": "",
+    "uniqueAlleles": "TGTGTGTGT|TG,TG,TG,TG,T|609|1;TGTATGTGT|TG,TA,TG,TG,T|1|0"
+   }
+  ],
+  "errors": []
+ },
+ "catalogColumns": {
+  "Asm305_MotifFrequencies": "TG:2439,other:1",
+  "Asm305_NumUniqueMotifs": 1,
+  "Asm305_NumHaplotypesCountedInMotifFrequencies": 610
+ }
+}

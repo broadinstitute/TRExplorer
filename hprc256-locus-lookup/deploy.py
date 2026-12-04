@@ -1,9 +1,11 @@
 """Deploys the hprc256-locus-lookup service to Cloud Run.
 
-The service serves the HPRC256 per-sample values and allele sequences of one locus to TRExplorer
-locus pages, from the per-sample table in gs://tandem-repeat-explorer (a data file with one gzip member
-per row, and a tabix-indexed row index that gives each row's byte range). It is a plain Node.js HTTP
-server: Google Cloud buildpacks build this folder and start it with `npm start`.
+The service serves the rows of one locus to TRExplorer locus pages from one of two tables in
+gs://tandem-repeat-explorer, chosen by the request's source parameter: the HPRC256 per-sample values
+and allele sequences (the default), or the allele sequences from 305 assembled genomes (source=asm305).
+Each table is a data file with one gzip member per row, and a tabix-indexed row index that gives each
+row's byte range. The service is a plain Node.js HTTP server: Google Cloud buildpacks build this
+folder and start it with `npm start`.
 
     python3 deploy.py            # production: builds and deploys a revision that takes all traffic
     python3 deploy.py --dev      # builds and deploys a revision tagged 'dev' that takes no traffic,
@@ -96,7 +98,8 @@ def main():
         # more instances.
         "--max-instances=20",
         # Memory and concurrency, from measurements on 2026-12-02 of the service running locally (Node 24,
-        # rows read with HTTP Range requests from a local server) on the whole-genome table.
+        # rows read with HTTP Range requests from a local server) on the whole-genome HPRC256 table. The
+        # Asm305 table has not been measured yet.
         #   - Lookup sizes over 5,599,767 LocusIds: the median lookup reads 889 compressed bytes, the 99th
         #     percentile 21 KB, the largest 3.2 MB. The largest response is 22.9 MB before gzip
         #     (3-197384047-197392344-TATC...TTAC); 4-155957215-155957229-T gives 22.1 MB, which gzips to

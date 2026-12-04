@@ -1,0 +1,23 @@
+{
+ "locusId": "X-91518724-91518739-TATT",
+ "description": "The lookup service's response to ?locusId=X-91518724-91518739-TATT&source=asm305, and the locus's Asm305 catalog columns, read from the local Asm305_allele_sequences_by_locus.tsv.gz and Asm305_motif_frequencies_by_locus.tsv.gz",
+ "serviceResponse": {
+  "locusId": "X-91518724-91518739-TATT",
+  "sampleIdsInCodeOrder": [],
+  "intervals": [
+   {
+    "interval": "X:91518724-91518739",
+    "vc": "",
+    "trid": "X-91518724-91518739-TATT",
+    "perSampleEntries": "",
+    "uniqueAlleles": "TATTTATTTATTTAT|TATT,TATT,TATT,TAT|465|1"
+   }
+  ],
+  "errors": []
+ },
+ "catalogColumns": {
+  "Asm305_MotifFrequencies": "TATT:1395",
+  "Asm305_NumUniqueMotifs": 1,
+  "Asm305_NumHaplotypesCountedInMotifFrequencies": 465
+ }
+}

@@ -4,13 +4,14 @@ import os
 import tempfile
 import unittest
 
-from bigquery_loader_utils import build_fill_sql, build_staging_rows, compute_interval_span, \
-    compute_longest_pure_segment_repeat_count, compute_reference_lps_repeat_count_in_interval, \
+from bigquery_loader_utils import build_fill_sql, build_staging_rows, compute_hprc256_reference_lps_repeat_count, \
+    compute_interval_span, compute_longest_pure_segment_repeat_count, compute_reference_lps_repeat_count_in_interval, \
+    read_hprc256_reference_allele_trgt_lps_values, \
     get_catalog_column_schema_fields, get_garg_2019_and_2020_column_values, get_tanudisastro_2024_column_values, \
-    get_zhang_2025_column_values, parse_all_samples_distribution_column, parse_hprc256_motif_frequencies_tsv, \
-    read_staging_rows_from_annotated_catalog_field
-from global_constants import GARG_2019_AND_2020_COLUMN_NAMES, HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, \
-    TANUDISASTRO_2024_COLUMN_NAMES, ZHANG_2025_COLUMN_NAMES
+    get_zhang_2025_column_values, parse_all_samples_distribution_column, parse_asm305_motif_frequencies_tsv, \
+    parse_hprc256_motif_frequencies_tsv, read_staging_rows_from_annotated_catalog_field
+from global_constants import ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, GARG_2019_AND_2020_COLUMN_NAMES, \
+    HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, TANUDISASTRO_2024_COLUMN_NAMES, ZHANG_2025_COLUMN_NAMES
 
 
 class ComputeLongestPureSegmentRepeatCountTests(unittest.TestCase):
@@ -31,10 +32,48 @@ class ComputeLongestPureSegmentRepeatCountTests(unittest.TestCase):
     def test_motif_absent(self):
         self.assertEqual(compute_longest_pure_segment_repeat_count("AAAAAA", "CAG"), 0)
 
+    def test_run_broken_by_a_one_base_deletion(self):
+        self.assertEqual(compute_longest_pure_segment_repeat_count("CCCTT" * 70 + "CCTT" + "CCCTT" * 15 + "CC", "CCCTT"), 70)
+
+    def test_homopolymer_and_overlapping_motif_occurrences(self):
+        self.assertEqual(compute_longest_pure_segment_repeat_count("AAAAGAAAAAAAAG", "A"), 8)
+        # AGA also occurs at overlapping positions (AGAGA), which don't extend a run
+        self.assertEqual(compute_longest_pure_segment_repeat_count("AGAGAGAAGAGAGAGAGA", "AGA"), 2)
+
+    def test_empty_sequence_or_motif(self):
+        self.assertEqual(compute_longest_pure_segment_repeat_count("", "CA"), 0)
+        self.assertEqual(compute_longest_pure_segment_repeat_count("ACGT", ""), 0)
+
     def test_reference_lps_uses_the_interval_coordinates(self):
         chrom_sequence = "NNNN" + "AC" * 5 + "GG" + "AC" * 2
         self.assertEqual(compute_reference_lps_repeat_count_in_interval(chrom_sequence, "1:4-14", "AC"), 5)
         self.assertEqual(compute_reference_lps_repeat_count_in_interval(chrom_sequence, "1:4-10", "AC"), 3)
+
+
+class ComputeHprc256ReferenceLpsRepeatCountTests(unittest.TestCase):
+
+    CHROM_SEQUENCE = "NNNN" + "CCCTT" * 10 + "CCTT" + "CCCTT" * 3
+
+    def test_uses_the_trgt_lps_value_of_the_reference_allele_at_the_interval(self):
+        trgt_lps_values = {("1-4-71-CCCTT", "1:4-71"): 13}
+        self.assertEqual(compute_hprc256_reference_lps_repeat_count(
+            self.CHROM_SEQUENCE, "1:4-71", "1-4-71-CCCTT", trgt_lps_values), 13)
+
+    def test_counts_consecutive_copies_where_there_is_no_trgt_lps_value(self):
+        # Another interval of the same LocusId, and a LocusId with no value
+        trgt_lps_values = {("1-4-71-CCCTT", "1:0-71"): 13}
+        self.assertEqual(compute_hprc256_reference_lps_repeat_count(
+            self.CHROM_SEQUENCE, "1:4-71", "1-4-71-CCCTT", trgt_lps_values), 10)
+        self.assertEqual(compute_hprc256_reference_lps_repeat_count(self.CHROM_SEQUENCE, "1:4-71", "1-4-71-CCCTT", {}), 10)
+
+    def test_read_trgt_lps_values(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            tsv_path = os.path.join(temp_dir, "reference_allele_trgt_lps_values.tsv.gz")
+            with gzip.open(tsv_path, "wt") as tsv_file:
+                tsv_file.write("LocusId\tinterval\treference_allele_strict_lps\treference_allele_trgt_lps\n"
+                               "4-93448788-93448861-CCCTT\t4:93448788-93448861\t14\t13\n")
+            self.assertEqual(read_hprc256_reference_allele_trgt_lps_values(tsv_path),
+                             {("4-93448788-93448861-CCCTT", "4:93448788-93448861"): 13})
 
 
 class ComputeIntervalSpanTests(unittest.TestCase):
@@ -141,6 +180,51 @@ class ParseHprc256MotifFrequenciesTsvTests(unittest.TestCase):
         ])
         with self.assertRaises(SystemExit):
             parse_hprc256_motif_frequencies_tsv(path, {"1-100-130-CAG": "1:100-130"})
+
+
+class ParseAsm305MotifFrequenciesTsvTests(unittest.TestCase):
+
+    HEADER = "\t".join(["LocusId"] + ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES)
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def write_tsv(self, lines):
+        path = os.path.join(self.temp_dir.name, "Asm305_motif_frequencies_by_locus.tsv.gz")
+        with gzip.open(path, "wt") as f:
+            f.write("\n".join(lines) + "\n")
+        return path
+
+    def test_returns_every_locus_with_ints_for_the_counts(self):
+        path = self.write_tsv([
+            self.HEADER,
+            "21-100-109-CAG\tCAG:13\t1\t4",
+            "X-300-306-A\tA:17\t1\t3",
+        ])
+        motif_frequencies_by_locus = parse_asm305_motif_frequencies_tsv(path)
+        self.assertEqual(motif_frequencies_by_locus, {
+            "21-100-109-CAG": {"Asm305_MotifFrequencies": "CAG:13", "Asm305_NumUniqueMotifs": 1,
+                               "Asm305_NumHaplotypesCountedInMotifFrequencies": 4},
+            "X-300-306-A": {"Asm305_MotifFrequencies": "A:17", "Asm305_NumUniqueMotifs": 1,
+                            "Asm305_NumHaplotypesCountedInMotifFrequencies": 3},
+        })
+        self.assertIsInstance(motif_frequencies_by_locus["X-300-306-A"]["Asm305_NumUniqueMotifs"], int)
+
+    def test_exits_on_a_duplicate_locus_id(self):
+        path = self.write_tsv([self.HEADER, "21-100-109-CAG\tCAG:13\t1\t4", "21-100-109-CAG\tCAG:12\t1\t4"])
+        with self.assertRaises(SystemExit):
+            parse_asm305_motif_frequencies_tsv(path)
+
+    def test_exits_on_a_wrong_header(self):
+        path = self.write_tsv([
+            "\t".join(["LocusId", "interval"] + ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES),
+            "21-100-109-CAG\t21:100-109\tCAG:13\t1\t4",
+        ])
+        with self.assertRaises(SystemExit):
+            parse_asm305_motif_frequencies_tsv(path)
 
 
 class BuildStagingRowsTests(unittest.TestCase):

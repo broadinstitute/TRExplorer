@@ -1,0 +1,23 @@
+{
+ "locusId": "X-7702585-7702594-CT",
+ "description": "The lookup service's response to ?locusId=X-7702585-7702594-CT&source=asm305, and the locus's Asm305 catalog columns, read from the local Asm305_allele_sequences_by_locus.tsv.gz and Asm305_motif_frequencies_by_locus.tsv.gz",
+ "serviceResponse": {
+  "locusId": "X-7702585-7702594-CT",
+  "sampleIdsInCodeOrder": [],
+  "intervals": [
+   {
+    "interval": "X:7702585-7702594",
+    "vc": "",
+    "trid": "X-7702585-7702594-CT",
+    "perSampleEntries": "",
+    "uniqueAlleles": "CTCTCTCTC|CT,CT,CT,CT,C|464|1"
+   }
+  ],
+  "errors": []
+ },
+ "catalogColumns": {
+  "Asm305_MotifFrequencies": "CT:1856",
+  "Asm305_NumUniqueMotifs": 1,
+  "Asm305_NumHaplotypesCountedInMotifFrequencies": 464
+ }
+}

@@ -1,5 +1,5 @@
-"""Page tests of the motif tables: the locus page's Motif Variability section and the search results' "Motifs (Vamos)"
-and "Motifs (HPRC256)" columns, which share the code in website/utils_for_motif_frequency.html.
+"""Page tests of the motif tables: the locus page's Motif Variability section and the search results' "Motifs (Vamos)",
+"Motifs (HPRC256)" and "Motifs (Asm305)" columns, which share the code in website/utils_for_motif_frequency.html.
 
 The tests load the generated locus.html and index.html, call the page functions through page.evaluate with hand-built
 catalog rows and read the HTML they return. Some tests also click the popups, and one opens a search whose query_db
@@ -68,6 +68,18 @@ FOOTNOTE_TEST_LOCUS_ROW = {
     "VariationCluster": "chr4:93448783-93448949",
     "VariationClusterMotifs": "CCCTT, CCTTT",
 }
+# The Asm305 columns of three test loci, from fixtures/asm305/ (see write_asm305_lookup_service_fixtures.py): the
+# example locus (2 motifs and "other"), a locus with one motif and "other", and a locus with 2 motifs and no "other"
+ASM305_COLUMNS_OF_THE_CCCTT_LOCUS = {
+    "Asm305_MotifFrequencies": "CCCTT:8815,CCCTTC:500,other:11", "Asm305_NumUniqueMotifs": 2,
+    "Asm305_NumHaplotypesCountedInMotifFrequencies": 574}
+ASM305_COLUMNS_OF_THE_TG_LOCUS = {
+    "Asm305_MotifFrequencies": "TG:2439,other:1", "Asm305_NumUniqueMotifs": 1,
+    "Asm305_NumHaplotypesCountedInMotifFrequencies": 610}
+ASM305_COLUMNS_OF_THE_AGAATCT_LOCUS = {
+    "Asm305_MotifFrequencies": "AGAATCT:936,AGAATCTA:468", "Asm305_NumUniqueMotifs": 2,
+    "Asm305_NumHaplotypesCountedInMotifFrequencies": 468}
+
 FOOTNOTE_TEXT_FOR_THE_FOOTNOTE_TEST_LOCUS = (
     "HPRC256 data for this locus comes only from the variation cluster 4:93448783-93448949, which contains repeats with "
     "different motifs, so this table may list a neighboring repeat's units as motifs of this locus.")
@@ -193,7 +205,7 @@ def generate_motif_variability_section(site, row):
 
 
 def compute_search_results_cell(site, row, source_name):
-    """Returns the description of the search results cell of a source ("Vamos" or "HPRC256") for a row."""
+    """Returns the description of the search results cell of a source ("Vamos", "HPRC256" or "Asm305") for a row."""
     return site["index_page"].evaluate(
         "([row, sourceName]) => describeSearchResultsCellHtml("
         "computeMotifFrequenciesSearchResultsCellHtml(row, MOTIF_FREQUENCY_SOURCES[sourceName]))",
@@ -321,6 +333,53 @@ def test_both_tables_are_stacked_with_vamos_first(site):
     _, source_sections = generate_motif_variability_section(site, row)
     assert [(source_section["source"], source_section["caption"]) for source_section in source_sections] == [
         ("Vamos", "Source: Vamos"), ("HPRC256", "Source: HPRC256 (140 haplotypes)")]
+
+
+def test_asm305_table_is_stacked_under_vamos_and_hprc256_with_its_number_of_haplotypes(site):
+    """A locus with Vamos, HPRC256 and Asm305 counts gets the three tables in that order. The Asm305 table, under
+    "Source: Asm305 (574 haplotypes)", has Frequency and Motif columns and lists its motifs, then "other" in italics,
+    with its own help text."""
+    row = {"LocusId": "4-93448788-93448861-CCCTT", "VamosMotifFrequencies": VAMOS_STRING_WITH_5_MOTIFS,
+           "HPRC256_MotifFrequencies": "CCCTT:400,CCTTT:80,other:32", "HPRC256_NumUniqueMotifs": 2,
+           "HPRC256_NumHaplotypesCountedInMotifFrequencies": 512, **ASM305_COLUMNS_OF_THE_CCCTT_LOCUS}
+    _, source_sections = generate_motif_variability_section(site, row)
+    assert [(source_section["source"], source_section["caption"]) for source_section in source_sections] == [
+        ("Vamos", "Source: Vamos"), ("HPRC256", "Source: HPRC256 (512 haplotypes)"),
+        ("Asm305", "Source: Asm305 (574 haplotypes)")]
+    asm305_section = source_sections[2]
+    assert get_cell_texts(asm305_section["rows"]) == [
+        ["Frequency", "Motif"], ["95%", "CCCTT"], ["5%", "CCCTTC"], ["0.1%", "other"]]
+    assert asm305_section["rows"][-1]["italicTexts"] == ["0.1%", "other"]
+    assert asm305_section["helpIconPopupHtml"] == site["locus_page"].evaluate(
+        "() => MOTIF_FREQUENCY_SOURCES.Asm305.helpText")
+    assert asm305_section["footnote"] is None
+
+
+def test_asm305_table_is_shown_for_one_motif_and_has_no_variation_cluster_footnote(site):
+    """The Asm305 table is shown for a locus with one motif (whose search results cell stays blank), and never gets the
+    HPRC256 table's variation cluster footnote, since its counts always cover the locus's own interval."""
+    _, source_sections = generate_motif_variability_section(site, {
+        "LocusId": "21-39511106-39511115-TG", **ASM305_COLUMNS_OF_THE_TG_LOCUS})
+    assert [(source_section["source"], source_section["caption"]) for source_section in source_sections] == [
+        ("Asm305", "Source: Asm305 (610 haplotypes)")]
+    assert get_cell_texts(source_sections[0]["rows"]) == [["Frequency", "Motif"], [">99.9%", "TG"], ["<0.1%", "other"]]
+    assert compute_search_results_cell(site, ASM305_COLUMNS_OF_THE_TG_LOCUS, "Asm305") == {"text": "", "popupHtml": None}
+
+    _, source_sections = generate_motif_variability_section(site, {
+        **FOOTNOTE_TEST_LOCUS_ROW, **ASM305_COLUMNS_OF_THE_CCCTT_LOCUS})
+    assert [(source_section["source"], source_section["footnote"]) for source_section in source_sections] == [
+        ("HPRC256", FOOTNOTE_TEXT_FOR_THE_FOOTNOTE_TEST_LOCUS), ("Asm305", None)]
+
+
+def test_asm305_search_cell_counts_the_motifs_and_its_popup_has_the_asm305_caption_and_help_text(site):
+    """The Asm305 search results cell of a locus with 2 motifs reads "2 motifs", and its popup has the "Source: Asm305
+    (468 haplotypes)" caption, the motif table and the Asm305 help text."""
+    cell = compute_search_results_cell(site, ASM305_COLUMNS_OF_THE_AGAATCT_LOCUS, "Asm305")
+    assert cell["text"] == "2 motifs"
+    assert cell["popupCaption"] == "Source: Asm305 (468 haplotypes)"
+    assert get_cell_texts(cell["popupRows"]) == [["Frequency", "Motif"], ["67%", "AGAATCT"], ["33%", "AGAATCTA"]]
+    asm305_help_text = site["index_page"].evaluate("() => MOTIF_FREQUENCY_SOURCES.Asm305.helpText")
+    assert cell["popupHtml"].endswith(f"<b>Details:</b> {asm305_help_text}</div></div>")
 
 
 def test_no_motif_variability_section_without_counts(site):
@@ -872,6 +931,97 @@ def test_search_columns_are_defined_and_listed_after_each_other_and_shown_by_def
         assert column_names[vamos_column_index + 1] == "HPRC256_MotifFrequencies"
 
 
+def test_asm305_search_column_follows_the_hprc256_column_in_the_column_lists_but_is_not_shown_by_default(site):
+    """The "Motifs (Asm305)" column is defined like "Motifs (HPRC256)", follows it in the column list and in the column
+    chooser, and isn't among the columns shown by default."""
+    columns = site["index_page"].evaluate("""() => ({
+        asm305: {displayName: TABLE_COLUMNS.Asm305_MotifFrequencies.displayName,
+                 defaultSortDirection: TABLE_COLUMNS.Asm305_MotifFrequencies.defaultSortDirection,
+                 helpTextIsTheSourceHelpText:
+                     TABLE_COLUMNS.Asm305_MotifFrequencies.helpText === MOTIF_FREQUENCY_SOURCES.Asm305.helpText,
+                 sortColumns: TABLE_COLUMNS.Asm305_MotifFrequencies.getSortColumns(),
+                 requiredColumns: TABLE_COLUMNS.Asm305_MotifFrequencies.getRequiredColumns()},
+        columnList: RESULTS_TABLE_COLUMN_NAMES,
+        columnChooserColumn: RESULTS_TABLE_COLUMN_SELECTION_CHECKBOXES_BY_DIALOG_COLUMN.find(
+            columnNames => columnNames.includes('Asm305_MotifFrequencies')),
+        columnsShownByDefault: DEFAULT_GLOBAL_PAGE_STATE['showColumns'].split(SHOW_COLUMNS_VALUE_DELIMITER),
+    })""")
+    assert columns["asm305"] == {
+        "displayName": "Motifs (Asm305)", "defaultSortDirection": "DESC", "helpTextIsTheSourceHelpText": True,
+        "sortColumns": ["Asm305_NumUniqueMotifs", "Asm305_MotifFrequencies"],
+        "requiredColumns": ["Asm305_NumUniqueMotifs", "Asm305_MotifFrequencies",
+                            "Asm305_NumHaplotypesCountedInMotifFrequencies"]}
+    for column_names in [columns["columnList"], columns["columnChooserColumn"]]:
+        hprc256_column_index = column_names.index("HPRC256_MotifFrequencies")
+        assert column_names[hprc256_column_index + 1] == "Asm305_MotifFrequencies"
+    assert "HPRC256_MotifFrequencies" in columns["columnsShownByDefault"]
+    assert "Asm305_MotifFrequencies" not in columns["columnsShownByDefault"]
+
+
+def open_search_page_and_read_its_motif_columns(site, show_columns, num_cells_to_read, column_of_the_search_query):
+    """Opens the search page from a link with the given showColumns, with one result, a locus with Vamos, HPRC256 and
+    Asm305 motif counts, and returns what the page shows and what it asks the catalog for.
+
+    Args:
+        site: the site fixture.
+        show_columns: the link's showColumns value.
+        num_cells_to_read: how many of the result row's cells to read, after its first cell.
+        column_of_the_search_query: a column that the search query selects, by which it's found among the page's
+            queries.
+
+    Returns:
+        dict: "headers" (the sortable column headers), "cellTexts" (the texts of the cells read), "pageStateShowColumns"
+            (the page state's showColumns) and "selectedColumns" (the columns that the search query selects).
+    """
+    site["query_db_response_body"] = build_query_db_response_body([{
+        "LocusId": "21-14671542-14671569-TATGTATA", "ReferenceRegion": "chr21:14671542-14671569", "DiseaseInfo": None,
+        "chrom_index": 21, "start_0based": 14671542, "end_1based": 14671569,
+        "VamosNumUniqueMotifs": 5, "VamosMotifFrequencies": VAMOS_STRING_WITH_5_MOTIFS,
+        "HPRC256_NumUniqueMotifs": 6, "HPRC256_MotifFrequencies": HPRC256_TATGTATA_STRING,
+        "HPRC256_NumHaplotypesCountedInMotifFrequencies": 140, **ASM305_COLUMNS_OF_THE_AGAATCT_LOCUS,
+    }])
+    num_query_db_requests_before = len(site["query_db_sql"])
+    page = site["open_page"](f"index.html#showRs=1&showColumns={urllib.parse.quote(show_columns)}")
+    try:
+        page.locator("#results-table tbody tr").first.wait_for()
+        search_page = {
+            "headers": [text.strip() for text in page.locator(
+                "#results-table thead th.results-table-sortable-header").all_inner_texts()],
+            "cellTexts": [text.strip() for text in page.locator("#results-table tbody tr").first.locator(
+                "td").all_inner_texts()[1:1 + num_cells_to_read]],
+            "pageStateShowColumns": page.evaluate("() => GLOBAL_PAGE_STATE['showColumns']"),
+        }
+    finally:
+        page.close()
+        site["query_db_response_body"] = build_query_db_response_body([])
+
+    search_sql = [sql for sql in site["query_db_sql"][num_query_db_requests_before:]
+                  if column_of_the_search_query in sql]
+    assert search_sql, "The search page sent no query for the motif columns"
+    search_page["selectedColumns"] = re.match(r"SELECT (.*?) FROM ", search_sql[0]).group(1).split(", ")
+    return search_page
+
+
+@pytest.mark.parametrize("show_columns, expected_headers, expected_cell_texts", [
+    ("ReferenceRegion,HPRC256_MotifFrequencies", ["Interval (hg38)", "Motifs (HPRC256)"],
+     ["21:14671542-14671569", "6 motifs"]),
+    ("ReferenceRegion,HPRC256_MotifFrequencies,Asm305_MotifFrequencies",
+     ["Interval (hg38)", "Motifs (HPRC256)", "Motifs (Asm305)"], ["21:14671542-14671569", "6 motifs", "2 motifs"]),
+], ids=["link without the Asm305 column", "link naming the Asm305 column"])
+def test_search_page_shows_the_asm305_column_and_asks_for_its_columns_only_when_chosen(
+        site, show_columns, expected_headers, expected_cell_texts):
+    """The search page shows the "Motifs (Asm305)" column, and asks the catalog for its three columns, only when the
+    chosen columns include it."""
+    search_page = open_search_page_and_read_its_motif_columns(
+        site, show_columns, len(expected_cell_texts), "HPRC256_MotifFrequencies")
+    assert search_page["headers"] == expected_headers
+    assert search_page["cellTexts"] == expected_cell_texts
+    assert search_page["pageStateShowColumns"] == show_columns
+    asm305_columns = ["Asm305_NumUniqueMotifs", "Asm305_MotifFrequencies", "Asm305_NumHaplotypesCountedInMotifFrequencies"]
+    assert [column in search_page["selectedColumns"] for column in asm305_columns] == [
+        "Asm305_MotifFrequencies" in show_columns] * len(asm305_columns)
+
+
 @pytest.mark.parametrize("show_columns, expected_headers, expected_cell_texts", [
     ("ReferenceRegion,VamosMotifFrequencies", ["Interval (hg38)", "Motifs (Vamos)"],
      ["21:14671542-14671569", "5 motifs"]),
@@ -882,33 +1032,14 @@ def test_search_page_link_naming_the_vamos_column_still_shows_it(site, show_colu
                                                                    expected_cell_texts):
     """A search page link that names VamosMotifFrequencies shows the "Motifs (Vamos)" column, and the HPRC256 column
     asks the catalog for its three columns."""
-    site["query_db_response_body"] = build_query_db_response_body([{
-        "LocusId": "21-14671542-14671569-TATGTATA", "ReferenceRegion": "chr21:14671542-14671569", "DiseaseInfo": None,
-        "chrom_index": 21, "start_0based": 14671542, "end_1based": 14671569,
-        "VamosNumUniqueMotifs": 5, "VamosMotifFrequencies": VAMOS_STRING_WITH_5_MOTIFS,
-        "HPRC256_NumUniqueMotifs": 6, "HPRC256_MotifFrequencies": HPRC256_TATGTATA_STRING,
-        "HPRC256_NumHaplotypesCountedInMotifFrequencies": 140,
-    }])
-    num_query_db_requests_before = len(site["query_db_sql"])
-    page = site["open_page"](f"index.html#showRs=1&showColumns={urllib.parse.quote(show_columns)}")
-    try:
-        page.locator("#results-table tbody tr").first.wait_for()
-        assert [text.strip() for text in page.locator(
-            "#results-table thead th.results-table-sortable-header").all_inner_texts()] == expected_headers
-        assert [text.strip() for text in page.locator("#results-table tbody tr").first.locator("td").all_inner_texts()[
-            1:1 + len(expected_cell_texts)]] == expected_cell_texts
-        assert page.evaluate("() => GLOBAL_PAGE_STATE['showColumns']") == show_columns
-    finally:
-        page.close()
-        site["query_db_response_body"] = build_query_db_response_body([])
-
-    search_sql = [sql for sql in site["query_db_sql"][num_query_db_requests_before:]
-                  if "VamosMotifFrequencies" in sql]
-    assert search_sql, "The search page sent no query for the motif columns"
-    selected_columns = re.match(r"SELECT (.*?) FROM ", search_sql[0]).group(1).split(", ")
+    search_page = open_search_page_and_read_its_motif_columns(
+        site, show_columns, len(expected_cell_texts), "VamosMotifFrequencies")
+    assert search_page["headers"] == expected_headers
+    assert search_page["cellTexts"] == expected_cell_texts
+    assert search_page["pageStateShowColumns"] == show_columns
     hprc256_columns = ["HPRC256_NumUniqueMotifs", "HPRC256_MotifFrequencies",
                        "HPRC256_NumHaplotypesCountedInMotifFrequencies"]
     if "HPRC256_MotifFrequencies" in show_columns:
-        assert all(column in selected_columns for column in hprc256_columns)
+        assert all(column in search_page["selectedColumns"] for column in hprc256_columns)
     else:
-        assert not any(column in selected_columns for column in hprc256_columns)
+        assert not any(column in search_page["selectedColumns"] for column in hprc256_columns)

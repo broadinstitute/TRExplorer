@@ -3,13 +3,18 @@
  * interfaces on the port in PORT (8080 when PORT is unset), as Cloud Run expects.
  *
  * GET /?locusId=4-93448788-93448861-CCCTT
+ * GET /?locusId=4-93448788-93448861-CCCTT&source=asm305
  *   200 {"locusId": "...", "sampleIdsInCodeOrder": [...256 ids], "intervals": [...], "errors": []}
- *   400 {"error": "..."} when locusId is missing or malformed, or the request has a body
+ *   400 {"error": "..."} when locusId is missing or malformed, source is repeated or is neither
+ *       hprc256 nor asm305, or the request has a body
  *   405 {"error": "..."} for any method other than GET and OPTIONS
  *
- * "intervals" holds the table rows of the locus, narrowest interval first, and is empty when the
- * table has none. "errors" lists any read of the table that failed, in which case the response
- * isn't cached. The body is gzipped when the request's Accept-Encoding allows it.
+ * "source" chooses the table: hprc256 (the default when source is absent) is the HPRC256 per-sample
+ * table, and asm305 is the table of allele sequences from 305 assembled genomes, whose responses
+ * always have an empty "sampleIdsInCodeOrder". "intervals" holds the table rows of the locus,
+ * narrowest interval first, and is empty when the table has none. "errors" lists any read of the
+ * table that failed, in which case the response isn't cached. The body is gzipped when the request's
+ * Accept-Encoding allows it.
  *
  * This is a plain node:http server, not a Functions Framework function, because the framework reads
  * and gunzips every request body before the function runs: a small gzipped POST could inflate to more
@@ -21,9 +26,14 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 
-import { createLocusTable, lookupLocus, parseLocusIdParam } from './lookup.js'
+import {
+    ASM305_TABLE_SETTINGS, HPRC256_TABLE_SETTINGS, createLocusTable, lookupLocus, parseLocusIdParam,
+} from './lookup.js'
 
 const DEFAULT_PORT = 8080
+
+// The table a request without a source parameter reads.
+const DEFAULT_SOURCE = 'hprc256'
 
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8'
 
@@ -59,10 +69,10 @@ export const acceptEncodingAllowsGzip = (acceptEncoding) => {
 const requestHasBody = (req) => req.headers['transfer-encoding'] !== undefined
     || (req.headers['content-length'] !== undefined && Number(req.headers['content-length']) !== 0)
 
-/* Returns the values of the locusId parameter in a request target such as /?locusId=... */
-const locusIdParamValues = (requestTarget) => {
+/* Returns the query parameters of a request target such as /?locusId=...&source=... */
+const queryParamsOfRequestTarget = (requestTarget) => {
     const queryStart = requestTarget.indexOf('?')
-    return new URLSearchParams(queryStart === -1 ? '' : requestTarget.slice(queryStart + 1)).getAll('locusId')
+    return new URLSearchParams(queryStart === -1 ? '' : requestTarget.slice(queryStart + 1))
 }
 
 /* Ends the response with the given status, headers and body bytes. */
@@ -77,10 +87,11 @@ const sendError = (res, statusCode, error, headers = {}) => {
         Buffer.from(JSON.stringify({ error })))
 }
 
-/* Answers one request (a node:http IncomingMessage and ServerResponse) from the table. A request
+/* Answers one request (a node:http IncomingMessage and ServerResponse) from the table that its source
+ * parameter names in tablesBySource, an object such as { hprc256: table, asm305: table }. A request
  * that has a body is answered from its headers alone; node:http then discards the body as it arrives
  * without keeping it. */
-export const handleRequest = async (req, res, table) => {
+export const handleRequest = async (req, res, tablesBySource) => {
     res.setHeader('Access-Control-Allow-Origin', '*')
     if (req.method !== 'GET' && req.method !== 'OPTIONS') {
         sendError(res, 405, 'Only GET requests are supported', { Allow: 'GET, OPTIONS' })
@@ -96,17 +107,26 @@ export const handleRequest = async (req, res, table) => {
         return
     }
 
+    const queryParams = queryParamsOfRequestTarget(req.url)
     // A missing or repeated parameter (?locusId=a&locusId=b) counts as missing.
-    const locusIdValues = locusIdParamValues(req.url)
+    const locusIdValues = queryParams.getAll('locusId')
     const { locus, error } = parseLocusIdParam(locusIdValues.length === 1 ? locusIdValues[0] : '')
     if (error) {
         sendError(res, 400, error)
         return
     }
 
-    const body = await lookupLocus(table, locus)
+    // A missing source reads the default table; a repeated one (?source=a&source=b) is rejected.
+    const sourceValues = queryParams.getAll('source')
+    const source = sourceValues.length === 0 ? DEFAULT_SOURCE : sourceValues[0]
+    if (sourceValues.length > 1 || !Object.hasOwn(tablesBySource, source)) {
+        sendError(res, 400, `source must be ${Object.keys(tablesBySource).join(' or ')}`)
+        return
+    }
+
+    const body = await lookupLocus(tablesBySource[source], locus)
     for (const lookupError of body.errors) {
-        console.error(`${locus.locusId}: ${lookupError}`)
+        console.error(`${locus.locusId} in ${source}: ${lookupError}`)
     }
     const headers = {
         'Content-Type': JSON_CONTENT_TYPE,
@@ -122,11 +142,12 @@ export const handleRequest = async (req, res, table) => {
     }
 }
 
-/* Returns an HTTP server that answers every request from the given table. A failure the handler does
- * not catch itself becomes a 500 (or a closed connection, once the response has started), so one bad
- * request can't stop the process. */
-export const createLocusLookupServer = (table) => createServer((req, res) => {
-    handleRequest(req, res, table).catch((e) => {
+/* Returns an HTTP server that answers every request from the table its source parameter names in
+ * tablesBySource ({ hprc256: table, asm305: table }). A failure the handler does not catch itself
+ * becomes a 500 (or a closed connection, once the response has started), so one bad request can't
+ * stop the process. */
+export const createLocusLookupServer = (tablesBySource) => createServer((req, res) => {
+    handleRequest(req, res, tablesBySource).catch((e) => {
         console.error(`${req.method} ${req.url} failed:`, e)
         if (res.headersSent) {
             res.destroy()
@@ -139,9 +160,13 @@ export const createLocusLookupServer = (table) => createServer((req, res) => {
 // Start the server only when this file is the program being run (`npm start`), not when the tests
 // import it.
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    // Created once per process, so the row index's .tbi and header are downloaded and parsed on the
-    // first request and then reused by every later request.
-    const server = createLocusLookupServer(createLocusTable())
+    // Created once per process, so each table's row index .tbi (and, for HPRC256, its header) is
+    // downloaded and parsed on the first request that reads that table and then reused by every later
+    // request.
+    const server = createLocusLookupServer({
+        hprc256: createLocusTable(process.env, HPRC256_TABLE_SETTINGS),
+        asm305: createLocusTable(process.env, ASM305_TABLE_SETTINGS),
+    })
     server.listen(Number(process.env.PORT || DEFAULT_PORT), () => {
         console.log(`hprc256-locus-lookup is listening on port ${server.address().port}`)
     })

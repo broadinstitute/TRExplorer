@@ -900,7 +900,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "HPRC256_AlleleHistogram",
-        "description": "Allele frequencies based on TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC). Allele sizes computed using the longest pure segment (LPS).",
+        "description": "Allele frequencies based on TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC). Allele sizes computed using the longest pure segment (LPS), as TRGT-LPS v0.11.0 measures it (see the FAQ for how that differs from the largest number of consecutive copies of the motif).",
         "displayName": "HPRC256:LPS Allele Histogram",
         "allowExport": True,
         "group": GROUP_POLYMORPHISM_HPRC256,
@@ -1071,7 +1071,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "INTEGER",
         "name": "HPRC256_ReferenceLPSRepeatCount",
-        "description": "Longest pure segment (LPS) of the motif in the hg38 reference sequence of HPRC256_NarrowestInterval: the largest number of consecutive copies of the motif, measured the same way as the HPRC256 alleles. This is where the HPRC256:LPS allele histograms mark the reference allele.",
+        "description": "Longest pure segment (LPS) of the motif in the hg38 reference allele of HPRC256_NarrowestInterval, as TRGT-LPS measures it: the TRGT-LPS value of the HPRC256 samples that carry the reference allele there, or, where none do, the largest number of consecutive copies of the motif in the reference sequence (TRGT-LPS gives that number for about 98% of reference alleles). This is where the HPRC256:LPS allele histograms mark the reference allele.",
         "displayName": "HPRC256:LPS Reference Repeat Count",
         "allowExport": True,
         "group": GROUP_POLYMORPHISM_HPRC256,
@@ -1456,7 +1456,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "HPRC256_MotifFrequencies",
-        "description": "The motifs found in this locus's allele sequences in HPRC256 (256 samples), and how many times each occurs, as motif:count pairs. Each allele is split into pieces using the locus's motif (by TRViz for motifs longer than 2bp), and each piece is counted once for every haplotype that carries the allele. A piece is listed as its own motif when it is made only of A, C, G and T and its length equals the motif's length (motifs up to 4bp), is within 1bp of it (5 to 17bp motifs) or is within 2bp of it (motifs of 18bp or longer). All other pieces are counted together as “other”. Only motifs that make up at least 0.15% of the counted pieces (0.2% or more when rounded to 0.1%) are listed, at most the 100 most common of them, and the counts of the rest are added to “other”. Alleles that couldn't be split (for example, because they were too long) are left out. The counts come from the interval in HPRC256_NarrowestInterval, so for a locus that HPRC256 genotyped only as part of a variation cluster, they cover the whole cluster.",
+        "description": "The motifs found within the consensus allele sequences at this locus in the HPRC256 data (256 PacBio HiFi samples), and how many times each motif was observed, represented as 'motif:count' pairs. Each allele sequence was decomposed into repeats using TRViz.",
         "displayName": "HPRC256 Motif Frequencies",
         "allowExport": True,
         "group": GROUP_ADDITIONAL_LAYERS2,
@@ -1473,8 +1473,36 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "INTEGER",
         "name": "HPRC256_NumHaplotypesCountedInMotifFrequencies",
-        "description": "The number of HPRC256 haplotypes whose alleles were counted in HPRC256_MotifFrequencies. Alleles that couldn't be split (for example, because they were too long), and empty alleles, are left out.",
+        "description": "The number of HPRC256 haplotypes whose alleles were counted in HPRC256_MotifFrequencies. Alleles that couldn't be split (for example, because they were too long) are not counted.",
         "displayName": "HPRC256 Num Haplotypes In Motif Frequencies",
+        "allowCustomFilter": True,
+        "allowExport": True,
+        "group": GROUP_ADDITIONAL_LAYERS2,
+    },
+    # Asm305 motif counts, from
+    # ../data-prep/assemblies/combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py
+    {
+        "type": "STRING",
+        "name": "Asm305_MotifFrequencies",
+        "description": "The motifs found within the allele sequences at this locus in the Asm305 data and how many times each was observed, represented as 'motif:count' pairs. Each allele is the assembly sequence between the locus's start and end coordinates. Allele sequences were decomposed into repeats using TRViz.",
+        "displayName": "Asm305 Motif Frequencies",
+        "allowExport": True,
+        "group": GROUP_ADDITIONAL_LAYERS2,
+    },
+    {
+        "type": "INTEGER",
+        "name": "Asm305_NumUniqueMotifs",
+        "description": "The number of distinct motifs that each comprise at least 0.2% of the sequences in 305 diploid haplotype-resolved assemblies within the Asm305 dataset.",
+        "displayName": "Asm305 Num Unique Motifs",
+        "allowCustomFilter": True,
+        "allowExport": True,
+        "group": GROUP_ADDITIONAL_LAYERS2,
+    },
+    {
+        "type": "INTEGER",
+        "name": "Asm305_NumHaplotypesCountedInMotifFrequencies",
+        "description": "The number of Asm305 assembly haplotypes whose alleles were counted in Asm305_MotifFrequencies: 2 for each genome with a call at this locus, or 1 on chrX and chrY outside the pseudoautosomal regions in male genomes. Alleles that couldn't be split (for example, because they were too long) are not counted.",
+        "displayName": "Asm305 Num Haplotypes In Motif Frequencies",
         "allowCustomFilter": True,
         "allowExport": True,
         "group": GROUP_ADDITIONAL_LAYERS2,
@@ -1885,6 +1913,13 @@ GARG_2019_AND_2020_COLUMN_NAMES = [
 # them in an existing table
 HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES = [
     "HPRC256_MotifFrequencies", "HPRC256_NumUniqueMotifs", "HPRC256_NumHaplotypesCountedInMotifFrequencies"]
+
+# The Asm305 motif frequency columns, which bigquery_loader_utils.parse_asm305_motif_frequencies_tsv reads from the TSV
+# written by ../data-prep/assemblies/combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py,
+# for load_bigquery_main_table.py and for add_or_update_asm305_motif_frequencies_columns_in_catalog_table.py, which
+# fills them in an existing table
+ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES = [
+    "Asm305_MotifFrequencies", "Asm305_NumUniqueMotifs", "Asm305_NumHaplotypesCountedInMotifFrequencies"]
 
 # The HPRC256 columns that add_or_update_hprc256_reference_lps_and_methylation_interval_columns_in_catalog_table.py
 # fills in an existing table

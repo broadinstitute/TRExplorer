@@ -1,13 +1,14 @@
 /*
  * Tests for the hprc256-locus-lookup service. Run with `npm test`. None of them needs the network.
  *
- * Most tests use an in-memory stand-in for the table, served through the real HTTP server on a local
- * port. The "two-file table on disk and over HTTP" tests write a small table to a temporary directory
- * (the row index made with the bgzip and tabix command line tools; these tests are skipped when the
- * tools are missing) and serve it from a local HTTP server. The "program started by npm start" tests
- * run index.js in its own process and measure its memory. The "per-sample table" tests read a real
- * copy of the table, and run only when HPRC256_TABLE_PATH (a local data file, with its row index and
- * .tbi next to it) or HPRC256_TABLE_URL is set.
+ * Most tests use in-memory stand-ins for the HPRC256 and Asm305 tables, served through the real HTTP
+ * server on a local port. The "two-file table on disk and over HTTP" tests write a small table to a
+ * temporary directory (the row index made with the bgzip and tabix command line tools; these tests are
+ * skipped when the tools are missing) and serve it from a local HTTP server. The "program started by
+ * npm start" tests run index.js in its own process, with small HPRC256 and Asm305 tables on disk, and
+ * measure its memory. The "per-sample table" tests read a real copy of the HPRC256 table, and run only
+ * when HPRC256_TABLE_PATH (a local data file, with its row index and .tbi next to it) or
+ * HPRC256_TABLE_URL is set.
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
@@ -22,7 +23,8 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 
 import { acceptEncodingAllowsGzip, createLocusLookupServer } from './index.js'
 import {
-    createLocusTable, lookupLocus, parseLocusIdParam, parseSampleIdsInCodeOrderFromHeader, readSampleIdsInCodeOrder,
+    ASM305_TABLE_SETTINGS, createLocusTable, lookupLocus, parseLocusIdParam, parseSampleIdsInCodeOrderFromHeader,
+    readSampleIdsInCodeOrder,
 } from './lookup.js'
 
 const EXAMPLE_LOCUS_ID = '4-93448788-93448861-CCCTT'
@@ -38,6 +40,14 @@ const DATA_FILE_HEADER_TEXT = [
 const ROW_INDEX_HEADER_TEXT = [
     SAMPLE_IDS_HEADER_LINE,
     '##data_file=HPRC256_test_table.tsv.gz',
+    '#chrom\tlocus_start_0based\tlocus_end_1based\tLocusId\tinterval\trow_byte_offset\trow_compressed_byte_length',
+    '',
+].join('\n')
+// The Asm305 row index header lists its sample ids on a line that the HPRC256 header parser rejects,
+// so a lookup that parsed it would report an error.
+const ASM305_ROW_INDEX_HEADER_TEXT = [
+    `##Asm305_sample_ids=${Array.from({ length: 305 }, (_, i) => `assembly${String(i).padStart(3, '0')}`).join(',')}`,
+    '##data_file=Asm305_test_table.tsv.gz',
     '#chrom\tlocus_start_0based\tlocus_end_1based\tLocusId\tinterval\trow_byte_offset\trow_compressed_byte_length',
     '',
 ].join('\n')
@@ -123,8 +133,11 @@ const byteRangeOfRow = (storage, row) => {
 /* A stand-in for the table that createLocusTable returns, holding the given data rows. Its row index
  * answers a query with the lines whose LocusId span overlaps it, as tabix does, and its data file reads
  * from the built bytes; both record each call. The header and row index reads throw the given errors.
- * The returned storage can be changed before a lookup to make the files disagree. */
-const fakeTable = ({ dataRows = [], rowIndexHeaderText = ROW_INDEX_HEADER_TEXT, headerError, linesError } = {}) => {
+ * hasSampleIdsInCodeOrderHeader is false for a stand-in for the Asm305 table. The returned storage can
+ * be changed before a lookup to make the files disagree. */
+const fakeTable = ({
+    dataRows = [], rowIndexHeaderText = ROW_INDEX_HEADER_TEXT, headerError, linesError, hasSampleIdsInCodeOrderHeader = true,
+} = {}) => {
     const storage = buildTwoFileStorage(dataRows)
     const calls = { getHeader: 0, getLines: [], rowIndexLinesRead: [], dataFileByteRangesRead: [] }
     const rowIndexFile = {
@@ -155,7 +168,7 @@ const fakeTable = ({ dataRows = [], rowIndexHeaderText = ROW_INDEX_HEADER_TEXT, 
         assert.ok(signal instanceof AbortSignal)
         return storage.dataFileBytes.subarray(offset, offset + length)
     }
-    return { table: { rowIndexFile, readDataFileBytes }, calls, storage }
+    return { table: { rowIndexFile, readDataFileBytes, hasSampleIdsInCodeOrderHeader }, calls, storage }
 }
 
 const EXAMPLE_LOCUS = parseLocusIdParam(EXAMPLE_LOCUS_ID).locus
@@ -182,6 +195,28 @@ const EXPECTED_EXAMPLE_RESPONSE_BODY = {
     intervals: [intervalOfRow(EXAMPLE_STANDALONE_ROW), intervalOfRow(EXAMPLE_CLUSTER_ROW)],
     errors: [],
 }
+
+/* An Asm305 data file row of the LocusId: its interval is the locus itself, and its vc and
+ * per_sample_entries columns are empty. */
+const asm305DataRow = (locusId) => {
+    const [chrom, start, end] = locusId.split('-')
+    const interval = `${chrom}:${start}-${end}`
+    return [chrom, start, end, locusId, interval, '', locusId, '', `alleles of ${locusId} in ${interval}`]
+}
+// The example locus, a locus that overlaps its first base, and one on chromosome 1, in data file order.
+const EXAMPLE_ASM305_ROW = asm305DataRow(EXAMPLE_LOCUS_ID)
+const ASM305_ROWS = [asm305DataRow('1-1000-1030-CAG'), asm305DataRow('4-93448783-93448800-CCTCT'), EXAMPLE_ASM305_ROW]
+const EXPECTED_EXAMPLE_ASM305_RESPONSE_BODY = {
+    locusId: EXAMPLE_LOCUS_ID,
+    sampleIdsInCodeOrder: [],
+    intervals: [intervalOfRow(EXAMPLE_ASM305_ROW)],
+    errors: [],
+}
+
+/* A stand-in for the Asm305 table holding ASM305_ROWS, made by fakeTable. */
+const fakeAsm305Table = () => fakeTable({
+    dataRows: ASM305_ROWS, rowIndexHeaderText: ASM305_ROW_INDEX_HEADER_TEXT, hasSampleIdsInCodeOrderHeader: false,
+})
 
 describe('lookupLocus', () => {
     test('returns only the rows of the requested LocusId, narrowest interval first', async () => {
@@ -310,6 +345,13 @@ describe('lookupLocus', () => {
             assert.deepEqual(calls.dataFileByteRangesRead, [])
         }
     })
+
+    test('returns the rows of a table without the sample ids header (Asm305) and no sample ids, without reading its header', async () => {
+        const { table, calls, storage } = fakeAsm305Table()
+        assert.deepEqual(await lookupLocus(table, EXAMPLE_LOCUS), EXPECTED_EXAMPLE_ASM305_RESPONSE_BODY)
+        assert.equal(calls.getHeader, 0)
+        assert.deepEqual(calls.dataFileByteRangesRead, [byteRangeOfRow(storage, EXAMPLE_ASM305_ROW)])
+    })
 })
 
 describe('readSampleIdsInCodeOrder', () => {
@@ -356,6 +398,23 @@ describe('createLocusTable', () => {
         assert.throws(() => createLocusTable({ HPRC256_TABLE_PATH: '/tmp/table.tsv.bgz' }), /must end with \.tsv\.gz/)
         assert.throws(() => createLocusTable({ HPRC256_TABLE_URL: 'https://example.org/table.tsv' }), /must end with \.tsv\.gz/)
     })
+
+    test('opens the Asm305 table from ASM305_TABLE_PATH, ignoring the HPRC256 variables, and never reads its header', async () => {
+        const table = createLocusTable({
+            ASM305_TABLE_PATH: '/nonexistent-directory/asm305.tsv.gz',
+            HPRC256_TABLE_PATH: '/nonexistent-directory/hprc256.tsv.gz',
+            HPRC256_TABLE_URL: 'https://example.org/hprc256.tsv.gz',
+        }, ASM305_TABLE_SETTINGS)
+        const { sampleIdsInCodeOrder, errors } = await lookupLocus(table, EXAMPLE_LOCUS)
+        assert.deepEqual(sampleIdsInCodeOrder, [])
+        assert.equal(errors.length, 1)
+        assert.match(errors[0], /^Reading the table rows of .*ENOENT.*\/nonexistent-directory\/asm305\.row_offsets\.tsv\.gz/)
+    })
+
+    test('rejects an ASM305_TABLE_URL that is not an http or https URL', () => {
+        assert.throws(() => createLocusTable({ ASM305_TABLE_URL: 'gs://bucket/asm305.tsv.gz' }, ASM305_TABLE_SETTINGS),
+            /ASM305_TABLE_URL must start with http/)
+    })
 })
 
 const tabixToolsAreInstalled = ['bgzip', 'tabix'].every((tool) => spawnSync(tool, ['--version']).status === 0)
@@ -365,15 +424,21 @@ const TEST_TABLE_FILE_NAMES = {
     rowIndex: 'HPRC256_test_table.row_offsets.tsv.gz',
 }
 
-/* Writes the two files of a table built by buildTwoFileStorage into the directory: the data file, and
- * the row index bgzipped and indexed with tabix. Returns the data file's path. */
-const writeTwoFileTable = (directory, storage) => {
-    writeFileSync(join(directory, TEST_TABLE_FILE_NAMES.data), storage.dataFileBytes)
-    const rowIndexPath = join(directory, TEST_TABLE_FILE_NAMES.rowIndex.replace(/\.gz$/, ''))
-    writeFileSync(rowIndexPath, ROW_INDEX_HEADER_TEXT + storage.rowIndexLines.map((fields) => `${fields.join('\t')}\n`).join(''))
+const ASM305_TEST_TABLE_FILE_NAMES = {
+    data: 'Asm305_test_table.tsv.gz',
+    rowIndex: 'Asm305_test_table.row_offsets.tsv.gz',
+}
+
+/* Writes the two files of a table built by buildTwoFileStorage into the directory, under the given
+ * file names: the data file, and the row index, starting with the given header, bgzipped and indexed
+ * with tabix. Returns the data file's path. */
+const writeTwoFileTable = (directory, storage, fileNames = TEST_TABLE_FILE_NAMES, rowIndexHeaderText = ROW_INDEX_HEADER_TEXT) => {
+    writeFileSync(join(directory, fileNames.data), storage.dataFileBytes)
+    const rowIndexPath = join(directory, fileNames.rowIndex.replace(/\.gz$/, ''))
+    writeFileSync(rowIndexPath, rowIndexHeaderText + storage.rowIndexLines.map((fields) => `${fields.join('\t')}\n`).join(''))
     execFileSync('bgzip', ['-f', rowIndexPath])
     execFileSync('tabix', ['-p', 'bed', `${rowIndexPath}.gz`])
-    return join(directory, TEST_TABLE_FILE_NAMES.data)
+    return join(directory, fileNames.data)
 }
 
 describe('two-file table on disk and over HTTP', { skip: !tabixToolsAreInstalled && 'needs the bgzip and tabix command line tools' }, () => {
@@ -534,10 +599,10 @@ const sendHttpRequest = (url, { method = 'GET', headers = {}, body } = {}) => ne
 const parseJsonBody = (response) => JSON.parse(
     (response.headers['content-encoding'] === 'gzip' ? gunzipSync(response.body) : response.body).toString('utf8'))
 
-/* Runs testBody with the base URL of a locus lookup server that answers from the given table on a free
- * local port, then closes the server. */
-const withLocusLookupServer = async (table, testBody) => {
-    const server = createLocusLookupServer(table)
+/* Runs testBody with the base URL of a locus lookup server that answers from the given tables (keyed
+ * by source, such as { hprc256: table }) on a free local port, then closes the server. */
+const withLocusLookupServer = async (tablesBySource, testBody) => {
+    const server = createLocusLookupServer(tablesBySource)
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
     try {
         await testBody(`http://127.0.0.1:${server.address().port}`)
@@ -574,7 +639,7 @@ describe('acceptEncodingAllowsGzip', () => {
 
 describe('HTTP server', () => {
     test('answers a valid GET with an uncompressed, cacheable, cross-origin JSON body', async () => {
-        await withLocusLookupServer(fakeTable({ dataRows: ALL_ROWS }).table, async (baseUrl) => {
+        await withLocusLookupServer({ hprc256: fakeTable({ dataRows: ALL_ROWS }).table }, async (baseUrl) => {
             const response = await sendHttpRequest(baseUrl + EXAMPLE_URL_PATH)
             assertSuccessfulLookupHeaders(response, false)
             assert.deepEqual(parseJsonBody(response), EXPECTED_EXAMPLE_RESPONSE_BODY)
@@ -582,7 +647,7 @@ describe('HTTP server', () => {
     })
 
     test('gzips the body exactly when Accept-Encoding allows it', async () => {
-        await withLocusLookupServer(fakeTable({ dataRows: ALL_ROWS }).table, async (baseUrl) => {
+        await withLocusLookupServer({ hprc256: fakeTable({ dataRows: ALL_ROWS }).table }, async (baseUrl) => {
             for (const [acceptEncoding, isGzipped] of [
                 ['gzip', true], ['gzip, deflate, br', true], ['*', true],
                 ['gzip;q=0', false], ['identity', false], ['br', false],
@@ -595,7 +660,7 @@ describe('HTTP server', () => {
     })
 
     test('answers a locus without rows with an empty interval list', async () => {
-        await withLocusLookupServer(fakeTable().table, async (baseUrl) => {
+        await withLocusLookupServer({ hprc256: fakeTable().table }, async (baseUrl) => {
             const response = await sendHttpRequest(baseUrl + EXAMPLE_URL_PATH)
             assertSuccessfulLookupHeaders(response, false)
             assert.deepEqual(parseJsonBody(response), { ...EXPECTED_EXAMPLE_RESPONSE_BODY, intervals: [] })
@@ -603,7 +668,7 @@ describe('HTTP server', () => {
     })
 
     test('does not let a response with a failed read be cached', async () => {
-        await withLocusLookupServer(fakeTable({ linesError: new Error('timeout') }).table, async (baseUrl) => {
+        await withLocusLookupServer({ hprc256: fakeTable({ linesError: new Error('timeout') }).table }, async (baseUrl) => {
             for (const acceptEncoding of ['identity', 'gzip']) {
                 const response = await sendHttpRequest(baseUrl + EXAMPLE_URL_PATH, { headers: { 'Accept-Encoding': acceptEncoding } })
                 assert.equal(response.statusCode, 200)
@@ -617,7 +682,7 @@ describe('HTTP server', () => {
 
     test('rejects a missing, repeated or malformed locusId with a 400', async () => {
         const { table, calls } = fakeTable({ dataRows: ALL_ROWS })
-        await withLocusLookupServer(table, async (baseUrl) => {
+        await withLocusLookupServer({ hprc256: table }, async (baseUrl) => {
             for (const urlPath of [
                 '/', '/?locusId=', '/?locusId=chr4-1-2-A', `/?locusId=${EXAMPLE_LOCUS_ID}&locusId=${EXAMPLE_LOCUS_ID}`,
                 `/?locusId[]=${EXAMPLE_LOCUS_ID}`, `/?locusid=${EXAMPLE_LOCUS_ID}`,
@@ -633,7 +698,7 @@ describe('HTTP server', () => {
     })
 
     test('answers a CORS preflight and rejects other methods with a 405', async () => {
-        await withLocusLookupServer(fakeTable({ dataRows: ALL_ROWS }).table, async (baseUrl) => {
+        await withLocusLookupServer({ hprc256: fakeTable({ dataRows: ALL_ROWS }).table }, async (baseUrl) => {
             const preflight = await sendHttpRequest(baseUrl + EXAMPLE_URL_PATH, { method: 'OPTIONS' })
             assert.equal(preflight.statusCode, 204)
             assert.equal(preflight.headers['access-control-allow-origin'], '*')
@@ -654,7 +719,7 @@ describe('HTTP server', () => {
 
     test('rejects a GET or OPTIONS request that has a body with a 400, without reading the table', async () => {
         const { table, calls } = fakeTable({ dataRows: ALL_ROWS })
-        await withLocusLookupServer(table, async (baseUrl) => {
+        await withLocusLookupServer({ hprc256: table }, async (baseUrl) => {
             for (const [method, headers] of [
                 ['GET', { 'Content-Length': 5 }], ['GET', { 'Transfer-Encoding': 'chunked' }], ['OPTIONS', { 'Content-Length': 5 }],
             ]) {
@@ -673,12 +738,85 @@ describe('HTTP server', () => {
     test('answers a failure of the handler with a 500 and keeps serving', async () => {
         // A read that fails with a reason that can't be turned into text (an object without a prototype)
         // makes the lookup itself throw instead of reporting the failure in its errors list.
-        await withLocusLookupServer(fakeTable({ headerError: Object.create(null) }).table, async (baseUrl) => {
+        await withLocusLookupServer({ hprc256: fakeTable({ headerError: Object.create(null) }).table }, async (baseUrl) => {
             const response = await sendHttpRequest(baseUrl + EXAMPLE_URL_PATH)
             assert.equal(response.statusCode, 500)
             assert.deepEqual(parseJsonBody(response), { error: 'Internal error' })
             assert.equal((await sendHttpRequest(baseUrl + EXAMPLE_URL_PATH, { method: 'OPTIONS' })).statusCode, 204)
         })
+    })
+})
+
+describe('HTTP server with the HPRC256 and Asm305 tables', () => {
+    const NO_CALLS = { getHeader: 0, getLines: [], rowIndexLinesRead: [], dataFileByteRangesRead: [] }
+
+    /* Stand-ins for both tables, holding ALL_ROWS and ASM305_ROWS, keyed by source as the server takes
+     * them, with the calls made to each. */
+    const fakeHprc256AndAsm305Tables = () => {
+        const hprc256 = fakeTable({ dataRows: ALL_ROWS })
+        const asm305 = fakeAsm305Table()
+        return {
+            tablesBySource: { hprc256: hprc256.table, asm305: asm305.table },
+            hprc256Calls: hprc256.calls,
+            asm305Calls: asm305.calls,
+        }
+    }
+
+    test('answers a request without source, or with source=hprc256, with exactly the HPRC256 response bytes', async () => {
+        const { tablesBySource, asm305Calls } = fakeHprc256AndAsm305Tables()
+        await withLocusLookupServer(tablesBySource, async (baseUrl) => {
+            for (const urlPath of [EXAMPLE_URL_PATH, `${EXAMPLE_URL_PATH}&source=hprc256`, `/?source=hprc256&locusId=${EXAMPLE_LOCUS_ID}`]) {
+                const response = await sendHttpRequest(baseUrl + urlPath)
+                assertSuccessfulLookupHeaders(response, false)
+                assert.deepEqual(response.body, Buffer.from(JSON.stringify(EXPECTED_EXAMPLE_RESPONSE_BODY)), urlPath)
+            }
+        })
+        assert.deepEqual(asm305Calls, NO_CALLS)
+    })
+
+    test('answers source=asm305 with the Asm305 rows and no sample ids, without reading its header', async () => {
+        const { tablesBySource, hprc256Calls, asm305Calls } = fakeHprc256AndAsm305Tables()
+        await withLocusLookupServer(tablesBySource, async (baseUrl) => {
+            for (const acceptEncoding of ['identity', 'gzip']) {
+                const response = await sendHttpRequest(`${baseUrl}${EXAMPLE_URL_PATH}&source=asm305`, { headers: { 'Accept-Encoding': acceptEncoding } })
+                assertSuccessfulLookupHeaders(response, acceptEncoding === 'gzip')
+                assert.deepEqual(parseJsonBody(response), EXPECTED_EXAMPLE_ASM305_RESPONSE_BODY, acceptEncoding)
+            }
+        })
+        assert.equal(asm305Calls.getHeader, 0)
+        assert.deepEqual(hprc256Calls, NO_CALLS)
+    })
+
+    test('answers source=asm305 for a locus the Asm305 table has no rows for with no intervals and no errors', async () => {
+        const { tablesBySource, hprc256Calls, asm305Calls } = fakeHprc256AndAsm305Tables()
+        // The HPRC256 table has a row for this locus, the Asm305 table does not.
+        const locusId = LATER_LOCUS_CLUSTER_ROW[3]
+        await withLocusLookupServer(tablesBySource, async (baseUrl) => {
+            const response = await sendHttpRequest(`${baseUrl}/?locusId=${locusId}&source=asm305`)
+            assertSuccessfulLookupHeaders(response, false)
+            assert.deepEqual(parseJsonBody(response), { locusId, sampleIdsInCodeOrder: [], intervals: [], errors: [] })
+        })
+        assert.equal(asm305Calls.getHeader, 0)
+        assert.deepEqual(asm305Calls.dataFileByteRangesRead, [])
+        assert.deepEqual(hprc256Calls, NO_CALLS)
+    })
+
+    test('rejects a source other than hprc256 or asm305, or a repeated source, with a 400, without reading either table', async () => {
+        const { tablesBySource, hprc256Calls, asm305Calls } = fakeHprc256AndAsm305Tables()
+        await withLocusLookupServer(tablesBySource, async (baseUrl) => {
+            for (const sourceParams of [
+                'source=', 'source', 'source=HPRC256', 'source=asm', 'source=__proto__', 'source=hasOwnProperty',
+                'source=hprc256&source=hprc256', 'source=asm305&source=asm305', 'source=hprc256&source=asm305',
+            ]) {
+                const response = await sendHttpRequest(`${baseUrl}${EXAMPLE_URL_PATH}&${sourceParams}`, { headers: { 'Accept-Encoding': 'gzip' } })
+                assert.equal(response.statusCode, 400, sourceParams)
+                assert.equal(response.headers['access-control-allow-origin'], '*')
+                assert.equal(response.headers['cache-control'], 'no-store')
+                assert.deepEqual(parseJsonBody(response), { error: 'source must be hprc256 or asm305' }, sourceParams)
+            }
+        })
+        assert.deepEqual(hprc256Calls, NO_CALLS)
+        assert.deepEqual(asm305Calls, NO_CALLS)
     })
 })
 
@@ -693,10 +831,14 @@ describe('the program started by npm start', () => {
 
     before(async () => {
         directory = mkdtempSync(join(tmpdir(), 'hprc256-locus-lookup-test-'))
-        // Without the tabix tools there is no table to read; only the lookup test below needs one.
+        // Without the tabix tools there are no tables to read; only the lookup tests below need them.
         const dataFilePath = tabixToolsAreInstalled ? writeTwoFileTable(directory, storage) : join(directory, TEST_TABLE_FILE_NAMES.data)
-        const environment = { ...process.env, PORT: '0', HPRC256_TABLE_PATH: dataFilePath }
+        const asm305DataFilePath = tabixToolsAreInstalled
+            ? writeTwoFileTable(directory, buildTwoFileStorage(ASM305_ROWS), ASM305_TEST_TABLE_FILE_NAMES, ASM305_ROW_INDEX_HEADER_TEXT)
+            : join(directory, ASM305_TEST_TABLE_FILE_NAMES.data)
+        const environment = { ...process.env, PORT: '0', HPRC256_TABLE_PATH: dataFilePath, ASM305_TABLE_PATH: asm305DataFilePath }
         delete environment.HPRC256_TABLE_URL
+        delete environment.ASM305_TABLE_URL
         // The same command `npm start` runs, without npm in between, so the process measured is the server.
         program = spawn(process.execPath, [fileURLToPath(new URL('./index.js', import.meta.url))], {
             env: environment, stdio: ['ignore', 'pipe', 'inherit'],
@@ -767,6 +909,18 @@ describe('the program started by npm start', () => {
         assert.equal(preflight.statusCode, 204)
         assert.equal(preflight.headers['access-control-allow-origin'], '*')
         assert.equal(preflight.headers['access-control-allow-methods'], 'GET')
+    })
+
+    test('answers source=asm305 from the table in ASM305_TABLE_PATH, without parsing its header', { skip: !tabixToolsAreInstalled && 'needs the bgzip and tabix command line tools' }, async () => {
+        // Parsing the Asm305 row index header as the HPRC256 one would fail and put an error in the body.
+        const hitResponse = await sendHttpRequest(`${baseUrl}${EXAMPLE_URL_PATH}&source=asm305`)
+        assertSuccessfulLookupHeaders(hitResponse, false)
+        assert.deepEqual(parseJsonBody(hitResponse), EXPECTED_EXAMPLE_ASM305_RESPONSE_BODY)
+
+        const missLocusId = LATER_LOCUS_CLUSTER_ROW[3]
+        const missResponse = await sendHttpRequest(`${baseUrl}/?locusId=${missLocusId}&source=asm305`)
+        assertSuccessfulLookupHeaders(missResponse, false)
+        assert.deepEqual(parseJsonBody(missResponse), { locusId: missLocusId, sampleIdsInCodeOrder: [], intervals: [], errors: [] })
     })
 })
 

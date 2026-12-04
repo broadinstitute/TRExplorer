@@ -17,6 +17,7 @@ from compute_HPRC256_motif_frequencies_by_locus_from_TRViz_decompositions import
     get_motif_of_locus_id,
     get_motif_row_of_piece,
     main,
+    remove_partial_end_pieces,
 )
 
 HPRC256_FIXTURES_DIR = Path(__file__).resolve().parent.parent.parent / "website" / "tests" / "fixtures" / "hprc256"
@@ -99,13 +100,53 @@ class GetMotifRowOfPieceTests(unittest.TestCase):
         self.assertEqual(get_motif_row_of_piece("", "A"), "other")
 
 
+class RemovePartialEndPiecesTests(unittest.TestCase):
+    def test_short_first_and_last_pieces_are_removed(self):
+        self.assertEqual(remove_partial_end_pieces(["T", "GT", "GT", "G"], 2), ["GT", "GT"])
+        self.assertEqual(remove_partial_end_pieces(["AG", "CAG", "CAG", "CA"], 3), ["CAG", "CAG"])
+
+    def test_short_middle_piece_is_kept(self):
+        self.assertEqual(remove_partial_end_pieces(["CAG", "CA", "CAG"], 3), ["CAG", "CA", "CAG"])
+
+    def test_end_pieces_of_motif_length_or_longer_are_kept(self):
+        self.assertEqual(remove_partial_end_pieces(["CAGT", "CAG", "CAA"], 3), ["CAGT", "CAG", "CAA"])
+
+    def test_end_piece_within_the_length_tolerance_is_still_removed(self):
+        # CCTT would get its own row at a CCCTT locus, but at an end of the allele it is a partial copy
+        self.assertEqual(remove_partial_end_pieces(["CCCTT", "CCCTT", "CCTT"], 5), ["CCCTT", "CCCTT"])
+
+    def test_single_short_piece_is_removed(self):
+        self.assertEqual(remove_partial_end_pieces(["CC"], 3), [])
+
+    def test_two_short_pieces_are_both_removed(self):
+        self.assertEqual(remove_partial_end_pieces(["C", "A"], 3), [])
+
+    def test_no_pieces(self):
+        self.assertEqual(remove_partial_end_pieces([], 3), [])
+
+
 class CountMotifPiecesTests(unittest.TestCase):
     def test_haplotype_weighting(self):
         weighted_piece_count_by_motif_row, counted_haplotype_count, skipped_haplotype_count_by_reason = \
-            count_motif_pieces_weighted_by_haplotype_count("TGTGTGTGT|TG,TG,TG,TG,T|309|1", "TG")
-        self.assertEqual(weighted_piece_count_by_motif_row, {"TG": 4 * 309, "other": 309})
+            count_motif_pieces_weighted_by_haplotype_count("TGTGTGTTGT|TG,TG,TG,TTG,T|309|1", "TG")
+        self.assertEqual(weighted_piece_count_by_motif_row, {"TG": 3 * 309, "other": 309})
         self.assertEqual(counted_haplotype_count, 309)
         self.assertEqual(skipped_haplotype_count_by_reason, {})
+
+    def test_partial_end_pieces_are_counted_nowhere(self):
+        # The last T is a partial copy: it adds to no motif row and not to "other", so TG is 100% of the pieces
+        weighted_piece_count_by_motif_row, counted_haplotype_count, skipped_haplotype_count_by_reason = \
+            count_motif_pieces_weighted_by_haplotype_count("TGTGTGTGT|TG,TG,TG,TG,T|309|1", "TG")
+        self.assertEqual(weighted_piece_count_by_motif_row, {"TG": 4 * 309})
+        self.assertEqual(counted_haplotype_count, 309)
+        self.assertEqual(skipped_haplotype_count_by_reason, {})
+
+    def test_allele_with_only_partial_end_pieces_adds_nothing(self):
+        weighted_piece_count_by_motif_row, counted_haplotype_count, skipped_haplotype_count_by_reason = \
+            count_motif_pieces_weighted_by_haplotype_count("CAGCAG|CAG,CAG|10|1;CA|CA|4|0", "CAG")
+        self.assertEqual(weighted_piece_count_by_motif_row, {"CAG": 20})
+        self.assertEqual(counted_haplotype_count, 10)
+        self.assertEqual(skipped_haplotype_count_by_reason, {"only partial end pieces": 4})
 
     def test_pieces_of_several_alleles_add_up(self):
         weighted_piece_count_by_motif_row, counted_haplotype_count, _ = \
@@ -177,7 +218,8 @@ class FormatMotifFrequenciesStringTests(unittest.TestCase):
     def test_only_other(self):
         # An allele whose pieces all go to "other" still counts toward the counted haplotypes.
         self.assertEqual(compute_output_values_of_allele_data("TTTT|TTTT|3|0", "TG"), ("other:3", 0, 3))
-        self.assertEqual(compute_output_values_of_allele_data("TTTT|T,T,T,T|3|0", "TG"), ("other:12", 0, 3))
+        # The first and last T are partial copies of the TG motif, so only the 2 middle ones are counted
+        self.assertEqual(compute_output_values_of_allele_data("TTTT|T,T,T,T|3|0", "TG"), ("other:6", 0, 3))
 
 
 class MinimumShareOfCountedPiecesTests(unittest.TestCase):
@@ -211,7 +253,7 @@ class MotifRowCapTests(unittest.TestCase):
             else:
                 haplotype_count_by_motif[motif] = 400 - i
         allele_data = ";".join([f"{motif}|{motif}|{haplotype_count_by_motif[motif]}|0"
-                                for motif in motifs_by_decreasing_count] + ["AC|AC|7|0"])
+                                for motif in motifs_by_decreasing_count] + ["ACACACACAC|ACACACACAC|7|0"])
 
         motif_frequencies_string, motif_count, counted_haplotype_count = compute_output_values_of_allele_data(
             allele_data, "AAAAAA")
@@ -249,22 +291,25 @@ class RealDataTests(unittest.TestCase):
     def test_dinucleotide_locus(self):
         self.assertEqual(read_unique_alleles_from_fixture("21-39511106-39511115-TG", "21:39511106-39511115"),
                          "TGTGTGTGT|TG,TG,TG,TG,T|309|1;GTGTGTGT|G,TG,TG,TG,T|203|0")
-        self.check_fixture("21-39511106-39511115-TG", "21:39511106-39511115", "TG:1845,other:715", 1, 309 + 203)
+        # Both alleles end in a partial T, and the second also starts with a partial G: 4 x 309 + 3 x 203 TG pieces,
+        # and nothing in "other"
+        self.check_fixture("21-39511106-39511115-TG", "21:39511106-39511115", "TG:1845", 1, 309 + 203)
 
     def test_8bp_motif_locus(self):
+        # 10 of the 42 haplotypes carry alleles made only of partial end pieces, so 32 are counted
         self.check_fixture(
             "21-14671542-14671569-TATGTATA", "21:14671542-14671569",
-            "TATGTATA:100,CATATATA:16,TGTGTATAT:14,ATGTTATAT:2,TATATACAC:2,TGTGTATA:2,other:76", 6, 42)
+            "TATGTATA:100,CATATATA:16,TGTGTATAT:14,ATGTTATAT:2,TATATACAC:2,TGTGTATA:2,other:44", 6, 32)
 
     def test_5bp_motif_locus_with_many_motifs(self):
         allele_data = read_unique_alleles_from_fixture("4-93448788-93448861-CCCTT", "4:93448788-93448861")
         motif_frequencies_string, motif_count, counted_haplotype_count = compute_output_values_of_allele_data(
             allele_data, "CCCTT")
-        # 16 motifs have their own length, but only 4 have at least 0.15% of the 12,153 counted pieces (CCCTC has 22,
-        # 0.181%, shown as 0.2%; CCCT has 18, 0.148%, shown as 0.1%). The pieces of the 12 others, 56 in all, are
-        # added to the 525 pieces of other lengths.
-        self.assertEqual(motif_frequencies_string, "CCCTT:9218,CCCTTC:2256,CCTT:76,CCCTC:22,other:581")
-        self.assertEqual(motif_count, 4)
+        # Leaving out the 516 partial end pieces (9 of them CCTT) leaves 11,637 counted pieces. 5 motifs have at least
+        # 0.15% of them: CCCTT, CCCTTC, CCTT (67), CCCTC (22) and CCCT (18, 0.155%). The pieces of the other motifs
+        # of their own length are added to the pieces of other lengths, 56 in all.
+        self.assertEqual(motif_frequencies_string, "CCCTT:9218,CCCTTC:2256,CCTT:67,CCCTC:22,CCCT:18,other:56")
+        self.assertEqual(motif_count, 5)
         self.assertEqual(counted_haplotype_count, 512)
 
     def test_locus_with_empty_composition_and_count_0_reference_allele(self):
@@ -329,7 +374,7 @@ class MainTests(unittest.TestCase):
             self.assertEqual(output_tsv_file.read(), (
                 "LocusId\tinterval\tHPRC256_MotifFrequencies\tHPRC256_NumUniqueMotifs\t"
                 "HPRC256_NumHaplotypesCountedInMotifFrequencies\n"
-                "21-39511106-39511115-TG\t21:39511106-39511115\tTG:1845,other:715\t1\t512\n"
+                "21-39511106-39511115-TG\t21:39511106-39511115\tTG:1845\t1\t512\n"
                 "X-7702585-7702594-CT\tX:7702585-7702607\tother:3\t0\t3\n"))
         self.assertIn("Rows read: 4\n", printed_output)
         self.assertIn("Rows with empty unique_alleles: 1\n", printed_output)
