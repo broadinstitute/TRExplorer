@@ -10,7 +10,7 @@
   HPRC256_ReferenceLPSRepeatCount: the LPS of the motif in the hg38 reference allele of HPRC256_NarrowestInterval,
       counted the same way as the alleles, which is where the HPRC256:LPS allele histograms mark the reference allele
 
-An allele's LPS is the largest number of consecutive exact copies of the motif in it, counted by strict-lps
+An allele's LPS is the largest number of consecutive exact copies of the motif in it, counted using strict-lps
 (../data-prep/hprc-lps/run_strict_lps_on_HPRC256_TRGT_vcf.sh). The values come from the per-locus TSV that
 str-analysis's convert_multisample_LPS_table_to_allele_frequency_histograms.py writes from the strict-lps table (see
 ../data-prep/generate_lps_tables.sh), which has a row per (LocusId, TRGT interval).
