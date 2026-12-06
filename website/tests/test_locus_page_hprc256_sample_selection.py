@@ -831,11 +831,13 @@ def wait_for_allele_sequences_table_interval(page, interval):
 
 def find_differences_in_summary_table(page, locus_id, catalog_row):
     """Returns a description of each difference between the summary statistics tables' HPRC256:LPS rows and what they
-    should be: in the all-alleles table, one row per interval with an expected LPS row, narrowest first, holding that
+    should be: in the all-alleles table, one row per interval with an expected LPS row, widest first, holding that
     row's statistics; in the shorter-allele and chrX/Y male tables, the catalog's shorter-allele and hemizygous rows,
     named like the row of HPRC256_NarrowestInterval."""
     lps_rows_by_interval = {row["Interval"]: row for row in LOCUS_FIXTURES_BY_LOCUS_ID[locus_id]["expectedRowsByTable"]["lps"]}
-    intervals_with_lps_rows = [interval for interval in find_service_intervals(locus_id) if interval in lps_rows_by_interval]
+    # The service lists the intervals narrowest first
+    intervals_with_lps_rows = [interval for interval in reversed(find_service_intervals(locus_id))
+                               if interval in lps_rows_by_interval]
     table_rows = [row for row in page.evaluate("() => hprc256PageTestHelpers.readSummaryTable()")
                   if row["name"].startswith("HPRC256:LPS")]
     interval_rows = [row for row in table_rows if row["alleleGroup"] == "allAlleles"]

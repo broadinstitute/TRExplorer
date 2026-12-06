@@ -5008,15 +5008,16 @@ gtag('config', 'G-6R8FPBQRFH');
             Object.keys(SUMMARY_STATS_COLUMN_SUFFIX_BY_SHORT_AND_HEMIZYGOUS_ALLELE_STATISTIC).map(
                 statistic => `${prefix}${allele}${statistic}`)))
 
-    // The datasets of the summary statistics tables, in row order. A dataset's sampleNoun, if given, is what its
-    // shorter-allele and hemizygous rows call a sample (by default "sample").
+    // The datasets of the summary statistics tables, in row order: AoU, then HPRC256, then Asm305 (and the short-read
+    // TenK10K last). A dataset's sampleNoun, if given, is what its shorter-allele and hemizygous rows call a sample (by
+    // default "sample").
     const SUMMARY_STATS_DATASETS = [
-        { prefix: 'HPRC256_', name: 'HPRC256:LPS', measure: 'lps', description: `256 long-read PacBio samples (depth ~30x) from HPRC genotyped using TRGT; LPS = longest pure stretch of the catalog motif, counted using <a href="${STRICT_LPS_REPOSITORY_URL}" target="_blank">strict-lps</a>` },
-        { prefix: 'Asm305_', name: 'Asm305:LPS', measure: 'lps', sampleNoun: 'genome', description: '305 diploid haplotype-resolved assemblies; LPS = longest pure stretch of the catalog motif' },
-        { prefix: 'HPRC256TotalLength_', name: 'HPRC256:Length', measure: 'totalLength', description: `${TOTAL_LENGTH_SUMMARY_DESCRIPTION} in 256 HPRC PacBio samples` },
-        { prefix: 'Asm305TotalLength_', name: 'Asm305:Length', measure: 'totalLength', sampleNoun: 'genome', description: 'The length of each assembly allele divided by motif size in 305 diploid haplotype-resolved assemblies' },
         { prefix: 'AoU1_', name: 'AoU1:LPS', measure: 'lps', description: `1,027 long-read PacBio samples (depth ~7-10x) from AoU phase 1 genotyped using TRGT, ${AOU_LPS_COMPUTATION_DESCRIPTION}. ${AOU_LPS_SUMMARY_NOTE}` },
         ...AOU2_DATASETS.map(dataset => ({ prefix: dataset.prefix, name: dataset.label, measure: dataset.isLps ? 'lps' : 'totalLength', description: dataset.summaryDescription })),
+        { prefix: 'HPRC256_', name: 'HPRC256:LPS', measure: 'lps', description: `256 long-read PacBio samples (depth ~30x) from HPRC genotyped using TRGT; LPS = longest pure stretch of the catalog motif, counted using <a href="${STRICT_LPS_REPOSITORY_URL}" target="_blank">strict-lps</a>` },
+        { prefix: 'HPRC256TotalLength_', name: 'HPRC256:Length', measure: 'totalLength', description: `${TOTAL_LENGTH_SUMMARY_DESCRIPTION} in 256 HPRC PacBio samples` },
+        { prefix: 'Asm305_', name: 'Asm305:LPS', measure: 'lps', sampleNoun: 'genome', description: '305 diploid haplotype-resolved assemblies; LPS = longest pure stretch of the catalog motif' },
+        { prefix: 'Asm305TotalLength_', name: 'Asm305:Length', measure: 'totalLength', sampleNoun: 'genome', description: 'The length of each assembly allele divided by motif size in 305 diploid haplotype-resolved assemblies' },
         { prefix: 'TenK10K_', name: 'TenK10K Phase 1', measure: 'expansionHunter', description: '1,925 short-read genomes from TenK10K genotyped using ExpansionHunter' },
     ]
 
@@ -5089,8 +5090,9 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // The label of a genotyped interval (an HPRC256 TRGT interval, or the variation cluster an AoU LPS row came from): a
     // variation cluster when the interval is one, or else a standalone TR
+    const VARIATION_CLUSTER_INTERVAL_LABEL = 'Variation cluster'
     const describeVariationClusterOrStandaloneTRInterval = (interval, isVariationCluster) => isVariationCluster
-        ? `Variation cluster ${interval}`
+        ? `${VARIATION_CLUSTER_INTERVAL_LABEL} ${interval}`
         : `Standalone TR ${interval}`
 
     // The variation cluster that a locus's HPRC256 total length values describe (its HPRC256TotalLength_Interval), or
@@ -5098,8 +5100,13 @@ gtag('config', 'G-6R8FPBQRFH');
     const findHprc256TotalLengthVariationCluster = (row) => {
         const interval = row['HPRC256TotalLength_Interval']
         if (!interval || !row['LocusId']) return null
-        const { chrom, start_0based, end_1based } = parseAndNormalizeLocusId(row['LocusId'])
-        return interval !== `${chrom}:${start_0based}-${end_1based}` ? interval : null
+        return interval !== formatLocusInterval(row['LocusId']) ? interval : null
+    }
+
+    // A locus's own interval, chrom:start_0based-end_1based (e.g. 4:93448788-93448861)
+    const formatLocusInterval = (locusId) => {
+        const { chrom, start_0based, end_1based } = parseAndNormalizeLocusId(locusId)
+        return `${chrom}:${start_0based}-${end_1based}`
     }
 
     // A dataset's name, followed by the variation cluster its statistics came from when they describe one rather than
@@ -5168,9 +5175,12 @@ gtag('config', 'G-6R8FPBQRFH');
                 return [{ ...dataset, alleleGroup: 'allAlleles', description: describeDataset(dataset) }, ...buildShortAndHemizygousAlleleDatasetRows(
                     dataset, row, describeDatasetWithItsVariationCluster(dataset, row))]
             }
-            const intervalDatasetRows = hprc256IntervalRows.map(
+            // Widest interval first (fetchAllHprc256IntervalRows returns them narrowest first), so that a variation
+            // cluster row comes before the locus's standalone TR row, like the AoU rows of a variation cluster above them
+            const widestFirstIntervalRows = [...hprc256IntervalRows].reverse()
+            const intervalDatasetRows = widestFirstIntervalRows.map(
                 stratifiedRow => buildHprc256IntervalDatasetRow(stratifiedRow, showIntervalInName))
-            const narrowestIntervalIndex = Math.max(0, hprc256IntervalRows.findIndex(
+            const narrowestIntervalIndex = Math.max(0, widestFirstIntervalRows.findIndex(
                 stratifiedRow => stratifiedRow['Interval'] === row['HPRC256_NarrowestInterval']))
             return intervalDatasetRows.flatMap((intervalDatasetRow, i) => i === narrowestIntervalIndex
                 ? [intervalDatasetRow, ...buildShortAndHemizygousAlleleDatasetRows(dataset, row, intervalDatasetRow.name)]
@@ -5236,18 +5246,21 @@ gtag('config', 'G-6R8FPBQRFH');
                 }
                 html += `</tr></thead>`
 
-                // Data rows
+                // Data rows. The Asm305 values always describe the locus alone, which the Asm305 rows say, with the
+                // locus's interval, when another row of the table describes a variation cluster.
+                const datasetsWithValues = datasetsInTable.filter(datasetHasStdev)
+                const rowNames = datasetsWithValues.map(dataset => describeDatasetWithItsVariationCluster(dataset, dataset.sourceRow || row))
+                const hasVariationClusterRows = rowNames.some(name => name.includes(`— ${VARIATION_CLUSTER_INTERVAL_LABEL} `))
                 html += `<tbody>`
-                const unavailableDatasets = []
-                for (const dataset of datasetsInTable) {
+                for (const [i, dataset] of datasetsWithValues.entries()) {
                     const sourceRow = dataset.sourceRow || row
-                    if (!datasetHasStdev(dataset)) {
-                        unavailableDatasets.push(dataset.name)
-                        continue
-                    }
+                    const isAsm305Row = dataset.prefix === 'Asm305_' || dataset.prefix === 'Asm305TotalLength_'
+                    const rowName = hasVariationClusterRows && isAsm305Row
+                        ? `${rowNames[i]} — ${describeVariationClusterOrStandaloneTRInterval(formatLocusInterval(row['LocusId']), false)}`
+                        : rowNames[i]
 
                     html += `<tr>`
-                    html += `<td class="summary-stats-dataset-cell" style="background-color: ${SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE[dataset.measure]};"><b style="white-space: nowrap;">${describeDatasetWithItsVariationCluster(dataset, sourceRow)}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
+                    html += `<td class="summary-stats-dataset-cell" style="background-color: ${SUMMARY_STATS_DATASET_CELL_COLOR_BY_MEASURE[dataset.measure]};"><b style="white-space: nowrap;">${rowName}</b><br/><span style="font-size: 0.85em; color: #666;">${dataset.description}</span></td>`
                     for (const col of SUMMARY_STATS_COLUMNS) {
                         const value = sourceRow[dataset.prefix + col.suffix]
                         const bgStyle = col.highlight ? 'background-color: #e8f4fc;' : ''
@@ -5257,6 +5270,7 @@ gtag('config', 'G-6R8FPBQRFH');
                 }
 
                 // Add row for unavailable datasets
+                const unavailableDatasets = datasetsInTable.filter(dataset => !datasetHasStdev(dataset)).map(dataset => dataset.name)
                 if (unavailableDatasets.length > 0) {
                     const numCols = SUMMARY_STATS_COLUMNS.length + 1
                     html += `<tr><td colspan="${numCols}" style="text-align: left; color: #686868;">${unavailableDatasets.map(name => `<b>${name}</b>`).join(', ')} data is not available for this locus</td></tr>`

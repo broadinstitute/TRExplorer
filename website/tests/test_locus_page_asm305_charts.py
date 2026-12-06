@@ -502,7 +502,9 @@ def test_the_entry_parser_takes_its_code_width_from_the_number_of_samples_and_it
 def test_the_summary_tables_have_asm305_rows_after_the_hprc256_rows(open_locus_page):
     """The summary statistics tables list Asm305:Length right after HPRC256:Length in the Total Allele Length section and
     Asm305:LPS right after HPRC256:LPS in the LPS section, with the catalog's values, and each has a shorter-allele row,
-    and on chrX a males-only row, from its ShortAllele* and HemiAllele* columns."""
+    and on chrX a males-only row, from its ShortAllele* and HemiAllele* columns. In a table where another row is named
+    with a variation cluster, the Asm305 row is named with the locus's own interval, e.g. "Asm305:LPS — Standalone TR
+    4:93448788-93448861", and otherwise with the dataset name alone."""
     for locus_id in [EXAMPLE_LOCUS_ID, CHRX_LOCUS_ID_WITH_HEMIZYGOUS_CALLS]:
         page, events = open_locus_page(f"locus.html#locusId={locus_id}")
         page.add_script_tag(content=ASM305_CHARTS_TEST_HELPERS_JS)
@@ -520,7 +522,10 @@ def test_the_summary_tables_have_asm305_rows_after_the_hprc256_rows(open_locus_p
                 ["maleAlleleOnChrXOrY"] if catalog_row[f"{prefix}HemiAlleleStdev"] is not None else [])
             for allele_group in expected_groups:
                 names = [row["name"] for row in tables[allele_group]]
-                asm305_row_index = names.index(name)
+                chrom, start_0based, end_1based = locus_id.split("-")[:3]
+                has_variation_cluster_rows = any(" — Variation cluster " in row_name for row_name in names)
+                asm305_row_index = names.index(f"{name} — Standalone TR {chrom}:{start_0based}-{end_1based}"
+                                               if has_variation_cluster_rows else name)
                 assert names[asm305_row_index - 1].startswith(hprc256_name), (locus_id, allele_group, names)
                 statistic_column_by_suffix = {"allAlleles": "", "shorterAllele": "ShortAllele", "maleAlleleOnChrXOrY": "HemiAllele"}
                 infix = statistic_column_by_suffix[allele_group]
@@ -536,10 +541,12 @@ def test_the_summary_tables_have_asm305_rows_after_the_hprc256_rows(open_locus_p
                 expected_cells = page.evaluate("(rowsJson) => hprc256PageTestHelpers.formatSummaryTableCells(rowsJson)",
                                                json.dumps([expected_values]))[0]
                 assert tables[allele_group][asm305_row_index]["cells"] == expected_cells, (locus_id, allele_group)
-        lps_descriptions = {row["name"]: row["description"] for row in sections[1]["tables"][0]["rows"]}
+        # By dataset name, without the interval after " — "
+        lps_descriptions = {row["name"].split(" — ")[0]: row["description"] for row in sections[1]["tables"][0]["rows"]}
         assert lps_descriptions["Asm305:LPS"] == ("305 diploid haplotype-resolved assemblies; LPS = longest pure stretch "
                                                   "of the catalog motif")
-        shorter_allele_descriptions = {row["name"]: row["description"] for row in sections[1]["tables"][1]["rows"]}
+        shorter_allele_descriptions = {row["name"].split(" — ")[0]: row["description"]
+                                       for row in sections[1]["tables"][1]["rows"]}
         assert shorter_allele_descriptions["Asm305:LPS"] == "The longest pure segment of the shorter allele of each genome"
         assert_no_unexpected_or_escaped_requests_and_no_errors(events)
 
