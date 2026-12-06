@@ -7,9 +7,9 @@
 # strict-lps is built from $STRICT_LPS_REPO (default: $HOME/code/strict-lps), and its version and git commit are printed
 # first ("-dirty" after the commit means the checkout had uncommitted changes).
 #
-# trgt-lps writes no row for a record where no sample has a call, while strict-lps writes a row of "." cells. Those rows
-# are left out, so the table has the same (trid, motif) rows as the trgt-lps table that run_trgt_lps_per_chromosome.sh
-# made, and every file made from it has the same rows as before.
+# Like trgt-lps, strict-lps (from commit 77ea06c on) writes no row for a record where no sample has a call, so the table
+# has the same (trid, motif) rows as the trgt-lps table that run_trgt_lps_per_chromosome.sh made, and every file made
+# from it has the same rows as before.
 
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -31,9 +31,7 @@ if ! git -C "$STRICT_LPS_REPO" diff --quiet HEAD; then
 fi
 echo "=== $(date '+%Y-%m-%d %H:%M:%S')  $("$STRICT_LPS" --version), commit $commit"
 
-"$STRICT_LPS" --only-cataloged-motifs --threads $THREADS "$VCF" \
-    | awk -F'\t' 'NR == 1 { print; next } { for (i = 3; i <= NF; i++) if ($i != ".") { print; next } }' \
-    | bgzip -@ 4 > "$OUT.tmp"
+"$STRICT_LPS" --only-cataloged-motifs --threads $THREADS "$VCF" | bgzip -@ 4 > "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
 ls -l "$OUT"
 echo "=== $(date '+%Y-%m-%d %H:%M:%S')  done"
