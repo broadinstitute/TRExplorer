@@ -81,8 +81,8 @@ ASM305_COLUMNS_OF_THE_AGAATCT_LOCUS = {
     "Asm305_NumHaplotypesCountedInMotifFrequencies": 468}
 
 FOOTNOTE_TEXT_FOR_THE_FOOTNOTE_TEST_LOCUS = (
-    "HPRC256 data for this locus comes only from the variation cluster 4:93448783-93448949, which contains repeats with "
-    "different motifs, so this table may list a neighboring repeat's units as motifs of this locus.")
+    "HPRC256 data for this locus comes only from the variation cluster 4:93448783-93448949, which contains adjacent "
+    "repeats with CCCTT, CCTTT motifs, so this table may count motifs from neighboring loci.")
 
 # Functions that the tests add to each page: they parse the HTML that the page functions return and describe it
 DESCRIBE_HTML_FUNCTIONS_JS = """() => {
@@ -688,40 +688,65 @@ def test_locus_page_help_icon_and_truncated_motif_open_their_popups(site):
     page.close()
 
 
-@pytest.mark.parametrize("window_width, expected_table_rows", [
-    (1400, [["HPRC256", "Asm305", "Vamos"]]),
-    (1280, [["HPRC256", "Asm305"], ["Vamos"]]),
+@pytest.mark.parametrize("window_width, expected_table_rows, expected_num_visible_separators", [
+    (1728, [["HPRC256", "Asm305", "Vamos"]], 2),
+    (1400, [["HPRC256", "Asm305"], ["Vamos"]], 1),
 ])
-def test_locus_page_shows_the_tables_side_by_side_and_moves_one_that_does_not_fit_to_the_next_line(
-        site, window_width, expected_table_rows):
+def test_locus_page_shows_the_tables_side_by_side_with_dashed_lines_between_them(
+        site, window_width, expected_table_rows, expected_num_visible_separators):
     """On the locus page the HPRC256, Asm305 and Vamos tables of the CCCTT locus (with its HPRC256 variation cluster
-    footnote) are side by side, left to right in that order, each as wide as its table, so that none of their columns
-    is hidden. In a 1400px window all 3 fit on one line; in a 1280px window the Vamos table moves to the next line."""
+    footnote) are side by side, left to right in that order, each with its caption on one line and none of its columns
+    hidden. In a 1728px window all 3 fit on one line, spread across the section from its left edge to its right edge;
+    in a 1400px window the Vamos table moves to the next line. Each line of tables starts at the left edge. A dashed
+    line is in the middle between each two tables of a line, and the dashed line that wrapping leaves at the end of the
+    first line of tables is cut off."""
     page = site["open_page"]("locus.html", viewport_size={"width": window_width, "height": 900})
     page.evaluate("(row) => $('#locus-page-efficient-motifs').html(generateMotifVariabilitySectionHtml(row))", {
         **FOOTNOTE_TEST_LOCUS_ROW, **ASM305_COLUMNS_OF_THE_CCCTT_LOCUS,
-        "VamosMotifFrequencies": "CCCTT:CCCTT:10,CCTTT:CCTTT:2"})
-    table_positions = page.evaluate("""() => [...document.querySelectorAll(
-            '#locus-page-efficient-motifs [data-motif-frequencies-source]')].map(section => ({
-        source: section.dataset.motifFrequenciesSource,
-        top: Math.round(section.getBoundingClientRect().top),
-        left: section.getBoundingClientRect().left,
-        right: section.getBoundingClientRect().right,
-        sectionWidth: section.getBoundingClientRect().width,
-        tableWidth: section.querySelector('table').getBoundingClientRect().width,
-        hiddenTableWidth: section.querySelector('table').parentElement.scrollWidth
-            - section.querySelector('table').parentElement.clientWidth,
-    }))""")
+        "VamosMotifFrequencies": "CCCTT:CCCTT:94,CCCTTC:CCCTT:6,CCCTC:CCCTT:0.2"})
+    layout = page.evaluate("""() => {
+        const sections = [...document.querySelectorAll('#locus-page-efficient-motifs [data-motif-frequencies-source]')]
+        // The box that cuts off what reaches past the section
+        const visibleBox = sections[0].parentElement.parentElement.getBoundingClientRect()
+        return {
+            visibleBox: {left: visibleBox.left, right: visibleBox.right},
+            // The caption spans the content of its table's column
+            tables: sections.map(section => {
+                const caption = section.firstElementChild
+                const captionTextRange = document.createRange()
+                captionTextRange.selectNodeContents(caption.firstChild)
+                const scrollingBox = section.querySelector('table').parentElement
+                return {
+                    source: section.dataset.motifFrequenciesSource,
+                    top: Math.round(caption.getBoundingClientRect().top),
+                    left: caption.getBoundingClientRect().left,
+                    right: caption.getBoundingClientRect().right,
+                    numCaptionLines: new Set([...captionTextRange.getClientRects()].map(rect => Math.round(rect.top))).size,
+                    hiddenTableWidth: scrollingBox.scrollWidth - scrollingBox.clientWidth,
+                }
+            }),
+            separatorLefts: [...document.querySelectorAll('#locus-page-efficient-motifs .motif-tables-separator')]
+                .map(separator => separator.getBoundingClientRect().left),
+        }
+    }""")
+    visible_box = layout["visibleBox"]
     table_rows = {}
-    for table_position in table_positions:
-        table_rows.setdefault(table_position["top"], []).append(table_position)
-    assert [[table_position["source"] for table_position in table_row]
-            for _, table_row in sorted(table_rows.items())] == expected_table_rows
+    for table in layout["tables"]:
+        table_rows.setdefault(table["top"], []).append(table)
+    assert [[table["source"] for table in table_row] for _, table_row in sorted(table_rows.items())] == expected_table_rows
+    visible_separator_lefts = [left for left in layout["separatorLefts"]
+                               if visible_box["left"] <= left < visible_box["right"]]
+    assert len(visible_separator_lefts) == expected_num_visible_separators
+    if len(table_rows) == 1:
+        assert abs(layout["tables"][-1]["right"] - visible_box["right"]) < 1
     for table_row in table_rows.values():
-        assert all(left["right"] < right["left"] for left, right in zip(table_row, table_row[1:]))
-    for table_position in table_positions:
-        assert table_position["hiddenTableWidth"] == 0
-        assert abs(table_position["sectionWidth"] - table_position["tableWidth"]) < 1
+        assert abs(table_row[0]["left"] - visible_box["left"]) < 1
+        for left_table, right_table in zip(table_row, table_row[1:]):
+            middle = (left_table["right"] + right_table["left"]) / 2
+            assert any(abs(separator_left - middle) < 1.5 for separator_left in visible_separator_lefts)
+    for table in layout["tables"]:
+        assert table["numCaptionLines"] == 1
+        assert table["hiddenTableWidth"] == 0
 
 
 @pytest.mark.parametrize("window_width", [1000, 1400])

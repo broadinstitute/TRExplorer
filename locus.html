@@ -8908,10 +8908,12 @@ gtag('config', 'G-6R8FPBQRFH');
         if (!row['VariationCluster'] || narrowestInterval !== row['VariationCluster'].replace(/^chr/, '')) {
             return false
         }
-        const differentVariationClusterMotifs = new Set(
-            (row['VariationClusterMotifs'] || '').split(',').map(motif => motif.trim()).filter(Boolean))
-        return differentVariationClusterMotifs.size >= 2
+        return findDifferentVariationClusterMotifs(row).length >= 2
     }
+
+    // The different motifs that VariationClusterMotifs lists for the repeats in the locus's variation cluster, in order
+    const findDifferentVariationClusterMotifs = (row) => [...new Set(
+        (row['VariationClusterMotifs'] || '').split(',').map(motif => motif.trim()).filter(Boolean))]
 
     // Returns the Motif Variability section: for each source in MOTIF_FREQUENCY_SOURCES that has counts for this locus
     // (HPRC256, then Asm305, then Vamos), a table of its motifs under a "Source: ..." caption, or '' when no source has
@@ -8919,33 +8921,42 @@ gtag('config', 'G-6R8FPBQRFH');
     // The Asm305 table never does, since its counts always come from the locus's own interval.
     //
     // The section is laid out like the other locus page sections (buildLocusPageSectionHtml), with the tables side by side,
-    // each as wide as it needs to be, and a table that doesn't fit on the line moves to the next line. A table wider than
-    // the whole section is in a box that scrolls sideways (motifs of up to 100bp are shown in full), so that it neither
-    // sticks out of the page nor hides its Frequency column.
+    // each as wide as its caption or table, spread across the section with equal space between them (the first at the
+    // left edge, the last at the right edge) and a thin dashed vertical line in the middle of each space. A table that
+    // doesn't fit on the line moves to the next line. A table wider than the whole section is in a box that scrolls
+    // sideways (motifs of up to 100bp are shown in full), so that it neither sticks out of the page nor hides its
+    // Frequency column.
     function generateMotifVariabilitySectionHtml(row) {
         const sourceSectionHtmls = []
         for (const source of [MOTIF_FREQUENCY_SOURCES.HPRC256, MOTIF_FREQUENCY_SOURCES.Asm305, MOTIF_FREQUENCY_SOURCES.Vamos]) {
             const tableHtml = computeMotifFrequenciesTableHtml(row, source)
             if (!tableHtml) continue
 
-            // min-width: 0 lets a table wider than the section shrink to the section's width and scroll sideways
-            let html = `<div class='info-font-size' style='min-width: 0' data-motif-frequencies-source='${source.sourceName}'>`
-            // width: 0 with min-width: 100% wraps the caption (and the HPRC256 footnote below) to the width of the table,
-            // rather than letting its text widen the column and push the next table onto the next line
-            html += `<div style='width: 0; min-width: 100%; margin-bottom: 10px'>${escapeHtmlText(computeMotifFrequenciesTableCaptionText(row, source))}`
-            html += `<i class='question circle icon link' style='margin-left: 15px;' data-html="${escapeHtmlText(source.helpText)}"></i></div>`
+            // min-width: 0 lets a table wider than the section shrink to the section's width and scroll sideways. The
+            // padding makes up for the -2px margins of the box around the tables (see below).
+            let html = `<div class='info-font-size' style='min-width: 0; padding: 0 2px' data-motif-frequencies-source='${source.sourceName}'>`
+            html += `<div style='white-space: nowrap; margin-bottom: 10px'>${escapeHtmlText(computeMotifFrequenciesTableCaptionText(row, source))}`
+            html += `<i class='question circle icon link' style='margin-left: 8px;' data-html="${escapeHtmlText(source.helpText)}"></i></div>`
             html += `<div style='overflow-x: auto'>${tableHtml}</div>`
             if (source === MOTIF_FREQUENCY_SOURCES.HPRC256 && checkIfHprc256MotifCountsComeFromVariationClusterWithDifferentMotifs(row)) {
-                html += `<div style='width: 0; min-width: 100%; margin-top: 10px; color: #555555; font-size: 0.9em'>`
+                // width: 0 with min-width: 100% wraps the note to the width of the caption and table above it, rather than
+                // letting its long text widen the column and push the next table onto the next line
+                // overflow-wrap breaks a long motif that is wider than the column
+                html += `<div style='width: 0; min-width: 100%; margin-top: 10px; color: #555555; font-size: 0.9em; overflow-wrap: anywhere'>`
                 html += `HPRC256 data for this locus comes only from the variation cluster ${escapeHtmlText(row['HPRC256_NarrowestInterval'])}, `
-                html += `which contains repeats with different motifs, so this table may list a neighboring repeat's units as motifs of this locus.</div>`
+                html += `which contains adjacent repeats with ${escapeHtmlText(findDifferentVariationClusterMotifs(row).join(', '))} motifs, `
+                html += `so this table may count motifs from neighboring loci.</div>`
             }
             html += '</div>'
             sourceSectionHtmls.push(html)
         }
         if (sourceSectionHtmls.length === 0) return ''
+        // The dashed lines are items of their own between the tables. The box around the tables reaches 2px past the
+        // section on each side, where overflow: hidden cuts off a line that wrapping leaves at the start or end of a line
+        // of tables.
+        const separatorHtml = `<div class='motif-tables-separator' style='align-self: stretch; border-left: 1px dashed #ccc;'></div>`
         return buildLocusPageSectionHtml('Motif Variability', [
-            `<div style='display: flex; flex-wrap: wrap; gap: 30px 40px; align-items: flex-start;'>${sourceSectionHtmls.join('')}</div>`])
+            `<div style='overflow: hidden'><div style='display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 10px; row-gap: 30px; align-items: flex-start; margin: 0 -2px;'>${sourceSectionHtmls.join(separatorHtml)}</div></div>`])
     }
 
     const displaySearchResults = async () => {
