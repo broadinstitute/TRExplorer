@@ -4,7 +4,7 @@ libraries can use it too."""
 
 def compute_longest_pure_segment_repeat_count(sequence, motif):
     """Returns the longest pure segment (LPS) of a motif in a sequence: the largest number of consecutive copies of the
-    motif, starting at any position. The HPRC256 LPS values (counted by strict-lps from the TRGT alleles) and the Asm305
+    motif, starting at any position. The HPRC256 LPS values (counted using strict-lps from the TRGT alleles) and the Asm305
     ones are this count. Case is ignored, since the reference genome writes repeats in lowercase.
 
     Args:
