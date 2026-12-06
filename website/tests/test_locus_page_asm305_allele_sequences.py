@@ -1,5 +1,5 @@
 """Page tests of the locus page's Allele Sequences source: HPRC256 (the default) or Asm305, the allele sequences of the
-haplotype-resolved assemblies of 305 genomes, chosen in the section's Source dropdown and kept in the URL as
+haplotype-resolved assemblies of 305 genomes, chosen with the section's Source radio buttons and kept in the URL as
 alleleSource=asm305.
 
 The tests open the generated locus.html in a browser context from browser_context_that_answers_requests_locally.py, so
@@ -30,7 +30,7 @@ from test_locus_page_hprc256_sample_selection import (
     find_service_interval_data, find_service_intervals, read_allele_sequences_table, read_highlighted_data_points,
     read_selection, select_interval_above_the_charts, wait_for_locus_page_sample_selection)
 
-# The values of the Source dropdown, which are those of the page state's allele_sequences_source
+# The values of the Source radio buttons, which are those of the page state's allele_sequences_source
 HPRC256_SOURCE = ""
 ASM305_SOURCE = "asm305"
 
@@ -62,10 +62,16 @@ window.asm305PageTestHelpers = {
             intervalLine: igvLink.parentElement.textContent.trim(),
             igvLocus: igvLink.dataset.locus,
             controlLabels: [...sectionEl.querySelectorAll('label > b')].map(label => label.textContent),
-            sourceOptions: [...sectionEl.querySelector('#decomposed-alleles-source').options].map(option => ({
-                value: option.value, text: option.textContent, isDisabled: option.disabled, isSelected: option.selected})),
+            sourceChoiceLabel: sectionEl.querySelector('.decomposed-alleles-source-choice > b').textContent,
+            isSourceChoiceAboveHeading: Boolean(sectionEl.querySelector('.decomposed-alleles-source-choice')
+                .compareDocumentPosition(sectionEl.querySelector('h3')) & Node.DOCUMENT_POSITION_FOLLOWING),
+            sourceOptions: [...sectionEl.querySelectorAll('input[name="decomposed-alleles-source"]')].map(input => ({
+                value: input.value, text: input.parentElement.textContent.trim(), isDisabled: input.disabled,
+                isSelected: input.checked})),
             intervalSelectorValue: intervalSelect ? intervalSelect.value : null,
             displayStyle: sectionEl.querySelector('#decomposed-alleles-sequence-mode').value,
+            displayStyleOptions: [...sectionEl.querySelector('#decomposed-alleles-sequence-mode').options]
+                .map(option => option.textContent),
             sortColumn: sortedHeader ? sortedHeader.dataset.column : null,
             sortIconClass: sortedHeader ? sortedHeader.querySelector('i').className : null,
             uniqueAllelesSentence: sectionEl.querySelector('h3').parentElement.lastElementChild.textContent.replace(/\\s+/g, ' ').trim(),
@@ -163,8 +169,8 @@ def wait_for_allele_sequences_section(page, events, shown_source, locus_id):
 
 
 def choose_allele_sequences_source(page, source):
-    """Chooses a source in the Allele Sequences section's Source dropdown."""
-    page.locator("#decomposed-alleles-source").select_option(source)
+    """Chooses a source with the Allele Sequences section's Source radio buttons."""
+    page.locator(f'input[name="decomposed-alleles-source"][value="{source}"]').check()
 
 
 def read_url_hash(page):
@@ -206,7 +212,7 @@ def check_example_locus_asm305_section(section):
     assert section["intervalLine"] == "Catalog locus: 4:93448788-93448861"
     # IGV reads the start as 1-based
     assert section["igvLocus"] == "4:93448789-93448861"
-    assert section["controlLabels"] == ["Source:", "Sequence display style:"]
+    assert section["controlLabels"] == ["Sequence display style:"]
     assert section["intervalSelectorValue"] is None
     assert section["uniqueAllelesSentence"].startswith(
         f"The Asm305 assemblies have {len(allele_records)} unique alleles at this locus; TRViz")
@@ -244,10 +250,15 @@ def test_switching_the_source_to_asm305_and_back(open_locus_page):
     section = wait_for_allele_sequences_section(page, events, HPRC256_SOURCE, EXAMPLE_LOCUS_ID)
     assert section["heading"] == "HPRC256 Allele Sequences"
     assert section["intervalLine"] == f"TRGT genotyped interval: {standalone_interval}"
-    assert section["controlLabels"] == ["Source:", "Genotyped interval:", "Sequence display style:"]
+    assert section["controlLabels"] == ["Genotyped interval:", "Sequence display style:"]
+    # The Source radio buttons are above the section's title
+    assert section["sourceChoiceLabel"] == "Source:"
+    assert section["isSourceChoiceAboveHeading"]
     assert section["sourceOptions"] == [
         {"value": HPRC256_SOURCE, "text": "HPRC256", "isDisabled": False, "isSelected": True},
         {"value": ASM305_SOURCE, "text": "Asm305", "isDisabled": False, "isSelected": False}]
+    assert section["displayStyleOptions"] == [
+        "Repeat boxes", "Collapsed boxes (5x CAG  1x CAT)", "Dotted text (CAG·CAG·CAT)"]
     assert section["intervalSelectorValue"] == standalone_interval
     assert section["uniqueAllelesSentence"].startswith("TRGT reported ")
     assert "alleleSource" not in read_url_hash(page)

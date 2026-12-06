@@ -3604,7 +3604,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // The sources of the allele sequences that the section can show, by the value of the page state's
     // allele_sequences_source (URL alias alleleSource) that selects each. HPRC256, the default, is '' so that it isn't
     // written to the URL. For each source:
-    //   name: the name in the section's heading and in its Source dropdown
+    //   name: the name in the section's heading and in its Source radio buttons
     //   intervalLabel: the label of the line that names the interval of the allele sequences, with a link to it in IGV
     //   describeUniqueAlleles: (numUniqueAlleles) => the start of the sentence above the legend, given the number of
     //       unique alleles that at least one haplotype carries
@@ -3759,22 +3759,24 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // Loading placeholder for the Allele Sequences section, under the heading of a source (a key of
     // ALLELE_SEQUENCES_SOURCES, by default the selected one), shown while the (sometimes slow) fetch of the locus's data
-    // from the lookup service runs.
+    // from the lookup service runs. Its Source radio buttons are disabled until the section is drawn.
     const alleleSequencesLoadingHtml = (source = getSelectedAlleleSequencesSource()) => `
         <div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">
+            ${renderAlleleSequencesSourceRadioButtons(source, new Set(), true)}
             <h3 style="margin:0 0 12px 0;">${ALLELE_SEQUENCES_SOURCES[source].name} Allele Sequences</h3>
             <div class="loading-indicator"><div class="ui small active inline loader"></div><span>Loading allele sequences&hellip;</span></div>
         </div>`
 
     // The latest call of fetchAndRenderDecomposedAlleles that may update the section: {locusId, hprc256Interval}. Only
     // that call updates it, so that a slow response for a locus, interval or source the user has since moved away from
-    // can't replace what the section shows now. A change of the Source dropdown repeats the call with these arguments.
+    // can't replace what the section shows now. A change of the Source radio buttons repeats the call with these
+    // arguments.
     let latestDecomposedAllelesRequest = {locusId: null, hprc256Interval: null}
 
     // Renders the Allele Sequences section of a locus from the source selected in the page state (see
     // getSelectedAlleleSequencesSource): the HPRC256 allele sequences at hprc256Interval, or the Asm305 allele sequences
     // of the locus itself, from the HPRC256 locus lookup service. When the selected source has no allele sequences at
-    // the locus, those of the other source are shown, and the Source dropdown says that the selected one has none (so
+    // the locus, those of the other source are shown, and the Source radio buttons say that the selected one has none (so
     // a locus with no HPRC256 allele sequences opens on Asm305). The section is left empty when neither source has
     // any, and when a fetch fails.
     //
@@ -3802,8 +3804,8 @@ gtag('config', 'G-6R8FPBQRFH');
         }
         const sourcesInOrderOfPreference = [selectedSource,
             ...Object.keys(ALLELE_SEQUENCES_SOURCES).filter(source => source !== selectedSource)]
-        // A locus with no HPRC256 interval has no HPRC256 allele sequences, which the Source dropdown says even when the
-        // section shows Asm305 without trying HPRC256 first (HPRC256's key in ALLELE_SEQUENCES_SOURCES is '')
+        // A locus with no HPRC256 interval has no HPRC256 allele sequences, which the Source radio buttons say even when
+        // the section shows Asm305 without trying HPRC256 first (HPRC256's key in ALLELE_SEQUENCES_SOURCES is '')
         const sourcesWithoutAlleleSequences = new Set(hprc256Interval ? [] : [''])
         try {
             for (const source of sourcesInOrderOfPreference) {
@@ -4111,31 +4113,45 @@ gtag('config', 'G-6R8FPBQRFH');
         ).join('')
     }
 
-    // The dropdowns above the table, in one row: the Source dropdown, in which a source found to have no allele
-    // sequences at this locus can't be chosen; when HPRC256 allele sequences are shown at a locus with multiple HPRC256
-    // intervals, the interval selector; and the dropdown that toggles the sequence-column display mode. They use the
-    // same bold-label / default-select styling as the Population/Sex row in the polymorphism section so the controls
+    // The Source radio buttons above the Allele Sequences title, one per source in ALLELE_SEQUENCES_SOURCES. A source
+    // found to have no allele sequences at this locus can't be chosen.
+    //
+    // Args:
+    //   shownSource: the key in ALLELE_SEQUENCES_SOURCES of the source whose allele sequences are shown (or loading)
+    //   sourcesWithoutAlleleSequences: the keys in ALLELE_SEQUENCES_SOURCES of the sources found to have no allele
+    //       sequences at this locus
+    //   areAllDisabled: whether every button is disabled, as while the section is loading
+    const renderAlleleSequencesSourceRadioButtons = (shownSource, sourcesWithoutAlleleSequences, areAllDisabled = false) => {
+        const buttonsHtml = Object.entries(ALLELE_SEQUENCES_SOURCES).map(([source, {name}]) => {
+            const hasNoAlleleSequences = sourcesWithoutAlleleSequences.has(source)
+            const isDisabled = areAllDisabled || hasNoAlleleSequences
+            return `<label style="display: inline-flex; align-items: center; cursor: ${isDisabled ? 'default' : 'pointer'};${isDisabled ? ' color: #999;' : ''}">`
+                + `<input type="radio" name="decomposed-alleles-source" value="${source}" style="margin: 0 5px 0 0;"`
+                + `${source === shownSource ? ' checked' : ''}${isDisabled ? ' disabled' : ''}>`
+                + `${name}${hasNoAlleleSequences ? ' (no data for this locus)' : ''}</label>`
+        }).join('')
+        return `<div class="decomposed-alleles-source-choice" style="margin-bottom: 10px; display: flex; align-items: center; gap: 1.2em; flex-wrap: wrap;">
+            <b>Source:</b>${buttonsHtml}
+        </div>`
+    }
+
+    // The dropdowns above the table, in one row: when HPRC256 allele sequences are shown at a locus with multiple
+    // HPRC256 intervals, the interval selector; and the dropdown that toggles the sequence-column display mode. They use
+    // the same bold-label / default-select styling as the Population/Sex row in the polymorphism section so the controls
     // look visually consistent.
     //
     // Args:
     //   mode: the sequence-column display mode ('boxes', 'dotted' or 'collapsed')
     //   shownSource: the key in ALLELE_SEQUENCES_SOURCES of the source whose allele sequences are shown
-    //   sourcesWithoutAlleleSequences: the keys in ALLELE_SEQUENCES_SOURCES of the sources found to have no allele
-    //       sequences at this locus
-    const renderAlleleSequencesSelectors = (mode, shownSource, sourcesWithoutAlleleSequences) => {
+    const renderAlleleSequencesSelectors = (mode, shownSource) => {
         const opts = [
             { value: 'boxes', label: 'Repeat boxes' },
-            { value: 'dotted', label: 'Dotted text (e.g. CAG·CAG·CAT)' },
-            { value: 'collapsed', label: 'Collapsed boxes (e.g. 5x CAG  1x CAT)' },
+            { value: 'collapsed', label: 'Collapsed boxes (5x CAG  1x CAT)' },
+            { value: 'dotted', label: 'Dotted text (CAG·CAG·CAT)' },
         ]
         const optsHtml = opts.map(o =>
             `<option value="${o.value}"${o.value === mode ? ' selected' : ''}>${o.label}</option>`
         ).join('')
-        const sourceOptionsHtml = Object.entries(ALLELE_SEQUENCES_SOURCES).map(([source, {name}]) => {
-            const hasNoAlleleSequences = sourcesWithoutAlleleSequences.has(source)
-            return `<option value="${source}"${source === shownSource ? ' selected' : ''}${hasNoAlleleSequences ? ' disabled' : ''}>`
-                + `${name}${hasNoAlleleSequences ? ' (no data for this locus)' : ''}</option>`
-        }).join('')
         // The decomp section tracks its own interval, independent of the "above"
         // dropdowns in the Population/Sex rows: changes to the decomp dropdown
         // never propagate upward, but changes to any "above" dropdown sync down
@@ -4146,7 +4162,6 @@ gtag('config', 'G-6R8FPBQRFH');
             ? `<label style="display: inline-flex; align-items: center;"><b>Genotyped interval:</b>&nbsp;&nbsp;<select class="hprc256-interval-select hprc256-interval-select-decomp">${intervalOptions}</select></label>`
             : ''
         return `<div style="margin-top: 0.5em; margin-bottom: 10px; display: flex; justify-content: flex-start; align-items: center; gap: 1em; flex-wrap: wrap;">
-            <label style="display: inline-flex; align-items: center;"><b>Source:</b>&nbsp;&nbsp;<select id="decomposed-alleles-source">${sourceOptionsHtml}</select></label>
             ${intervalHtml}
             <label style="display: inline-flex; align-items: center;"><b>Sequence display style:</b>&nbsp;&nbsp;<select id="decomposed-alleles-sequence-mode">${optsHtml}</select></label>
         </div>`
@@ -4274,10 +4289,11 @@ gtag('config', 'G-6R8FPBQRFH');
         // The attributes say which locus and source the section shows (see fetchAndRenderDecomposedAlleles)
         return `
             <div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;" data-allele-sequences-source="${source}" data-locus-id="${escapeHtmlText(locusId)}">
+                ${renderAlleleSequencesSourceRadioButtons(source, sourcesWithoutAlleleSequences)}
                 <div style="margin-bottom:10px;">
                     <h3 style="margin:0;">${sourceSettings.name} Allele Sequences</h3>
                     ${intervalLineHtml}
-                    ${renderAlleleSequencesSelectors(state.sequenceMode, source, sourcesWithoutAlleleSequences)}
+                    ${renderAlleleSequencesSelectors(state.sequenceMode, source)}
                     <div style="color:#666; font-size:0.95em; margin-top:2px;">
                         ${sourceSettings.describeUniqueAlleles(numUniqueAllelesCarriedByAtLeastOneHaplotype)}; <a href="https://github.com/Jong-hun-Park/trviz" target="_blank">TRViz</a> (<a href="https://doi.org/10.1093/bioadv/vbad058" target="_blank">Park <i>et al.</i> 2023</a>) then decomposed these alleles into the following motifs:
                     </div>
@@ -4425,7 +4441,7 @@ gtag('config', 'G-6R8FPBQRFH');
             rerenderDecomposedAllelesTable()
         })
         // Shows the chosen source's allele sequences, for the locus and HPRC256 interval of the latest request
-        $('#decomposed-alleles-source').off('change').on('change', function() {
+        $('input[name="decomposed-alleles-source"]').off('change').on('change', function() {
             GLOBAL_PAGE_STATE['allele_sequences_source'] = $(this).val()
             writePersistentPageStateToUrl()
             fetchAndRenderDecomposedAlleles(latestDecomposedAllelesRequest.locusId, latestDecomposedAllelesRequest.hprc256Interval)
