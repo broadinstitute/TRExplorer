@@ -35,13 +35,17 @@ READ_SUMMARY_STATS_JS = """() => {
             text: input.parentElement.textContent.trim(), isSelected: input.checked})),
         shownAlleleGroupsBySection: sections.map(section => [...section.querySelectorAll('[data-allele-group]')]
             .filter(table => getComputedStyle(table).display !== 'none').map(table => table.dataset.alleleGroup)),
+        // The pseudoautosomal region notes, each with the allele group of the table it is under
+        pseudoautosomalRegionNotes: [...document.querySelectorAll('.summary-stats-pseudoautosomal-region-note')].map(
+            note => [note.closest('[data-allele-group]').dataset.alleleGroup, note.textContent]),
     }
 }"""
 
 
-def open_locus_page_and_read_summary_stats(open_locus_page, page_path):
-    """Opens a locus page, waits for its summary statistics tables, and returns (page, events, what they show)."""
-    page, events = open_locus_page(page_path)
+def open_locus_page_and_read_summary_stats(open_locus_page, page_path, change_catalog_row=None):
+    """Opens a locus page, waits for its summary statistics tables, and returns (page, events, what they show).
+    change_catalog_row, if given, changes the recorded catalog row (see open_locus_page)."""
+    page, events = open_locus_page(page_path, change_catalog_row=change_catalog_row)
     # Attached rather than visible, since the first table is hidden when another allele group is chosen
     fail_with_unanswered_requests_when_waiting_times_out(events, lambda: page.wait_for_selector(
         "#locus-page-summary-stats table", state="attached", timeout=30000))
@@ -69,6 +73,7 @@ def test_the_radio_buttons_choose_the_tables_of_both_sections_and_the_url_keeps_
                     {"text": SHORTER_ALLELES_OPTION, "isSelected": False},
                     {"text": MALES_ONLY_OPTION, "isSelected": False}],
         "shownAlleleGroupsBySection": [["allAlleles"], ["allAlleles"]],
+        "pseudoautosomalRegionNotes": [],
     }
 
     for option_text, allele_group in [(SHORTER_ALLELES_OPTION, "shorterAllele"),
@@ -111,4 +116,18 @@ def test_a_link_with_summaryStatsFor_opens_with_its_tables_or_with_all_alleles_w
         open_locus_page, f"locus.html#locusId={EXAMPLE_LOCUS_ID}&summaryStatsFor=maleAlleleOnChrXOrY")
     assert summary_stats["shownAlleleGroupsBySection"] == [["allAlleles"], ["allAlleles"]]
     assert [option["text"] for option in summary_stats["options"] if option["isSelected"]] == [ALL_ALLELES_OPTION]
+    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+
+
+def test_the_males_only_tables_of_a_pseudoautosomal_locus_have_a_note_that_males_have_two_copies(open_locus_page):
+    """At a locus in a pseudoautosomal region (here the recorded chrX locus marked as in PAR1), the males-only table of
+    each section ends with a note that males have two alleles there, and the other tables have none."""
+    def mark_as_in_par1(catalog_row):
+        catalog_row["PseudoautosomalRegion"] = "PAR1"
+
+    _, events, summary_stats = open_locus_page_and_read_summary_stats(
+        open_locus_page, f"locus.html#locusId={CHRX_LOCUS_ID_WITH_HEMIZYGOUS_CALLS}", change_catalog_row=mark_as_in_par1)
+    note = ("This locus is in PAR1, a pseudoautosomal region where males have two alleles. TRGT genotypes each male as "
+            "having one allele on chrX, so the values at this locus may not be as meaningful.")
+    assert summary_stats["pseudoautosomalRegionNotes"] == [["maleAlleleOnChrXOrY", note], ["maleAlleleOnChrXOrY", note]]
     assert_no_unexpected_or_escaped_requests_and_no_errors(events)

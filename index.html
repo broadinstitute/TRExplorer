@@ -5264,6 +5264,11 @@ gtag('config', 'G-6R8FPBQRFH');
                 }
 
                 html += `</tbody></table>`
+                // In the pseudoautosomal regions males have two alleles, but TRGT, which HPRC256 and AoU2High come from,
+                // calls one allele per male there
+                if (alleleGroup === 'maleAlleleOnChrXOrY' && row['PseudoautosomalRegion']) {
+                    html += `<div class="summary-stats-pseudoautosomal-region-note" style="color: #686868; font-size: 0.9em;">This locus is in ${row['PseudoautosomalRegion']}, a pseudoautosomal region where males have two alleles. TRGT genotypes each male as having one allele on chrX, so the values at this locus may not be as meaningful.</div>`
+                }
                 html += `</div>`
             }
 
