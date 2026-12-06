@@ -91,9 +91,16 @@ def get_custom_filter_container_children(page):
 
 
 def assert_custom_filter_rows_match_model(page):
-    """Checks that the custom filter rows on the page show exactly what the model holds."""
+    """Checks that the custom filter rows on the page show exactly what the model holds. A filter on a column shown as
+    a percentage (e.g. purity) holds the fraction the table stores, and its value box shows the percentage."""
+    def find_shown_value(custom_filter):
+        return page.evaluate(
+            "([column, value]) => convertStoredCustomFilterValueToShownValue(getCustomFilterColumnInfo(column), value)",
+            [custom_filter["column"], custom_filter["value"]])
+
     expected_rows_per_group = [
-        [{**custom_filter, "conjunction": group["conjunction"]} for custom_filter in group["filters"]]
+        [{**custom_filter, "conjunction": group["conjunction"], "value": find_shown_value(custom_filter)}
+         for custom_filter in group["filters"]]
         for group in get_custom_filter_groups(page)
     ]
     assert page.evaluate(GET_CUSTOM_FILTER_ROWS_SHOWN_PER_GROUP_JS) == expected_rows_per_group

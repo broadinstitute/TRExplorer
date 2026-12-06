@@ -2,7 +2,7 @@ import unittest
 
 from global_constants import MAIN_BIGQUERY_TABLE_COLUMNS, GROUP_ROWS_IN_COLUMN_DIALOGS, PLOT_AXIS_TYPE_CATEGORICAL, \
     PLOT_AXIS_TYPE_CATEGORICAL_OR_NUMERICAL, PLOT_AXIS_TYPE_NUMERICAL, find_problems_in_column_descriptions_shown_on_website, \
-    get_plot_columns, ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_STDEV_RANK_COLUMN_NAMES, GROUP_POLYMORPHISM_ASM305, \
+    get_column_descriptions, get_custom_filter_columns, get_exportable_columns, get_plot_columns, ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_STDEV_RANK_COLUMN_NAMES, GROUP_POLYMORPHISM_ASM305, \
     GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH, GROUP_POLYMORPHISM_HPRC256, GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH, \
     HPRC256_LPS_COLUMN_NAMES
 
@@ -112,7 +112,7 @@ class GetPlotColumnsTests(unittest.TestCase):
         ]
         self.assertEqual(get_plot_columns(columns), [
             {"name": "Start", "displayName": "Start", "group": "", "type": "INTEGER",
-             "plotAxisType": PLOT_AXIS_TYPE_NUMERICAL},
+             "plotAxisType": PLOT_AXIS_TYPE_NUMERICAL, "displayAsPercentage": False},
         ])
 
     def test_columns_without_custom_filters_are_left_out(self):
@@ -125,6 +125,25 @@ class GetPlotColumnsTests(unittest.TestCase):
         self.assertEqual(axis_types["MotifSize"], PLOT_AXIS_TYPE_CATEGORICAL_OR_NUMERICAL)
         self.assertEqual(axis_types["GencodeGeneRegion"], PLOT_AXIS_TYPE_CATEGORICAL)
         self.assertEqual(axis_types["HPRC256_Stdev"], PLOT_AXIS_TYPE_NUMERICAL)
+
+
+class ColumnsShownAsPercentagesOnTheWebsiteTests(unittest.TestCase):
+
+    def test_reference_repeat_purity_is_shown_and_filtered_as_a_percentage_and_described_in_percent(self):
+        """The website shows ReferenceRepeatPurity as a percentage (in the custom filters and plots too) with a
+        description in percent, while the description of the table and the downloads keeps the 0 to 1 range."""
+        purity_filter_column = next(c for c in get_custom_filter_columns() if c["name"] == "ReferenceRepeatPurity")
+        self.assertTrue(purity_filter_column["displayAsPercentage"])
+        self.assertIn("0% to 100%", purity_filter_column["description"])
+        self.assertIn("0% to 100%", get_column_descriptions()["ReferenceRepeatPurity"])
+        self.assertTrue(next(c for c in get_plot_columns() if c["name"] == "ReferenceRepeatPurity")["displayAsPercentage"])
+        purity_column = next(c for c in MAIN_BIGQUERY_TABLE_COLUMNS if c["name"] == "ReferenceRepeatPurity")
+        self.assertIn("Range: 0 to 1", purity_column["description"])
+        self.assertIn("Range: 0 to 1",
+                      next(c for c in get_exportable_columns() if c["name"] == "ReferenceRepeatPurity")["description"])
+
+    def test_other_columns_are_shown_as_they_are_stored(self):
+        self.assertFalse(next(c for c in get_custom_filter_columns() if c["name"] == "MotifSize")["displayAsPercentage"])
 
 
 if __name__ == "__main__":

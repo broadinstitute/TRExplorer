@@ -105,7 +105,8 @@ from str_analysis.convert_multisample_LPS_table_to_allele_frequency_histograms i
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from compute_allele_size_purity_and_methylation_distributions_from_TRGT_vcf import (  # noqa: E402
-    extract_purity_and_methylation_cells_from_sample_field, parse_constituent_locus_ids, parse_struc_vc_span)
+    extract_purity_and_methylation_cells_from_sample_field, find_purity_locus_ids_and_format_indexes,
+    parse_constituent_locus_ids, parse_struc_vc_span)
 from convert_TRGT_vcf_to_multisample_total_allele_length_table import (  # noqa: E402
     convert_record_to_rows, convert_sample_field_to_total_lengths_in_repeats)
 from decompose_hprc_alleles import chrom_to_index, parse_trid  # noqa: E402
@@ -640,9 +641,8 @@ def compute_allele_sequence_row_ids(genotypes, allele_sequences, unique_alleles)
 def compute_purity_and_methylation_fields_of_record(record):
     """Returns the LocusIds that get purity and methylation values in this record, and each sample's two fields.
 
-    These follow compute_allele_size_purity_and_methylation_distributions_from_TRGT_vcf.py, which skips a record with
-    more than one motif or without AL or AP in FORMAT, and writes rows only for the record's constituent LocusIds that
-    end with "-{motif}".
+    Which LocusIds get them follows compute_allele_size_purity_and_methylation_distributions_from_TRGT_vcf.py (see its
+    find_purity_locus_ids_and_format_indexes).
 
     Returns:
         tuple: (set of LocusIds, list of purity fields, list of methylation fields), the lists one string per sample
@@ -650,17 +650,11 @@ def compute_purity_and_methylation_fields_of_record(record):
         lists are None when the record gets no purity or methylation values.
     """
     motifs = record["motifs"]
-    format_keys = record["format_keys"]
-    if "," in motifs or "AL" not in format_keys or "AP" not in format_keys:
+    purity_locus_ids_and_format_indexes = find_purity_locus_ids_and_format_indexes(
+        record["trid"], record["struc"], motifs, record["format_keys"])
+    if purity_locus_ids_and_format_indexes is None:
         return set(), None, None
-    locus_ids = {locus_id for locus_id in parse_constituent_locus_ids(record["trid"], record["struc"])
-                 if locus_id.endswith(f"-{motifs}")}
-    if not locus_ids:
-        return set(), None, None
-
-    al_index = format_keys.index("AL")
-    ap_index = format_keys.index("AP")
-    am_index = format_keys.index("AM") if "AM" in format_keys else None
+    locus_ids, al_index, ap_index, am_index = purity_locus_ids_and_format_indexes
     purity_fields = []
     methylation_fields = []
     for sample_field in record["sample_fields"]:
@@ -669,7 +663,7 @@ def compute_purity_and_methylation_fields_of_record(record):
         purity_fields.append(",".join(f"{repeat_count}/{binned_value}" for repeat_count, binned_value in purity_cells))
         methylation_fields.append(
             ",".join(f"{repeat_count}/{binned_value}" for repeat_count, binned_value in methylation_cells))
-    return locus_ids, purity_fields, methylation_fields
+    return set(locus_ids), purity_fields, methylation_fields
 
 
 def build_rows_for_record(record, locus_ids, lps_cells_by_locus_id, locus_ids_with_total_length,

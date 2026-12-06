@@ -303,19 +303,20 @@ gtag('config', 'G-6R8FPBQRFH');
         'StdevFromIllumina174k': '1kGP',
     }
 
-    // The x axis titles of the allele size charts. The Asm305 LPS is a strict count of exact copies of the catalog motif.
-    const ASM305_LPS_AXIS_UNITS = 'Repeat Count in Longest Run of Exact Motif Copies (LPS)'
+    // The x axis titles of the allele size charts. The HPRC256 and Asm305 LPS are the same strict count of exact copies
+    // of the catalog motif.
+    const LPS_AXIS_UNITS = 'Repeat Count in Longest Pure Segment (LPS)'
     const ASM305_TOTAL_LENGTH_AXIS_UNITS = 'Total Repeat Count (Allele Length / Motif Size)'
     const AXIS_UNITS = {
-        'HPRC256_AlleleHistogram': 'Repeat Count in Longest Pure Segment (LPS)',
+        'HPRC256_AlleleHistogram': LPS_AXIS_UNITS,
         'HPRC256TotalLength_AlleleHistogram': 'Total Repeat Count (TRGT Allele Length / Motif Size)',
-        'Asm305_AlleleHistogram': ASM305_LPS_AXIS_UNITS,
+        'Asm305_AlleleHistogram': LPS_AXIS_UNITS,
         'Asm305TotalLength_AlleleHistogram': ASM305_TOTAL_LENGTH_AXIS_UNITS,
         'TenK10K_AlleleHistogram': 'Repeat Count',
         'AlleleFrequenciesFromIllumina174k': 'Repeat Count',
-        'HPRC256_BiallelicHistogram': 'Repeat Count in Longest Pure Segment (LPS)',
+        'HPRC256_BiallelicHistogram': LPS_AXIS_UNITS,
         'HPRC256TotalLength_BiallelicHistogram': 'Total Repeat Count (TRGT Allele Length / Motif Size)',
-        'Asm305_BiallelicHistogram': ASM305_LPS_AXIS_UNITS,
+        'Asm305_BiallelicHistogram': LPS_AXIS_UNITS,
         'Asm305TotalLength_BiallelicHistogram': ASM305_TOTAL_LENGTH_AXIS_UNITS,
         'TenK10K_BiallelicHistogram': 'Repeat Count',
     }
@@ -408,10 +409,7 @@ gtag('config', 'G-6R8FPBQRFH');
     const getHprc256TotalLengthInterval = (mainCatalogRow) => mainCatalogRow['HPRC256TotalLength_Interval'] || null
     // The Asm305 allele sequences were cut to the catalog locus, so the Asm305 per-genome data has one interval, the
     // locus itself, written like the HPRC256 intervals (e.g. 4:93448788-93448861)
-    const getAsm305Interval = (mainCatalogRow) => {
-        const {chrom, start_0based, end_1based} = parseAndNormalizeLocusId(mainCatalogRow['LocusId'])
-        return `${chrom}:${start_0based}-${end_1based}`
-    }
+    const getAsm305Interval = (mainCatalogRow) => formatLocusInterval(mainCatalogRow['LocusId'])
 
     // Config for the stratified-chart kinds: the HPRC256 charts, and the Asm305 charts that reuse their code. Keys feed
     // the dropdown HTML, the change handler, and the URL state.
@@ -423,13 +421,19 @@ gtag('config', 'G-6R8FPBQRFH');
     //                    for a given (LocusId, Interval) — used when the interval shown differs from
     //                    the one mainColumn describes (getCatalogInterval). Each stratum's column on that row
     //                    is this name followed by '__' and the stratum.
-    // chartType:         which chart draws it: alleleHistogram, biallelicHistogram or sizeAndValueHeatmap.
+    // perSampleField:    the field of the per-sample data (see parseHprc256PerSampleEntries) that holds each sample's
+    //                    alleles or cells, which the stratified rows are computed from. An interval where none of the
+    //                    samples has a value in it (e.g. every totalLength is empty at the own interval of a locus
+    //                    whose variation cluster record has calls) gets no row.
+    // chartType:         which chart draws it: alleleHistogram, biallelicHistogram or sizeAndValueHeatmap. The
+    //                    sizeAndValueHeatmap rows hold the all-samples distribution in unsuffixedColumn.
     // getSelectedInterval, getCatalogInterval: the interval to show, and the one mainColumn describes.
     const HPRC256_STRATIFIED_CHARTS = {
         allele: {
             perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256_AlleleHistogram',
             unsuffixedColumn:    'AlleleSizeHistogram',
+            perSampleField:      'lps',
             cacheKey:            '_hprc256LpsStratifiedRow',
             urlPopField:         'hprc256_allele_pop',
             urlSexField:         'hprc256_allele_sex',
@@ -441,6 +445,7 @@ gtag('config', 'G-6R8FPBQRFH');
             perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256_BiallelicHistogram',
             unsuffixedColumn:    'BiallelicHistogram',
+            perSampleField:      'lps',
             cacheKey:            '_hprc256LpsStratifiedRow',
             urlPopField:         'hprc256_biallelic_pop',
             urlSexField:         'hprc256_biallelic_sex',
@@ -452,6 +457,7 @@ gtag('config', 'G-6R8FPBQRFH');
             perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256TotalLength_AlleleHistogram',
             unsuffixedColumn:    'AlleleSizeHistogram',
+            perSampleField:      'totalLength',
             cacheKey:            '_hprc256TotalLengthStratifiedRow',
             urlPopField:         'hprc256_total_length_allele_pop',
             urlSexField:         'hprc256_total_length_allele_sex',
@@ -463,6 +469,7 @@ gtag('config', 'G-6R8FPBQRFH');
             perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256TotalLength_BiallelicHistogram',
             unsuffixedColumn:    'BiallelicHistogram',
+            perSampleField:      'totalLength',
             cacheKey:            '_hprc256TotalLengthStratifiedRow',
             urlPopField:         'hprc256_total_length_biallelic_pop',
             urlSexField:         'hprc256_total_length_biallelic_sex',
@@ -474,6 +481,7 @@ gtag('config', 'G-6R8FPBQRFH');
             perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256_AlleleSizeAndPurityDistribution',
             unsuffixedColumn:    'AlleleSizeAndPurityDistribution',
+            perSampleField:      'purityCells',
             cacheKey:            '_hprc256PurityStratifiedRow',
             urlPopField:         'hprc256_purity_pop',
             urlSexField:         'hprc256_purity_sex',
@@ -485,6 +493,7 @@ gtag('config', 'G-6R8FPBQRFH');
             perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256_AlleleSizeAndMethylationDistribution',
             unsuffixedColumn:    'AlleleSizeAndMethylationDistribution',
+            perSampleField:      'methylationCells',
             cacheKey:            '_hprc256MethylationStratifiedRow',
             urlPopField:         'hprc256_methylation_pop',
             urlSexField:         'hprc256_methylation_sex',
@@ -496,6 +505,7 @@ gtag('config', 'G-6R8FPBQRFH');
             perSampleDataset:    ASM305_PER_SAMPLE_DATASET,
             mainColumn:          'Asm305_AlleleHistogram',
             unsuffixedColumn:    'AlleleSizeHistogram',
+            perSampleField:      'lps',
             cacheKey:            '_asm305LpsStratifiedRow',
             urlPopField:         'asm305_allele_pop',
             urlSexField:         'asm305_allele_sex',
@@ -507,6 +517,7 @@ gtag('config', 'G-6R8FPBQRFH');
             perSampleDataset:    ASM305_PER_SAMPLE_DATASET,
             mainColumn:          'Asm305_BiallelicHistogram',
             unsuffixedColumn:    'BiallelicHistogram',
+            perSampleField:      'lps',
             cacheKey:            '_asm305LpsStratifiedRow',
             urlPopField:         'asm305_biallelic_pop',
             urlSexField:         'asm305_biallelic_sex',
@@ -518,6 +529,7 @@ gtag('config', 'G-6R8FPBQRFH');
             perSampleDataset:    ASM305_PER_SAMPLE_DATASET,
             mainColumn:          'Asm305TotalLength_AlleleHistogram',
             unsuffixedColumn:    'AlleleSizeHistogram',
+            perSampleField:      'totalLength',
             cacheKey:            '_asm305TotalLengthStratifiedRow',
             urlPopField:         'asm305_total_length_allele_pop',
             urlSexField:         'asm305_total_length_allele_sex',
@@ -529,6 +541,7 @@ gtag('config', 'G-6R8FPBQRFH');
             perSampleDataset:    ASM305_PER_SAMPLE_DATASET,
             mainColumn:          'Asm305TotalLength_BiallelicHistogram',
             unsuffixedColumn:    'BiallelicHistogram',
+            perSampleField:      'totalLength',
             cacheKey:            '_asm305TotalLengthStratifiedRow',
             urlPopField:         'asm305_total_length_biallelic_pop',
             urlSexField:         'asm305_total_length_biallelic_sex',
@@ -600,7 +613,6 @@ gtag('config', 'G-6R8FPBQRFH');
         Source: 'TRExplorer catalog version, as well as the source catalog that contributed this TR locus to the TRExplorer catalog',
         TRsInRegion: 'Number of other TRs in the vicinity of this locus that are separated from each other by no more than 6bp of spacer sequence',
         NumRepeatsInReference: 'Number of repeats calculated by taking the width of the TR locus reference interval and dividing it by the motif size, then rounding down to the nearest integer',
-        ReferenceRepeatPurity: 'The fraction of bases within the TR locus reference sequence that match perfect repeats of the specified motif. For example, CAG.CAG.CAG has purity = 1.0, while CAG.CAA.CAG has purity = 0.89<br /><br /><b>Range:</b> 0 to 1',
         AoU1_OE_LengthPercentile: `Observed / Expected TR length metric from the TR constraint model described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>], displayed as a percentile rank relative to all other TR loci in the catalog`,
         VamosMotifFrequencies: 'Different motifs detected at this locus by the Vamos v2.1 pipeline when applied to 94 HPRC assemblies. Motifs that would show as less than 0.2% are counted together as <i>other</i>, and not in the number of motifs.',
         HPRC256_MotifFrequencies: MOTIF_FREQUENCY_SOURCES.HPRC256.helpText,
@@ -1055,6 +1067,7 @@ gtag('config', 'G-6R8FPBQRFH');
                 thisObj: canvasEl,
                 chartWidth: canvasEl.dataset.chartWidth,
                 yAxisLabel: canvasEl.dataset.yAxisLabel,
+                showValuesAsPercentages: canvasEl.dataset.showValuesAsPercentages === 'true',
                 fixedMinX: fixedRanges.minX,
                 fixedMaxX: fixedRanges.maxX,
                 fixedMaxCount: fixedRanges.maxCount,
@@ -1329,6 +1342,15 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // Format number: show as integer (with commas) if it's a whole number, otherwise show 1 decimal place
     const formatIntOrDecimal = (v) => v == null ? '-' : (Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1))
+
+    // A fraction from 0 to 1 (e.g. a purity) as a whole percentage, e.g. 0.894 as "89%". A fraction just below 1 or just
+    // above 0 is shown as ">99%" or "<1%", so that it doesn't look the same as 1 (e.g. a pure repeat) or 0.
+    const formatFractionAsPercentage = (fraction) => {
+        const percentage = Math.round(fraction * 100)
+        if (percentage === 100 && fraction < 1) return '>99%'
+        if (percentage === 0 && fraction > 0) return '<1%'
+        return `${percentage}%`
+    }
 
     // Color used to de-emphasize exact-zero numeric values so they read as noticeably
     // lighter than non-zero values (but stay visible, rather than rendering as a blank cell).
@@ -1622,6 +1644,8 @@ gtag('config', 'G-6R8FPBQRFH');
             'HPRC256_AlleleSizeAndPurityDistribution': 'TRGT Allele Purity',
             'HPRC256_AlleleSizeAndMethylationDistribution': 'TRGT Allele Methylation',
         }
+        // The heatmaps whose values (fractions from 0 to 1) are shown as percentages
+        const sizeAndValueDistColumnsShownAsPercentages = ['HPRC256_AlleleSizeAndPurityDistribution']
 
         const nStdevsNotAvailable = ALL_STDEV_COLUMNS.filter(key => row[key] == null).length
 
@@ -1704,7 +1728,7 @@ gtag('config', 'G-6R8FPBQRFH');
             BIALLELIC_HISTOGRAM_COLUMNS, renderHistogramCanvas('biallelic-histogram-chart'))
         polymorphismDialogContent1 += renderChartSection(
             Object.keys(yAxisLabelBySizeAndValueDistColumn), (columnName) =>
-                `<canvas class="size-and-value-dist-chart" data-frequencies-column="${columnName}" data-y-axis-label="${yAxisLabelBySizeAndValueDistColumn[columnName]}" data-chart-width="500px" style="width: 100%; height: 100px;"></canvas>`)
+                `<canvas class="size-and-value-dist-chart" data-frequencies-column="${columnName}" data-y-axis-label="${yAxisLabelBySizeAndValueDistColumn[columnName]}" data-show-values-as-percentages="${sizeAndValueDistColumnsShownAsPercentages.includes(columnName)}" data-chart-width="500px" style="width: 100%; height: 100px;"></canvas>`)
 
         polymorphismDialogContent1 += '</div>'
         return polymorphismDialogContent1
@@ -1860,6 +1884,7 @@ gtag('config', 'G-6R8FPBQRFH');
                 thisObj: this,
                 chartWidth: $(this).data('chart-width'),
                 yAxisLabel: $(this).data('y-axis-label'),
+                showValuesAsPercentages: this.dataset.showValuesAsPercentages === 'true',
             }
             if (stratifiedChartGlobals.repeat) {
                 chartArgs.fixedMinX = stratifiedChartGlobals.repeat.xMin
@@ -3180,15 +3205,13 @@ gtag('config', 'G-6R8FPBQRFH');
         ReferenceRepeatPurity: {
             displayName: 'Purity',
             helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['ReferenceRepeatPurity'],
+            // The table stores purity as a fraction from 0 to 1, and the website shows it as a percentage
             getValue: (row) => {
                 const value = row['ReferenceRepeatPurity']
                 if (typeof value !== 'number' || isNaN(value)) {
                     return ''
-                } 
-                if (value == 1) {
-                    return '1'
                 }
-                return grayIfZero(value, value.toFixed(2))
+                return grayIfZero(value, formatFractionAsPercentage(value))
             },
             getSortColumns: () => ['ReferenceRepeatPurity'],
             getRequiredColumns: () => ['ReferenceRepeatPurity']

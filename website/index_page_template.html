@@ -1388,10 +1388,31 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         }
     }
 
-    const getPlaceholderForType = (colType) => {
-        if (colType === 'FLOAT') return 'e.g., 0.5'
-        if (colType === 'INTEGER') return 'e.g., 3'
+    const getPlaceholderForColumn = (colInfo) => {
+        if (colInfo?.displayAsPercentage) return 'e.g., 90%'
+        if (colInfo?.type === 'FLOAT') return 'e.g., 0.5'
+        if (colInfo?.type === 'INTEGER') return 'e.g., 3'
         return 'e.g., CAG'
+    }
+
+    // A filter on a column that the website shows as a percentage (its displayAsPercentage, e.g. purity) keeps its
+    // value as the table stores it, a fraction from 0 to 1, so that links and queries stay the same, while its value
+    // box shows and takes a percentage, with or without a "%" (getCustomFilterErrorMessage rejects a typed percentage
+    // that isn't a whole number). A value that isn't a number is kept as typed, so that the form can say it isn't a
+    // valid number.
+    const convertStoredCustomFilterValueToShownValue = (colInfo, storedValue) => {
+        if (!colInfo?.displayAsPercentage || storedValue.trim() === '' || !isFinite(Number(storedValue))) return storedValue
+        return String(Number((Number(storedValue) * 100).toPrecision(12)))
+    }
+    const removePercentSign = (text) => text.trim().replace(/%$/, '').trim()
+    // The text typed into each custom filter's value box (or left there when its column was changed), by filter object,
+    // which getCustomFilterErrorMessage checks for a percentage that isn't a whole number. It's kept apart from the
+    // filters, which hold only what the link holds.
+    const TEXT_TYPED_IN_VALUE_BOX_BY_CUSTOM_FILTER = new WeakMap()
+    const convertShownCustomFilterValueToStoredValue = (colInfo, shownValue) => {
+        const number = removePercentSign(shownValue)
+        if (!colInfo?.displayAsPercentage || number === '' || !isFinite(Number(number))) return shownValue
+        return String(Number((Number(number) / 100).toPrecision(12)))
     }
 
     const buildColumnDropdownMenu = (columns = CUSTOM_FILTER_COLUMNS) => {
@@ -1448,7 +1469,7 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
                 <div class="default text">Op</div>
                 <div class="menu">${buildOperatorDropdownMenu(colType)}</div>
             </div>
-            <input type="text" class="custom-filter-value" placeholder="${getPlaceholderForType(colType)}" style="max-width: 300px; flex-grow: 1;">
+            <input type="text" class="custom-filter-value" placeholder="${getPlaceholderForColumn(colInfo)}" style="max-width: 300px; flex-grow: 1;">
             <span class="custom-filter-help-icon" style="display:none">(?)</span>
             <i class="close icon custom-filter-delete"></i>
         </div>
@@ -1474,12 +1495,16 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
                 filter.column = value
                 // The operators offered depend on the column's type, so clear the operator. Its change handler then
                 // clears filter.operator and shows the value input if a null check had hidden it.
-                const newColType = getCustomFilterColumnInfo(value)?.type || 'STRING'
+                const newColInfo = getCustomFilterColumnInfo(value)
                 const $opDropdown = $row.find('.custom-filter-op')
-                $opDropdown.find('.menu').html(buildOperatorDropdownMenu(newColType))
+                $opDropdown.find('.menu').html(buildOperatorDropdownMenu(newColInfo?.type || 'STRING'))
                 $opDropdown.dropdown('clear')
                 $opDropdown.dropdown('refresh')
-                $row.find('.custom-filter-value').attr('placeholder', getPlaceholderForType(newColType))
+                // The value box keeps its text, which the new column may read as a percentage or not, so the text is
+                // checked as if it had been typed for the new column
+                const $valueInput = $row.find('.custom-filter-value').attr('placeholder', getPlaceholderForColumn(newColInfo))
+                TEXT_TYPED_IN_VALUE_BOX_BY_CUSTOM_FILTER.set(filter, $valueInput.val())
+                filter.value = convertShownCustomFilterValueToStoredValue(newColInfo, $valueInput.val())
                 updateCustomFilterHelpIcon($row, filter)
                 onChange()
             },
@@ -1498,9 +1523,12 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         if (filter.operator) $row.find('.custom-filter-op').dropdown('set selected', filter.operator)
 
         $row.find('.custom-filter-value')
-            .val(filter.value)
+            .val(convertStoredCustomFilterValueToShownValue(colInfo, filter.value))
             .toggle(!isNullCheckOperator(filter.operator))
-            .on('input', function() { filter.value = $(this).val() })
+            .on('input', function() {
+                TEXT_TYPED_IN_VALUE_BOX_BY_CUSTOM_FILTER.set(filter, $(this).val())
+                filter.value = convertShownCustomFilterValueToStoredValue(getCustomFilterColumnInfo(filter.column), $(this).val())
+            })
 
         $row.find('.custom-filter-enable-checkbox').checkbox({
             onChange: function() {
@@ -1797,6 +1825,14 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         if (!filter.value) return `Please enter a value for the <i>${colInfo.displayName}</i> custom filter`
         if ((colInfo.type === 'INTEGER' || colInfo.type === 'FLOAT') && (filter.value.trim() === '' || !isFinite(Number(filter.value)))) {
             return `The value '${escapeHtmlText(filter.value)}' is not a valid number for the <i>${colInfo.displayName}</i> filter`
+        }
+        // A percentage typed into the value box has to be a whole number, so that a fraction typed the old way (e.g. 0.9
+        // for 90%) is rejected rather than searched for as 0.9%. A filter from a link or a plot click can hold any
+        // value, e.g. a histogram bin's edge.
+        const typedText = TEXT_TYPED_IN_VALUE_BOX_BY_CUSTOM_FILTER.get(filter)
+        const typedPercentage = colInfo.displayAsPercentage && typedText !== undefined ? removePercentSign(typedText) : null
+        if (typedPercentage !== null && !Number.isInteger(Number(typedPercentage))) {
+            return `The value '${escapeHtmlText(typedPercentage)}' is not a whole-number percentage for the <i>${colInfo.displayName}</i> filter. Enter, for example, 90 for 90%`
         }
         return null
     }

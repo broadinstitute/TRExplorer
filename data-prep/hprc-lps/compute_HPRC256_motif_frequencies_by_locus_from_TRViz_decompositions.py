@@ -47,7 +47,7 @@ the output only when every row has been written.
 
 Usage:
     python3 compute_HPRC256_motif_frequencies_by_locus_from_TRViz_decompositions.py \\
-        --per-sample-tsv HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz \\
+        --per-sample-tsv HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz \\
         --output-tsv HPRC256_motif_frequencies_by_locus_and_interval.tsv.gz
 """
 
@@ -403,7 +403,7 @@ def print_summary(summary, output_tsv_path, elapsed_seconds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--per-sample-tsv", type=Path,
-                        default=DEFAULT_INPUT_DIR / "HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz",
+                        default=DEFAULT_INPUT_DIR / "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
                         help="The gzipped HPRC256 per-sample data file written by "
                              "write_HPRC256_per_sample_values_and_allele_sequences_by_locus.py")
     parser.add_argument("--output-tsv", type=Path,

@@ -81,10 +81,10 @@
             {header: 'Allele lengths (bp)', interval: getHprc256AlleleSequencesTableInterval(mainCatalogRow),
              format: formatHprc256AlleleSequenceLengthsForPanel},
             {header: 'Purity', interval: HPRC256_STRATIFIED_CHARTS.purity.getSelectedInterval(mainCatalogRow),
-             format: (sample) => formatHprc256SizeAndValueCellsForPanel(sample.purityCells)},
+             format: (sample) => formatHprc256SizeAndValueCellsForPanel(sample.purityCells, formatFractionAsPercentage)},
             {header: 'Methylation',
              interval: HPRC256_STRATIFIED_CHARTS.methylation.getSelectedInterval(mainCatalogRow),
-             format: (sample) => formatHprc256SizeAndValueCellsForPanel(sample.methylationCells)},
+             format: (sample) => formatHprc256SizeAndValueCellsForPanel(sample.methylationCells, (value) => value)},
         ],
         selectionState: HPRC256_SAMPLE_SELECTION_STATE,
     }
@@ -170,8 +170,8 @@
     // as the genotype heatmaps count it (see buildHprc256GenotypeFromAlleleSizes), and its purity or methylation cells
     // as {repeatCount, value}
     const parseHprc256SampleValuesForChartKind = (sample, chartKind) => {
-        const perSampleField = HPRC256_ROW_SOURCE_BY_CHART_KIND[chartKind].perSampleField
-        if (HPRC256_STRATIFIED_CHARTS[chartKind].chartType === 'sizeAndValueHeatmap') {
+        const {perSampleField, chartType} = HPRC256_STRATIFIED_CHARTS[chartKind]
+        if (chartType === 'sizeAndValueHeatmap') {
             return {
                 sample, alleleSizes: [], genotype: null,
                 sizeAndValueCells: sample[perSampleField].map(cell => {
@@ -417,7 +417,7 @@
     // allele sequences the table shows (HPRC256 samples or Asm305 genomes), updates the note above the table, and updates
     // every dataset's selected samples tables, whose allele lengths and sequences follow the table's interval and display
     // style. Called after every render of the table and every change of a selection. No row is marked while the shown
-    // dataset's selection isn't set up (e.g. for an Asm305 answer without per-genome data).
+    // dataset's selection isn't set up (e.g. when its per-sample data couldn't be loaded).
     const applySampleSelectionsToAlleleSequencesTable = () => {
         const {dataset, intervalData} = findShownDatasetAndIntervalDataOfAlleleSequencesTable()
         const parsedAlleles = intervalData ? getParsedHprc256AllelesOfInterval(intervalData) : []
@@ -526,12 +526,12 @@
         ? sortHprc256AllelesSmallestFirst(sample.totalLength.split(','), value => value).join(', ')
         : '-'
 
-    // A sample's purity or methylation cells as the panel shows them, e.g. "0.92 (17x), 0.4 (89x)": each allele's value
-    // and its repeat count
-    const formatHprc256SizeAndValueCellsForPanel = (cells) => cells.length > 0
+    // A sample's purity or methylation cells as the panel shows them, e.g. "92% (17x), 40% (89x)" for purity: each
+    // allele's value, as formatValue formats the cell's value text, and its repeat count
+    const formatHprc256SizeAndValueCellsForPanel = (cells, formatValue) => cells.length > 0
         ? sortHprc256AllelesSmallestFirst(cells, cell => cell.split('/')[0]).map(cell => {
             const [repeatCount, value] = cell.split('/')
-            return `${value} (${repeatCount}x)`
+            return `${formatValue(value)} (${repeatCount}x)`
         }).join(', ')
         : '-'
 
@@ -683,10 +683,9 @@
     // Sets up a dataset's sample selection on the locus page once the locus's per-sample data of that dataset arrives:
     // runs the safety check (see findChartKindsWhoseCatalogValuesDifferFromPerSampleData), restores the selected samples
     // from the page state (ignoring ids that aren't the dataset's samples), shows the dataset's panel, and redraws each
-    // of its stratified charts with their sampleSelection and the Allele Sequences table with the selection. When the
-    // data has intervals but no samples (the Asm305 answer from before the service listed its genomes), the charts keep
-    // the catalog's all-samples view and their Population and Sex dropdowns are turned off. Does nothing more for a locus
-    // without per-sample data, or when the page has moved on to another locus by the time the data arrives.
+    // of its stratified charts with their sampleSelection and the Allele Sequences table with the selection. Does nothing
+    // more for a locus without per-sample data, or when the page has moved on to another locus by the time the data
+    // arrives.
     const initializeSampleSelection = async (dataset, mainCatalogRow) => {
         const state = dataset.selectionState
         state.mainCatalogRow = mainCatalogRow
@@ -698,15 +697,6 @@
             return
         }
         if (state.mainCatalogRow !== mainCatalogRow || !locusData) return
-        if (locusData.intervals.every(intervalData => intervalData.samples.length === 0)) {
-            for (const controlsEl of listStratumControlsOfLocusPage(dataset)) {
-                turnOffHprc256StratumDropdowns(controlsEl,
-                    `The Population and Sex views need the ${dataset.name} ${dataset.perSampleDataName}, which is not available for this locus`)
-                // Draws the chart again with All, in case the page state asked for another population or sex
-                handleHprc256DropdownChange(controlsEl, mainCatalogRow)
-            }
-            return
-        }
         state.locusData = locusData
         state.chartKindsTurnedOff = findChartKindsWhoseCatalogValuesDifferFromPerSampleData(dataset, mainCatalogRow, locusData)
         state.selectedSampleCodes = new Set(findSampleCodesOfIds(

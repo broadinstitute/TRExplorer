@@ -172,6 +172,32 @@ def parse_constituent_locus_ids(trid, struc):
     return trid.split(",")
 
 
+def find_purity_locus_ids_and_format_indexes(trid, struc, motifs, format_keys):
+    """Returns which LocusIds of a TRGT VCF record get purity and methylation values, and where the values are.
+
+    A record gets them unless it has more than one motif or its FORMAT lacks AL or AP, and only its constituent LocusIds
+    that end with "-{motif}" get them (for an isolated TR, the TRID itself; for a single-motif cluster, every listed
+    LocusId with that motif).
+
+    Args:
+        trid (str): the record's TRID
+        struc (str): the record's STRUC, or "" when it has none
+        motifs (str): the record's MOTIFS
+        format_keys (list): the record's FORMAT keys
+
+    Returns:
+        tuple: (list of LocusIds, index of AL, index of AP, index of AM or None when FORMAT lacks it), or None when no
+        LocusId of the record gets values.
+    """
+    if "," in motifs or "AL" not in format_keys or "AP" not in format_keys:
+        return None
+    locus_ids = [locus_id for locus_id in parse_constituent_locus_ids(trid, struc) if locus_id.endswith(f"-{motifs}")]
+    if not locus_ids:
+        return None
+    am_index = format_keys.index("AM") if "AM" in format_keys else None
+    return locus_ids, format_keys.index("AL"), format_keys.index("AP"), am_index
+
+
 def _strip_chr(chrom):
     """Strips a leading ``chr`` from a chromosome name (matching TRID/STRUC convention)."""
     return chrom[3:] if chrom.startswith("chr") else chrom
@@ -256,8 +282,11 @@ def parse_vcf_and_compute_distributions(input_vcf, sample_index_to_strata, num_l
 
             if motifs is None or trid is None:
                 continue
-            if "," in motifs:
-                continue  # skip multi-motif loci
+            purity_locus_ids_and_format_indexes = find_purity_locus_ids_and_format_indexes(
+                trid, struc, motifs, fields[8].split(":"))
+            if purity_locus_ids_and_format_indexes is None:
+                continue
+            matching_locus_ids, al_idx, ap_idx, am_idx = purity_locus_ids_and_format_indexes
 
             try:
                 vcf_start_0based = int(pos)
@@ -271,15 +300,6 @@ def parse_vcf_and_compute_distributions(input_vcf, sample_index_to_strata, num_l
             vc = parse_struc_vc_span(struc, trid, chrom, vcf_start_0based, vcf_end_1based)
 
             motif_length = len(motifs)
-
-            fmt_fields = fields[8].split(":")
-            try:
-                al_idx = fmt_fields.index("AL")
-                ap_idx = fmt_fields.index("AP")
-            except ValueError:
-                continue
-
-            am_idx = fmt_fields.index("AM") if "AM" in fmt_fields else None
 
             purity_counters = collections.defaultdict(collections.Counter)
             methylation_counters = collections.defaultdict(collections.Counter)
@@ -302,14 +322,6 @@ def parse_vcf_and_compute_distributions(input_vcf, sample_index_to_strata, num_l
             if rows_processed % 100000 == 0:
                 print(f"Processed {rows_processed:,d} rows...", flush=True)
 
-            # Expand TRID into the LocusIds whose suffix matches the row's motif.
-            # For an isolated TR this is the TRID itself; for a single-motif
-            # compound TRID this is every listed LocusId ending in -{motif}.
-            suffix = f"-{motifs}"
-            matching_locus_ids = [lid for lid in parse_constituent_locus_ids(trid, struc)
-                                  if lid.endswith(suffix)]
-            if not matching_locus_ids:
-                continue
             yield matching_locus_ids, interval, vc, trid, purity_counters, methylation_counters
 
     print(f"Done. Processed {rows_processed:,d} rows total.", flush=True)

@@ -29,15 +29,17 @@ import tempfile
 import pandas as pd
 from google.cloud import bigquery
 
-from bigquery_loader_utils import DATASET_ID, PROJECT_ID, count_catalog_table_rows_with_a_value_in_each_column, \
+from bigquery_loader_utils import DATASET_ID, PROJECT_ID, SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS, \
+    SHORT_AND_HEMIZYGOUS_ALLELES, count_catalog_table_rows_with_a_value_in_each_column, \
     fill_catalog_table_columns_from_tsv, print_counts_of_rows_with_a_value_in_each_column, read_website_table_id
 
 # The columns of the per-locus tables that are filled, under each dataset's column prefix
 SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS = [
-    f"{allele}{statistic}" for allele in ("ShortAllele", "HemiAllele")
-    for statistic in ("Min", "Mode", "Stdev", "Median", "99thPercentile", "Max", "NumCalledAlleles")]
-INTEGER_COLUMNS = {f"{allele}{statistic}" for allele in ("ShortAllele", "HemiAllele")
-                   for statistic in ("Min", "Mode", "Max", "NumCalledAlleles")}
+    f"{allele_column_prefix}{statistic}" for _, allele_column_prefix in SHORT_AND_HEMIZYGOUS_ALLELES
+    for statistic in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS]
+INTEGER_COLUMNS = {f"{allele_column_prefix}{statistic}" for _, allele_column_prefix in SHORT_AND_HEMIZYGOUS_ALLELES
+                   for statistic, (_, statistic_type) in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS.items()
+                   if statistic_type is int}
 
 
 def read_staging_table(tsv_path_by_column_prefix, column_names, integer_column_names=()):

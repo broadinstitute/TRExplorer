@@ -32,9 +32,6 @@ TABLE_ID_PREFIXES = [
     "catalog",
 ]
 
-# The families that keep a fallback version older than the one the website uses
-TABLE_ID_PREFIXES_THAT_KEEP_A_FALLBACK = {"catalog"}
-
 # An empty table younger than this may belong to a load that is still running
 MIN_AGE_OF_EMPTY_TABLES_TO_DELETE = datetime.timedelta(days=1)
 
@@ -94,7 +91,7 @@ def read_table_ids_the_website_has_used():
 
 
 def decide_which_table_versions_to_keep(table_ids, website_table_ids, num_rows_by_table_id, created_by_table_id, now,
-                                        table_ids_the_website_has_used=None):
+                                        table_ids_the_website_has_used):
     """Decides which versions of one family of tables to keep and which to delete.
 
     Args:
@@ -103,9 +100,9 @@ def decide_which_table_versions_to_keep(table_ids, website_table_ids, num_rows_b
         num_rows_by_table_id (dict): table ID -> number of rows
         created_by_table_id (dict): table ID -> when the table was created (timezone-aware datetime)
         now (datetime.datetime): the current time (timezone-aware)
-        table_ids_the_website_has_used (set): for a family that keeps a fallback, the table versions the website has
-            used before (read_table_ids_the_website_has_used); the newest of them that is older than the ones the
-            website names is kept. None to keep no fallback.
+        table_ids_the_website_has_used (set): the table versions the website has used before
+            (read_table_ids_the_website_has_used); the newest of them that is older than the ones the website names is
+            kept as the fallback.
 
     Returns:
         list: (table ID, True to keep it or False to delete it, the reason) for each version, oldest first. If the
@@ -117,13 +114,9 @@ def decide_which_table_versions_to_keep(table_ids, website_table_ids, num_rows_b
         return [(table_id, True, "the website names no version of this table, so none are deleted")
                 for table_id in table_ids]
 
-    fallback_table_id = None
-    if table_ids_the_website_has_used is not None:
-        older_table_ids_the_website_has_used = [table_id for table_id in table_ids
-                                                if table_id < used_by_website[0]
-                                                and table_id in table_ids_the_website_has_used]
-        if older_table_ids_the_website_has_used:
-            fallback_table_id = older_table_ids_the_website_has_used[-1]
+    older_table_ids_the_website_has_used = [table_id for table_id in table_ids
+                                            if table_id < used_by_website[0] and table_id in table_ids_the_website_has_used]
+    fallback_table_id = older_table_ids_the_website_has_used[-1] if older_table_ids_the_website_has_used else None
 
     decisions = []
     for table_id in table_ids:
@@ -172,7 +165,7 @@ def main():
                 table_ids, website_table_ids,
                 {table_id: details.num_rows for table_id, details in details_by_table_id.items()},
                 {table_id: details.created for table_id, details in details_by_table_id.items()},
-                now, table_ids_the_website_has_used if prefix in TABLE_ID_PREFIXES_THAT_KEEP_A_FALLBACK else None):
+                now, table_ids_the_website_has_used):
             print(f"  {'keep  ' if keep else 'DELETE'} {table_id} ({details_by_table_id[table_id].num_rows:,} rows): "
                   f"{reason}")
             if not keep:

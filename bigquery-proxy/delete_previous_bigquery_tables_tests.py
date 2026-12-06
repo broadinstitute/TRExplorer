@@ -9,7 +9,7 @@ TWO_DAYS_AGO = NOW - datetime.timedelta(days=2)
 ONE_HOUR_AGO = NOW - datetime.timedelta(hours=1)
 
 
-def decide(table_rows_and_creation_times, website_table_ids, table_ids_the_website_has_used=None):
+def decide(table_rows_and_creation_times, website_table_ids, table_ids_the_website_has_used=frozenset()):
     """Returns {table ID: True to keep, False to delete} for tables given as {table ID: (rows, created)}."""
     decisions = decide_which_table_versions_to_keep(
         list(table_rows_and_creation_times), website_table_ids,
@@ -73,7 +73,7 @@ class DecideWhichTableVersionsToKeepTests(unittest.TestCase):
             "catalog_20261030_170523": True,
         })
 
-    def test_without_a_fallback_every_older_version_is_deleted(self):
+    def test_an_older_version_the_website_has_never_used_is_deleted(self):
         self.assertEqual(decide({
             "catalog_20261005_174918": (5_000_000, TWO_DAYS_AGO),
             "catalog_20261030_170523": (5_660_978, TWO_DAYS_AGO),

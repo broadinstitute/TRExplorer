@@ -13,7 +13,7 @@ Run only this file:
 
 from record_hprc256_locus_page_fixtures import EXAMPLE_LOCUS_ID
 from test_locus_page_asm305_allele_sequences import (  # noqa: F401 (open_locus_page is a fixture)
-    assert_no_unexpected_or_escaped_requests_and_no_errors, open_locus_page, read_url_hash)
+    assert_no_unexpected_requests_and_no_errors, open_locus_page, read_url_hash)
 from test_locus_page_hprc256_sample_selection import (
     CHRX_LOCUS_ID_WITH_HEMIZYGOUS_CALLS, fail_with_unanswered_requests_when_waiting_times_out)
 
@@ -92,7 +92,7 @@ def test_the_radio_buttons_choose_the_tables_of_both_sections_and_the_url_keeps_
     summary_stats = choose_allele_group_and_read_summary_stats(page, ALL_ALLELES_OPTION)
     assert summary_stats["shownAlleleGroupsBySection"] == [["allAlleles"], ["allAlleles"]]
     assert "summaryStatsFor" not in read_url_hash(page)
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_an_autosomal_locus_has_no_males_only_option(open_locus_page):
@@ -100,7 +100,7 @@ def test_an_autosomal_locus_has_no_males_only_option(open_locus_page):
     page, events, summary_stats = open_locus_page_and_read_summary_stats(
         open_locus_page, f"locus.html#locusId={EXAMPLE_LOCUS_ID}")
     assert [option["text"] for option in summary_stats["options"]] == [ALL_ALLELES_OPTION, SHORTER_ALLELES_OPTION]
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_a_link_with_summaryStatsFor_opens_with_its_tables_or_with_all_alleles_where_the_locus_has_none(open_locus_page):
@@ -110,13 +110,13 @@ def test_a_link_with_summaryStatsFor_opens_with_its_tables_or_with_all_alleles_w
         open_locus_page, f"locus.html#locusId={CHRX_LOCUS_ID_WITH_HEMIZYGOUS_CALLS}&summaryStatsFor=maleAlleleOnChrXOrY")
     assert summary_stats["shownAlleleGroupsBySection"] == [["maleAlleleOnChrXOrY"], ["maleAlleleOnChrXOrY"]]
     assert [option["text"] for option in summary_stats["options"] if option["isSelected"]] == [MALES_ONLY_OPTION]
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
     _, events, summary_stats = open_locus_page_and_read_summary_stats(
         open_locus_page, f"locus.html#locusId={EXAMPLE_LOCUS_ID}&summaryStatsFor=maleAlleleOnChrXOrY")
     assert summary_stats["shownAlleleGroupsBySection"] == [["allAlleles"], ["allAlleles"]]
     assert [option["text"] for option in summary_stats["options"] if option["isSelected"]] == [ALL_ALLELES_OPTION]
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_the_males_only_tables_of_a_pseudoautosomal_locus_have_a_note_that_males_have_two_copies(open_locus_page):
@@ -130,4 +130,4 @@ def test_the_males_only_tables_of_a_pseudoautosomal_locus_have_a_note_that_males
     note = ("This locus is in PAR1, a pseudoautosomal region where males have two alleles. TRGT genotypes each male as "
             "having one allele on chrX, so the values at this locus may not be as meaningful.")
     assert summary_stats["pseudoautosomalRegionNotes"] == [["maleAlleleOnChrXOrY", note], ["maleAlleleOnChrXOrY", note]]
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)

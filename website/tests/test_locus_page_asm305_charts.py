@@ -5,8 +5,7 @@ search columns, and the removal of the 78-assembly T2T chart and σT2T.
 The locus pages are opened with the open_locus_page fixture of test_locus_page_asm305_allele_sequences.py: every
 query_db request is answered from the recordings in fixtures/hprc256/main_catalog_responses/, every lookup service
 request without a source parameter from fixtures/hprc256/, and every one with source=asm305 from fixtures/asm305/
-(written from the local Asm305 files by write_asm305_lookup_service_fixtures.py), or from
-fixtures/asm305_answers_without_per_genome_entries/ for the service's earlier answer. The search page tests answer every
+(written from the local Asm305 files by write_asm305_lookup_service_fixtures.py). The search page tests answer every
 query_db request with a hand-built response. Only the page's own files and its CDN libraries are fetched, and a test
 fails if any other request reaches the network. Nothing reaches the live site.
 
@@ -27,7 +26,7 @@ from browser_context_that_answers_requests_locally import open_browser_context_t
 from record_hprc256_locus_page_fixtures import (
     EXAMPLE_LOCUS_ID, build_locus_page_recording_path, build_search_page_recording_path)
 from test_locus_page_asm305_allele_sequences import (  # noqa: F401 (open_locus_page is a fixture)
-    ASM305_SOURCE, assert_no_unexpected_or_escaped_requests_and_no_errors, open_locus_page,
+    ASM305_SOURCE, assert_no_unexpected_requests_and_no_errors, open_locus_page,
     wait_for_allele_sequences_section)
 from test_locus_page_hprc256_sample_selection import (
     ASM305_FIXTURES_BY_LOCUS_ID, CHRX_LOCUS_ID_WITH_HEMIZYGOUS_CALLS, EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE,
@@ -35,14 +34,12 @@ from test_locus_page_hprc256_sample_selection import (
     click_data_point, fail_with_unanswered_requests_when_waiting_times_out, find_differences_between_chart_and_expected_value,
     find_expected_highlighted_allele_sequence_row_ids, find_sample, find_service_intervals, parse_samples_of_interval,
     read_allele_sequences_table, read_chart, read_highlighted_data_points, read_recorded_row, read_selection,
-    wait_for_locus_page_sample_selection)
+    read_tooltip_lines_of_data_point, wait_for_locus_page_sample_selection)
 
 # The strict LPS count that the Asm305 LPS values use, to check the page's copy of it
 sys.path.append(str(Path(__file__).resolve().parents[2] / "bigquery-proxy"))
 from longest_pure_segment_utils import compute_longest_pure_segment_repeat_count  # noqa: E402
 
-ASM305_ANSWERS_WITHOUT_PER_GENOME_ENTRIES_DIR = Path(__file__).resolve().parent / "fixtures" / \
-    "asm305_answers_without_per_genome_entries"
 
 ASM305_POPULATIONS = ["AFR", "AMR", "EAS", "EUR", "SAS", "MID"]
 ASM305_POPULATION_AND_SEX_FILTERS = [(population, sex) for population in [""] + ASM305_POPULATIONS
@@ -158,26 +155,26 @@ def read_asm305_selection(page):
     return page.evaluate("() => hprc256PageTestHelpers.readSelection(ASM305_PER_SAMPLE_DATASET)")
 
 
-def read_tooltip_lines_of_data_point(page, chart_kind, x_label, y_label=None):
-    """Moves the mouse over a bar or heatmap cell of a locus page chart and returns its tooltip's extra lines."""
-    position = page.evaluate(
-        "([container, kind, x, y]) => hprc256PageTestHelpers.findDataPointPosition(container, kind, x, y)",
-        [LOCUS_PAGE_CHARTS, chart_kind, x_label, y_label])
-    page.mouse.move(position["x"], position["y"])
-    page.wait_for_function("([container, kind]) => hprc256PageTestHelpers.readTooltipLines(container, kind).length > 0",
-                           arg=[LOCUS_PAGE_CHARTS, chart_kind], timeout=5000)
-    lines = page.evaluate("([container, kind]) => hprc256PageTestHelpers.readTooltipLines(container, kind)",
-                          [LOCUS_PAGE_CHARTS, chart_kind])
-    page.mouse.move(1, 1)
-    return lines
+def interrupt_the_reference_sequence_in_its_middle(catalog_row):
+    """Changes the base in the middle of a catalog row's ReferenceRepeatSequence, so that the sequence's LPS is shorter
+    than its length in whole repeats (NumRepeatsInReference, which is left as it is)."""
+    sequence = catalog_row["ReferenceRepeatSequence"]
+    middle = len(sequence) // 2
+    catalog_row["ReferenceRepeatSequence"] = sequence[:middle] + ("A" if sequence[middle] != "A" else "G") + sequence[middle + 1:]
 
 
 def test_the_four_asm305_charts_follow_the_matching_hprc256_charts_and_show_the_catalog_values(open_locus_page):
     """The locus page draws the Asm305 LPS and total length allele histograms and genotype heatmaps, each right after
     the HPRC256 chart that measures alleles the same way, with the catalog row's all-genomes values, the reference
-    allele marked where the Asm305 sizes measure it, and Population dropdowns that add MID to HPRC256's populations."""
-    page, events = open_locus_page_and_wait_for_both_selections(open_locus_page, f"locus.html#locusId={EXAMPLE_LOCUS_ID}")
+    allele's size as the Asm305 sizes measure it (which the allele histograms mark, and which sets the genotype
+    heatmaps' axis range when they have no data), and Population dropdowns that add MID to HPRC256's populations.
+    The catalog row's reference sequence is interrupted in its middle, so that the reference allele's LPS (given to the
+    LPS charts) differs from its length in whole repeats (given to the total length charts)."""
+    page, events = open_locus_page_and_wait_for_both_selections(
+        open_locus_page, f"locus.html#locusId={EXAMPLE_LOCUS_ID}",
+        change_catalog_row=interrupt_the_reference_sequence_in_its_middle)
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
+    interrupt_the_reference_sequence_in_its_middle(catalog_row)
     charts = read_charts_in_page_order(page)
     assert [chart["column"] for chart in charts] == [
         "HPRC256_AlleleHistogram", "Asm305_AlleleHistogram", "HPRC256TotalLength_AlleleHistogram",
@@ -198,6 +195,7 @@ def test_the_four_asm305_charts_follow_the_matching_hprc256_charts_and_show_the_
     # repeats for the total length charts
     reference_lps = compute_longest_pure_segment_repeat_count(catalog_row["ReferenceRepeatSequence"],
                                                               catalog_row["ReferenceMotif"])
+    assert reference_lps != catalog_row["NumRepeatsInReference"]
     for column, field, _ in ASM305_CHART_KIND_PROPERTIES.values():
         expected = reference_lps if field == "lps" else catalog_row["NumRepeatsInReference"]
         assert chart_by_column[column]["refAlleleSize"] == str(expected), column
@@ -214,7 +212,7 @@ def test_the_four_asm305_charts_follow_the_matching_hprc256_charts_and_show_the_
     assert read_asm305_selection(page)["panelTitleAndInstructions"] == [
         "Selected Asm305 Genomes",
         f"Click a bar, cell or allele sequence with a count of {MAX_COUNT_OF_A_SELECTABLE_BIN} or less to select its genomes."]
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_the_page_copy_of_the_strict_lps_count_matches_the_python_one(open_locus_page):
@@ -227,7 +225,7 @@ def test_the_page_copy_of_the_strict_lps_count_matches_the_python_one(open_locus
              ("AAAAA", "AA"), ("GATGGTGATGGAGATGGTGATGGTGATGGT", "GATGGT"), ("ACGT", "TTT"), ("", "CAG")]
     assert page.evaluate("(cases) => cases.map(([sequence, motif]) => computeLongestPureSegmentRepeatCount(sequence, motif))",
                          cases) == [compute_longest_pure_segment_repeat_count(sequence, motif) for sequence, motif in cases]
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 @pytest.mark.parametrize("locus_id", [EXAMPLE_LOCUS_ID, CHRX_LOCUS_ID_WITH_HEMIZYGOUS_CALLS])
@@ -255,7 +253,7 @@ def test_every_population_and_sex_view_equals_a_hand_count_of_the_per_genome_ent
                 f"{chart_kind} for {population or 'All'} {sex or 'All'}", reading, chart_type,
                 count_histogram_by_hand(genomes, field, chart_type, population, sex))
     assert not differences, f"{len(differences)} differences:\n" + "\n".join(differences[:20])
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_the_asm305_dropdowns_are_kept_in_the_url(open_locus_page):
@@ -279,7 +277,7 @@ def test_the_asm305_dropdowns_are_kept_in_the_url(open_locus_page):
     page.wait_for_function("() => decodeURIComponent(window.location.hash).includes('asm305totallengthap=AFR')")
     url_hash = page.evaluate("() => decodeURIComponent(window.location.hash)")
     assert "asm305ap=MID" in url_hash and "asm305bs=male" in url_hash
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_clicking_an_asm305_bar_selects_its_genome_and_the_panel_and_url_keep_it(open_locus_page):
@@ -326,7 +324,7 @@ def test_clicking_an_asm305_bar_selects_its_genome_and_the_panel_and_url_keep_it
     assert (selection["selectedSampleIds"], selection["pageStateValue"], selection["panelRows"]) == ([], "", [])
     assert "asm305ssi" not in selection["urlHash"]
     assert read_highlighted_data_points(page, "asm305Allele") == []
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_a_hemizygous_asm305_genome_is_on_the_diagonal_of_the_genotype_heatmap(open_locus_page):
@@ -342,7 +340,7 @@ def test_a_hemizygous_asm305_genome_is_on_the_diagonal_of_the_genotype_heatmap(o
     assert read_highlighted_data_points(page, "asm305Allele") == [(8, 1)]
     assert read_highlighted_data_points(page, "asm305Biallelic") == [(8, 8, 1)]
     assert read_asm305_selection(page)["panelRows"][0][:5] == [genome["sampleId"], "AFR", "XY", "8", "10"]
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_asm305_allele_rows_holding_a_selected_genome_are_highlighted_and_select_genomes(open_locus_page):
@@ -377,7 +375,7 @@ def test_asm305_allele_rows_holding_a_selected_genome_are_highlighted_and_select
     assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
     url_hash = read_asm305_selection(page)["urlHash"]
     assert f"asm305ssi={holder}" in url_hash and f"hprc256ssi={EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE}" in url_hash
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_the_hprc256_and_asm305_selections_are_separate(open_locus_page):
@@ -417,59 +415,13 @@ def test_the_hprc256_and_asm305_selections_are_separate(open_locus_page):
     page.click("#hprc256-clear-selected-samples-button")
     assert read_selection(page)["selectedSampleIds"] == []
     assert read_asm305_selection(page)["selectedSampleIds"] == [genome_id]
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
-
-
-@pytest.mark.parametrize("locus_id", [EXAMPLE_LOCUS_ID, CHRX_LOCUS_ID_WITH_HEMIZYGOUS_CALLS])
-def test_the_earlier_asm305_answer_without_genomes_keeps_the_all_genomes_charts_and_turns_off_their_dropdowns(
-        open_locus_page, locus_id):
-    """With the lookup service's earlier Asm305 answer, which lists no genomes, the Asm305 charts show the catalog's
-    all-genomes values (even for a link that asks for a population), their Population and Sex dropdowns are turned off
-    with a title that says why, their bars select nothing, there is no Selected Asm305 Genomes panel, and the Asm305
-    Allele Sequences rows can't be selected. The HPRC256 selection works as usual."""
-    earlier_answer = json.loads((ASM305_ANSWERS_WITHOUT_PER_GENOME_ENTRIES_DIR / f"{locus_id}.json").read_text())[
-        "serviceResponse"]
-    assert earlier_answer["sampleIdsInCodeOrder"] == [] and earlier_answer["intervals"][0]["perSampleEntries"] == ""
-    page, events = open_locus_page(
-        f"locus.html#locusId={locus_id}&asm305ap=AFR&alleleSource=asm305",
-        lookup_service_response_overrides={(locus_id, ASM305_SOURCE): earlier_answer})
-    fail_with_unanswered_requests_when_waiting_times_out(events, lambda: page.wait_for_function(
-        """() => HPRC256_SAMPLE_SELECTION_STATE.isInitialized && listStratumControlsOfLocusPage(ASM305_PER_SAMPLE_DATASET)
-            .every(controlsEl => controlsEl.querySelector('.hprc256-pop-select').disabled)""", timeout=30000))
-    wait_for_allele_sequences_section(page, events, ASM305_SOURCE, locus_id)
-    catalog_row = read_recorded_row(build_locus_page_recording_path(locus_id))
-    differences = []
-    for chart_kind, (column, _, chart_type) in ASM305_CHART_KIND_PROPERTIES.items():
-        page.wait_for_function("(kind) => !document.querySelector(`.hprc256-stratum-controls[data-chart-kind='${kind}']`)"
-                               ".parentElement.querySelector('.hprc256-spinner-overlay')", arg=chart_kind)
-        reading = read_chart(page, chart_kind)
-        differences += find_differences_between_chart_and_expected_value(chart_kind, reading, chart_type, catalog_row[column])
-        assert reading["areDropdownsDisabled"] and (reading["population"], reading["sex"]) == ("", ""), chart_kind
-        assert "need the Asm305 per-genome data" in reading["dropdownTitle"], chart_kind
-        assert not reading["hasClickHandler"], chart_kind
-        assert not reading["isEmptyNoteShown"] and not reading["isErrorNoteShown"], chart_kind
-    assert not differences, differences
-    assert "asm305ap" not in page.evaluate("() => window.location.hash")
-    assert read_asm305_selection(page)["isInitialized"] is False
-    assert page.evaluate("() => document.querySelector('#locus-page-asm305-selected-samples').innerHTML") == ""
-    table = read_allele_sequences_table(page)
-    assert (table["selectableRowIds"], table["highlightedRowIds"]) == ([], [])
-
-    # The HPRC256 selection still works: its charts select samples, and their dropdowns are on
-    for chart_kind in ["allele", "biallelic", "totalLengthAllele", "totalLengthBiallelic"]:
-        reading = read_chart(page, chart_kind)
-        assert reading["hasClickHandler"] and not reading["areDropdownsDisabled"], chart_kind
-    if locus_id == EXAMPLE_LOCUS_ID:
-        assert click_data_point(page, "allele", 70) == 1
-        assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_the_entry_parser_takes_its_code_width_from_the_number_of_samples_and_its_populations_from_the_dataset(
         open_locus_page):
     """parseHprc256PerSampleEntries reads the 305 Asm305 genomes' 3-digit codes (000 to 130) and their MID population,
-    accepts the earlier answer with no genomes, and rejects a 2-digit code among 305 genomes and a MID population among
-    the HPRC256 populations."""
+    and rejects a 2-digit code among 305 genomes and a MID population among the HPRC256 populations."""
     page, events = open_locus_page(f"locus.html#locusId={EXAMPLE_LOCUS_ID}")
     page.wait_for_function("typeof parseHprc256PerSampleEntries === 'function'")
     service_response = ASM305_FIXTURES_BY_LOCUS_ID[EXAMPLE_LOCUS_ID]["serviceResponse"]
@@ -482,7 +434,6 @@ def test_the_entry_parser_takes_its_code_width_from_the_number_of_samples_and_it
             numSamples: samples.length,
             firstAndLastCodes: [samples[0].code, samples[samples.length - 1].code],
             numMidSamples: samples.filter(sample => sample.population === 'MID').length,
-            emptyAnswer: parseHprc256PerSampleEntries('', [], ASM305_POPULATIONS),
             twoDigitCodeError: parseError(entries.replace(/^000\\|/, '00|'), sampleIds, ASM305_POPULATIONS),
             midAmongHprc256PopulationsError: parseError('0|MID|XX|9,9|9,9|0,0||', ['A'], HPRC256_POPULATIONS),
             oneHprc256Sample: parseHprc256PerSampleEntries('0|EUR|XY|9|9|0||', ['A'], HPRC256_POPULATIONS)[0].sex,
@@ -492,11 +443,10 @@ def test_the_entry_parser_takes_its_code_width_from_the_number_of_samples_and_it
     assert parsed["firstAndLastCodes"] == ["000", "130"]
     assert parsed["numMidSamples"] == sum(1 for genome in parse_asm305_genomes(EXAMPLE_LOCUS_ID)
                                           if genome["population"] == "MID") == 52
-    assert parsed["emptyAnswer"] == []
     assert parsed["twoDigitCodeError"] == 'Per-sample entry #0 has the code "00"'
     assert "Unexpected population or sex" in parsed["midAmongHprc256PopulationsError"]
     assert parsed["oneHprc256Sample"] == "male"
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_the_summary_tables_have_asm305_rows_after_the_hprc256_rows(open_locus_page):
@@ -548,7 +498,7 @@ def test_the_summary_tables_have_asm305_rows_after_the_hprc256_rows(open_locus_p
         shorter_allele_descriptions = {row["name"].split(" — ")[0]: row["description"]
                                        for row in sections[1]["tables"][1]["rows"]}
         assert shorter_allele_descriptions["Asm305:LPS"] == "The longest pure segment of the shorter allele of each genome"
-        assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+        assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_the_t2t_chart_is_gone_from_the_locus_page_and_its_columns_from_the_page_code(open_locus_page):
@@ -562,7 +512,7 @@ def test_the_t2t_chart_is_gone_from_the_locus_page_and_its_columns_from_the_page
         ...REQUIRED_DATA_COLUMNS_FOR_LOCUS_PAGE, ...ALL_STDEV_COLUMNS, ...Object.keys(TABLE_COLUMNS),
         ...Object.keys(STDEV_SIGMA_SUBSCRIPTS), ...REQUIRED_DATA_COLUMNS_FOR_POLYMORPHISM_COLUMN,
     ].filter(name => name.includes('T2T'))""") == []
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 # The row of the hand-built search response: the example locus with made-up σAsm305 ranks, one in the top 1% of the

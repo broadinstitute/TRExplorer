@@ -25,7 +25,7 @@ import urllib.parse
 import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from browser_context_that_answers_requests_locally import HOSTS_ALLOWED_TO_REACH_THE_NETWORK, get_host
+from browser_context_that_answers_requests_locally import open_browser_context_that_answers_requests_locally
 from record_hprc256_locus_page_fixtures import (
     EXAMPLE_LOCUS_ID, HPRC256_FIXTURES_DIR, LOCUS_IDS_OF_RECORDED_LOCUS_PAGES, RECORDED_RESPONSES_DIR,
     build_locus_page_recording_path, build_search_page_recording_path)
@@ -236,7 +236,6 @@ window.hprc256PageTestHelpers = {
         const idPrefix = dataset.elementIdPrefix
         const panelTitle = document.querySelector(`#locus-page-${idPrefix}-selected-samples b`)
         return {
-            isInitialized: state.isInitialized,
             selectedSampleIds: samples.filter(sample => state.selectedSampleCodes.has(sample.code)).map(sample => sample.sampleId),
             chartKindsTurnedOff: [...state.chartKindsTurnedOff],
             pageStateValue: GLOBAL_PAGE_STATE[dataset.selectedSampleIdsPageStateKey],
@@ -645,10 +644,12 @@ def keep_allele_sequence_rows_shown_in_table(row_ids, allele_sequences_table):
 
 def assert_no_unexpected_requests_and_no_errors(events):
     """Fails if the page sent a request that no fixture answers (saying how to record the catalog responses again when
-    one is a query_db request), or logged an error."""
+    one is a query_db request), a request other than those of the page's own files and CDN libraries reached the
+    network, or the page logged an error."""
     sent_an_unanswered_query = any("/query_db" in request for request in events["unexpectedRequests"])
     assert not events["unexpectedRequests"], f"Requests no fixture answers: {events['unexpectedRequests']}" + (
         f"\n{HOW_TO_RECORD_THE_CATALOG_RESPONSES_AGAIN}" if sent_an_unanswered_query else "")
+    assert not events["networkRequests"]["escaped"], f"Requests reached the network: {events['networkRequests']['escaped']}"
     assert not events["consoleErrors"], f"Errors: {events['consoleErrors']}"
 
 
@@ -682,6 +683,33 @@ def answer_query_db_request_from_recordings(route, events, change_catalog_row=No
     route.fulfill(status=200, content_type="application/json", body=json.dumps(response_body))
 
 
+def find_lookup_service_response_in_fixtures(route, events, response_overrides=None):
+    """Returns (LocusId, source parameter, response) for a request to the HPRC256 locus lookup service, and adds
+    [LocusId, source parameter] to events["lookupServiceRequests"]. The response is the one in response_overrides
+    ({(LocusId, source parameter, '' for none): response}) if it has one, and otherwise the per-locus fixture's:
+    LOCUS_FIXTURES_BY_LOCUS_ID's for a request without a source parameter, and ASM305_FIXTURES_BY_LOCUS_ID's for one
+    with source=asm305. A request with no response (or with more than one source parameter) is aborted and added to
+    events["unexpectedRequests"], and None is returned."""
+    query_parameters = urllib.parse.parse_qs(urllib.parse.urlparse(route.request.url).query)
+    locus_id = query_parameters.get("locusId", [""])[0]
+    source_values = query_parameters.get("source", [])
+    source = source_values[0] if len(source_values) == 1 else ""
+    events["lookupServiceRequests"].append([locus_id, source])
+    fixtures_by_locus_id = {"": LOCUS_FIXTURES_BY_LOCUS_ID, "asm305": ASM305_FIXTURES_BY_LOCUS_ID}.get(source, {})
+    response = (response_overrides or {}).get(
+        (locus_id, source), fixtures_by_locus_id.get(locus_id, {}).get("serviceResponse"))
+    if response is None or len(source_values) > 1:
+        events["unexpectedRequests"].append(route.request.url)
+        route.abort()
+        return None
+    return locus_id, source, response
+
+
+def fulfill_lookup_service_request(route, response):
+    """Answers a request to the HPRC256 locus lookup service with a response."""
+    route.fulfill(status=200, content_type="application/json", body=json.dumps(response))
+
+
 @pytest.fixture
 def open_site_page(browser, base_url):
     """Yields a function that opens a page of the generated site with its requests answered as the module docstring
@@ -689,38 +717,18 @@ def open_site_page(browser, base_url):
 
     The function takes the page's path (e.g. "locus.html#locusId=...") and an optional change_catalog_row(row), which
     changes the catalog row of every replayed query_db response before the page gets it. It returns (page, events),
-    where events is {"unexpectedRequests", "lookupServiceLocusIds", "consoleErrors", "consoleWarnings"}.
+    where events is {"unexpectedRequests", "lookupServiceRequests" (each as [LocusId, source parameter]),
+    "consoleErrors", "consoleWarnings", "networkRequests" (see open_browser_context_that_answers_requests_locally)}.
     """
     contexts = []
 
     def open_page(page_path, change_catalog_row=None):
-        events = {"unexpectedRequests": [], "lookupServiceLocusIds": [], "consoleErrors": [], "consoleWarnings": []}
+        events = {"unexpectedRequests": [], "lookupServiceRequests": [], "consoleErrors": [], "consoleWarnings": []}
 
-        def answer_request(route):
-            request = route.request
-            host = get_host(request.url)
-            if host in HOSTS_ALLOWED_TO_REACH_THE_NETWORK:
-                route.continue_()
-            elif host.endswith("run.app"):
-                query_parameters = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query)
-                locus_id = query_parameters.get("locusId", [""])[0]
-                # Requests without a source parameter get the HPRC256 answers, and those with source=asm305 (for the
-                # Asm305 charts) the Asm305 answers. The Asm305 requests aren't added to lookupServiceLocusIds.
-                source_values = query_parameters.get("source", [])
-                fixtures_by_locus_id = {(): LOCUS_FIXTURES_BY_LOCUS_ID, ("asm305",): ASM305_FIXTURES_BY_LOCUS_ID}.get(
-                    tuple(source_values), {})
-                if locus_id not in fixtures_by_locus_id:
-                    events["unexpectedRequests"].append(request.url)
-                    route.abort()
-                    return
-                if not source_values:
-                    events["lookupServiceLocusIds"].append(locus_id)
-                route.fulfill(status=200, content_type="application/json",
-                              body=json.dumps(fixtures_by_locus_id[locus_id]["serviceResponse"]))
-            elif host.endswith("cloudfunctions.net"):
-                answer_query_db_request_from_recordings(route, events, change_catalog_row)
-            else:
-                route.fulfill(status=200, body="")
+        def answer_lookup_service_request(route):
+            found = find_lookup_service_response_in_fixtures(route, events)
+            if found:
+                fulfill_lookup_service_request(route, found[2])
 
         def record_console_message(message):
             if message.type == "error":
@@ -728,10 +736,11 @@ def open_site_page(browser, base_url):
             elif message.type == "warning":
                 events["consoleWarnings"].append(message.text)
 
-        context = browser.new_context(viewport={"width": 1400, "height": 1000})
+        context, events["networkRequests"] = open_browser_context_that_answers_requests_locally(
+            browser, lambda route: answer_query_db_request_from_recordings(route, events, change_catalog_row),
+            answer_lookup_service_request, viewport={"width": 1400, "height": 1000})
         contexts.append(context)
         context.add_init_script(PAGE_TEST_HELPERS_JS)
-        context.route("**/*", answer_request)
         page = context.new_page()
         page.on("console", record_console_message)
         page.on("pageerror", lambda error: events["consoleErrors"].append(f"page error: {error}"))
@@ -764,7 +773,7 @@ def open_locus_page(open_site_page, locus_id, extra_url_parameters="", change_ca
     """Opens a locus page and waits for its sample selection. Returns (page, events) as open_site_page does."""
     page, events = open_site_page(f"locus.html#locusId={locus_id}{extra_url_parameters}", change_catalog_row)
     fail_with_unanswered_requests_when_waiting_times_out(events, lambda: wait_for_locus_page_sample_selection(page))
-    assert locus_id in events["lookupServiceLocusIds"]
+    assert [locus_id, ""] in events["lookupServiceRequests"]
     return page, events
 
 
@@ -779,6 +788,21 @@ def wait_for_chart_to_show_expected_value(page, charts_container, chart_kind, ch
             return
         page.wait_for_timeout(100)
     pytest.fail(f"The {chart_kind} chart doesn't show the expected value: {differences}")
+
+
+def read_tooltip_lines_of_data_point(page, chart_kind, x_label, y_label=None):
+    """Moves the mouse over a bar (by allele size) or a heatmap cell (by its labels) of a locus page chart and returns
+    its tooltip's extra lines."""
+    position = page.evaluate(
+        "([container, kind, x, y]) => hprc256PageTestHelpers.findDataPointPosition(container, kind, x, y)",
+        [LOCUS_PAGE_CHARTS, chart_kind, x_label, y_label])
+    page.mouse.move(position["x"], position["y"])
+    page.wait_for_function("([container, kind]) => hprc256PageTestHelpers.readTooltipLines(container, kind).length > 0",
+                           arg=[LOCUS_PAGE_CHARTS, chart_kind], timeout=5000)
+    lines = page.evaluate("([container, kind]) => hprc256PageTestHelpers.readTooltipLines(container, kind)",
+                          [LOCUS_PAGE_CHARTS, chart_kind])
+    page.mouse.move(1, 1)
+    return lines
 
 
 def click_data_point(page, chart_kind, x_label, y_label=None):
@@ -1166,9 +1190,9 @@ def test_the_panel_sorts_total_length_and_purity_stored_largest_first(open_site_
     """Total length, purity and methylation are stored in FORMAT/AL order, which can differ from the genotype order of
     the LPS values and allele sequences: HG00741 at the example locus has total length "33,28" and purity
     "14/0.98,9/0.96" stored largest first, and LPS "9,14" stored smallest first. The panel lists every column smallest
-    first."""
+    first, with purity as a percentage."""
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID, "&hprc256ssi=HG00741")
-    assert read_selection(page)["panelRows"][0][3:8] == ["9, 14", "28, 33", "47, 73", "0.96 (9x), 0.98 (14x)", "-"]
+    assert read_selection(page)["panelRows"][0][3:8] == ["9, 14", "28, 33", "47, 73", "96% (9x), 98% (14x)", "-"]
     assert_no_unexpected_requests_and_no_errors(events)
 
 
@@ -1256,18 +1280,10 @@ def test_a_hemizygous_chrX_sample_is_placed_on_the_diagonal_cell_of_its_one_alle
     panel_row = read_selection(page)["panelRows"][0]
     assert panel_row[:4] == [sample["sampleId"], sample["population"], "XY", str(allele_size)]
 
-    position = page.evaluate(
-        "([container, kind, x, y]) => hprc256PageTestHelpers.findDataPointPosition(container, kind, x, y)",
-        [LOCUS_PAGE_CHARTS, "biallelic", cell_label, cell_label])
-    page.mouse.move(position["x"], position["y"])
-    page.wait_for_function(
-        "([container, kind]) => hprc256PageTestHelpers.readTooltipLines(container, kind).length > 0",
-        arg=[LOCUS_PAGE_CHARTS, "biallelic"], timeout=5000)
     cell_holders = [holder for holder in samples
                     if find_sample_values_in_chart(holder, "genotypeCells", "biallelic") == (allele_size, allele_size)]
     karyotype_by_sex = {"female": "XX", "male": "XY"}
-    assert page.evaluate("([container, kind]) => hprc256PageTestHelpers.readTooltipLines(container, kind)",
-                         [LOCUS_PAGE_CHARTS, "biallelic"]) == [
+    assert read_tooltip_lines_of_data_point(page, "biallelic", cell_label, cell_label) == [
         f"{holder['sampleId']} ({holder['population']}, {karyotype_by_sex[holder['sex']]})" for holder in cell_holders]
     assert_no_unexpected_requests_and_no_errors(events)
 
@@ -1382,5 +1398,5 @@ def test_search_page_polymorphism_dialog_dropdowns_work_and_show_no_selection_co
     assert dialog["numDisabledDropdowns"] == 0
     assert not dialog["isSelectionInitialized"]
     assert not dialog["hasSelectionOptions"]
-    assert EXAMPLE_LOCUS_ID in events["lookupServiceLocusIds"]
+    assert [EXAMPLE_LOCUS_ID, ""] in events["lookupServiceRequests"]
     assert_no_unexpected_requests_and_no_errors(events)

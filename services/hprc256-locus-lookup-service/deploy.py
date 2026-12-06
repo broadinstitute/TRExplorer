@@ -16,12 +16,6 @@ folder and start it with `npm start`.
 
 A --dev deploy can be tried at its tagged URL before --promote puts that exact revision into
 production.
-
-Deploy order: the published locus pages accept an Asm305 response only when its sampleIdsInCodeOrder
-and perSampleEntries are empty, and they leave the Allele Sequences section empty when given the 305
-per-genome entries with 3-digit codes that this version returns. Until a website whose
-website/utils_for_hprc256_per_sample_data.html accepts those entries is published, deploy this
-version only with --dev, and don't run a production deploy or --promote.
 """
 
 import argparse

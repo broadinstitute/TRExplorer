@@ -494,10 +494,15 @@
         return data
     }
 
+    // chartData.showValuesAsPercentages shows the values (fractions from 0 to 1) as percentages, e.g. for purity
     const createSizeAndValueHeatmapChart = (chartData) => {
         const thisObj = chartData.thisObj
         const chartWidth = chartData.chartWidth
         const yAxisLabel = chartData.yAxisLabel
+        // A value as a percentage, or else as formatValueAsFraction formats it
+        const formatValue = (value, formatValueAsFraction) => chartData.showValuesAsPercentages
+            ? formatFractionAsPercentage(value)
+            : formatValueAsFraction(value)
 
         // x-axis: when a fixed range is supplied (HPRC256 charts, which have Population/Sex dropdowns)
         // use it so the axis matches across the Purity and Methylation heatmaps and
@@ -562,7 +567,7 @@
                             autoSkip: false,
                             callback: function(value, index) {
                                 const label = yLabels[index]
-                                return yTickIsVisible(label) ? label.toFixed(1) : ''
+                                return yTickIsVisible(label) ? formatValue(label, (value) => value.toFixed(1)) : ''
                             },
                         },
                         grid: {
@@ -581,7 +586,7 @@
                                 if (value === 0) return ''
                                 const xLabel = xLabels[c.parsed.x]
                                 const yLabel = yLabels[c.parsed.y]
-                                return `Repeat Count: ${xLabel}, ${yAxisLabel}: ${yLabel}`
+                                return `Repeat Count: ${xLabel}, ${yAxisLabel}: ${formatValue(yLabel, (value) => value)}`
                             },
                             label: function(context) {
                                 const value = context.dataset.data[context.dataIndex].v

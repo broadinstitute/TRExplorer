@@ -49,7 +49,8 @@ EXPECTED_VAMOS_SEARCH_POPUP_TABLE_HTML_FOR_25_MOTIFS = (
         for motif, percentage in zip(VAMOS_25_MOTIFS, EXPECTED_VAMOS_SEARCH_POPUP_PERCENTAGES_FOR_25_MOTIFS))
     + "<tr><td colspan='3' style='text-align:center; color:#AAAAAA'><i>... 5 more motifs. See locus page ...</i></td></tr></table>")
 
-# HPRC256 strings of two test loci: 21-39511106-39511115-TG (1 motif) and 21-14671542-14671569-TATGTATA (6 motifs)
+# Made-up HPRC256 strings with the motifs of two loci, 21-39511106-39511115-TG (1 motif, and "other") and
+# 21-14671542-14671569-TATGTATA (6 motifs, and "other"). Their counts are test values, not the loci's current data.
 HPRC256_TG_STRING = "TG:1845,other:715"
 HPRC256_TATGTATA_STRING = "TATGTATA:100,CATATATA:16,TGTGTATAT:14,ATGTTATAT:2,TATATACAC:2,TGTGTATA:2,other:76"
 
@@ -477,10 +478,11 @@ def test_vamos_table_gets_an_other_row_for_its_hidden_motifs_and_its_label_count
     ("CCCTT:9218,CCCTTC:2256,CCTT:76,CCCTC:22,other:581", 4),
     ("CCCTT:9218,CCCTTC:2256,CCTT:76,CCCTC:22,CCCT:18,CCTTT:10,other:553", 4),
 ], ids=["string with the rare motifs already in other", "string that still lists the rare motifs"])
-def test_ccctt_locus_shows_4_motifs(site, motif_frequencies_string, num_unique_motifs):
-    """The CCCTT locus (total count 12,153) shows CCCTT, CCCTTC, CCTT (0.6%) and CCCTC (22, 0.181%, shown as 0.2%), and
-    counts CCCT (18, 0.148%) and rarer motifs in "other", whether or not the string still lists them: the search
-    results cell reads "4 motifs"."""
+def test_motifs_below_0_15_percent_are_counted_in_other_whether_or_not_the_string_lists_them(
+        site, motif_frequencies_string, num_unique_motifs):
+    """A made-up string with the motifs of the CCCTT locus (total count 12,153, not the locus's current data) shows
+    CCCTT, CCCTTC, CCTT (0.6%) and CCCTC (22, 0.181%, shown as 0.2%), and counts CCCT (18, 0.148%) and rarer motifs in
+    "other", whether or not the string still lists them: the search results cell reads "4 motifs"."""
     row = {"LocusId": "4-93448788-93448861-CCCTT", "HPRC256_MotifFrequencies": motif_frequencies_string,
            "HPRC256_NumUniqueMotifs": num_unique_motifs, "HPRC256_NumHaplotypesCountedInMotifFrequencies": 512}
     expected_cell_texts = [["Frequency", "Motif"], ["76%", "CCCTT"], ["19%", "CCCTTC"], ["0.6%", "CCTT"],

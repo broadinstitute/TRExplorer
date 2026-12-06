@@ -14,9 +14,6 @@ Everything is read from the local copies of the Asm305 files, with no network re
     columns are filled from (a locus without a row there has NULLs). The tests read the other Asm305 catalog columns
     from the recorded catalog responses in fixtures/hprc256/main_catalog_responses/.
 
-fixtures/asm305_answers_without_per_genome_entries/ keeps two of the service's earlier answers, from before it listed
-the genomes, which this script doesn't write.
-
 Run:
     python3 website/tests/write_asm305_lookup_service_fixtures.py
 """

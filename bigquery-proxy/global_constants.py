@@ -85,9 +85,11 @@ AOU_LPS_MOTIF_MATCHING_ALLELES_NOTE = (
     "alleles includes every called allele, whatever its LPS motif")
 AOU2_LPS_MEASURE_DESCRIPTION = f"using the longest pure segment (LPS) of each allele. {AOU_LPS_MOTIF_MATCHING_ALLELES_NOTE}"
 AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION = (
-    "using each allele's total length (the TRGT allele length) rather than its longest pure segment (LPS). Allele sizes "
-    "are the total length divided by the motif length, rounded down. For a locus in a variation cluster, this dataset "
-    "uses the total length of the whole cluster divided by the length of the catalog motif")
+    "using each allele's total length (the TRGT allele length) rather than its longest pure segment (LPS). The allele "
+    "size statistics (e.g. min, median and max) are the base-pair values divided by the motif length and rounded down, "
+    "and the standard deviation is the base-pair standard deviation divided by the motif length, without rounding. For "
+    "a locus in a variation cluster, this dataset uses the total length of the whole cluster divided by the length of "
+    "the catalog motif")
 # How the short-allele and hemizygous columns of the two high-coverage datasets are measured. Danzi's shorter-allele
 # tables summarize one allele per sample: the shorter of the two on the autosomes, and the male (hemizygous) call on
 # chrX and chrY, where they leave out the females. Only the high-coverage tier has them.
@@ -221,12 +223,12 @@ def describe_aou_variation_cluster_span_column(dataset_label, has_any_motif_shor
 
 
 def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description, measure_description, group,
-                               short_allele_measure_description=None, include_variation_cluster_span=False):
+                               short_allele_measure_description=None):
     """Returns the MAIN_BIGQUERY_TABLE_COLUMNS entries of one AoU phase 2 dataset.
 
     The four AoU phase 2 datasets (two coverage tiers, each measured two ways) have the same statistics as AoU1, other
-    than the O/E length constraint columns, which phase 2 has no table for. The two high-coverage datasets also have
-    short-allele and hemizygous columns, like HPRC256.
+    than the O/E length constraint columns, which phase 2 has no table for, and each has a VariationClusterSpan column.
+    The two high-coverage datasets also have short-allele and hemizygous columns, like HPRC256.
 
     Args:
         column_prefix: prefix of the dataset's column names, e.g. "AoU2Mid_".
@@ -236,7 +238,6 @@ def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description
         group: the column group of the export and custom filter dialogs.
         short_allele_measure_description: how the allele sizes of the short-allele and hemizygous columns were
             measured, or None for a dataset without those columns.
-        include_variation_cluster_span: whether the dataset has a VariationClusterSpan column (all four do).
 
     Returns:
         list of column dicts.
@@ -264,13 +265,12 @@ def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description
                for column_type, name_suffix, display_name_suffix, description in columns]
     # An LPS dataset's short-allele table (lpsAllMotifStats) is by any motif. The total length datasets' column prefixes
     # end with "TotalLength_".
-    if include_variation_cluster_span:
-        measures_total_length = column_prefix.endswith("TotalLength_")
-        columns.append(("STRING", "VariationClusterSpan", "Variation Cluster Span",
-                        describe_aou_variation_cluster_span_column(
-                            dataset_label, has_any_motif_short_and_hemizygous_allele_columns=bool(
-                                short_allele_measure_description) and not measures_total_length,
-                            measures_total_length=measures_total_length)))
+    measures_total_length = column_prefix.endswith("TotalLength_")
+    columns.append(("STRING", "VariationClusterSpan", "Variation Cluster Span",
+                    describe_aou_variation_cluster_span_column(
+                        dataset_label, has_any_motif_short_and_hemizygous_allele_columns=bool(
+                            short_allele_measure_description) and not measures_total_length,
+                        measures_total_length=measures_total_length)))
     if short_allele_measure_description:
         short_allele_based_on = f"Based on TRGT calls in {samples_description}, {short_allele_measure_description}."
         columns += [
@@ -497,6 +497,13 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
             "The fraction of bases within the TR locus reference sequence that match perfect repeats "
             "of the specified motif. For example, CAG.CAG.CAG has purity = 1.0, while CAG.CAA.CAG "
             "has purity = 0.89. Range: 0 to 1."
+        ),
+        # The website shows purity as a percentage, while the table and the downloads keep the fraction
+        "displayAsPercentage": True,
+        "descriptionOnWebsite": (
+            "The percentage of bases within the TR locus reference sequence that match perfect repeats of the "
+            "specified motif. For example, CAG.CAG.CAG has purity = 100%, while CAG.CAA.CAG has purity = 89%."
+            "<br /><br /><b>Range:</b> 0% to 100%"
         ),
         "displayName": "Repeat Purity",
         "allowCustomFilter": True,
@@ -1135,7 +1142,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "INTEGER",
         "name": "HPRC256_NumIntervalsThatIncludeThisLocusId",
-        "description": "Number of distinct TRGT catalog intervals (rows in the HPRC256 stratified LPS table) that contain this LocusId. 1 = locus only genotyped as a standalone TR. >1 = also genotyped as part of one or more variation clusters.",
+        "description": "Number of distinct TRGT catalog intervals in the HPRC256 data that contain this LocusId. 1 = locus only genotyped as a standalone TR. >1 = also genotyped as part of one or more variation clusters.",
         "displayName": "HPRC256:LPS # Intervals",
         "allowCustomFilter": True,
         "allowExport": True,
@@ -1313,19 +1320,15 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
 
     # AoU2Mid, AoU2MidTotalLength, AoU2High and AoU2HighTotalLength (All of Us phase 2) data
     *build_aou2_dataset_columns("AoU2Mid_", "AoU2Mid:LPS", AOU2_MID_SAMPLES_DESCRIPTION,
-                                AOU2_LPS_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID,
-                                include_variation_cluster_span=True),
+                                AOU2_LPS_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID),
     *build_aou2_dataset_columns("AoU2MidTotalLength_", "AoU2Mid:Length", AOU2_MID_SAMPLES_DESCRIPTION,
-                                AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH,
-                                include_variation_cluster_span=True),
+                                AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH),
     *build_aou2_dataset_columns("AoU2High_", "AoU2High:LPS", AOU2_HIGH_SAMPLES_DESCRIPTION,
                                 AOU2_LPS_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_HIGH,
-                                short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_LPS_MEASURE_DESCRIPTION,
-                                include_variation_cluster_span=True),
+                                short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_LPS_MEASURE_DESCRIPTION),
     *build_aou2_dataset_columns("AoU2HighTotalLength_", "AoU2High:Length", AOU2_HIGH_SAMPLES_DESCRIPTION,
                                 AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_HIGH_TOTAL_LENGTH,
-                                short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_TOTAL_LENGTH_MEASURE_DESCRIPTION,
-                                include_variation_cluster_span=True),
+                                short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_TOTAL_LENGTH_MEASURE_DESCRIPTION),
 
     # RepeatMasker and non-coding annotations
     {
@@ -1388,7 +1391,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "HPRC256_MotifFrequencies",
-        "description": "The motifs found within the consensus allele sequences at this locus in the HPRC256 data (256 PacBio HiFi samples), and how many times each motif was observed, represented as 'motif:count' pairs. Each allele sequence was decomposed into repeats using TRViz.",
+        "description": "The motifs found within the consensus allele sequences of the locus's narrowest TRGT interval (HPRC256_NarrowestInterval) in the HPRC256 data (256 PacBio HiFi samples), and how many times each motif was observed, represented as 'motif:count' pairs. When that interval is wider than the locus (e.g. a variation cluster), the counts can include the motifs of neighboring repeats. Each allele sequence was decomposed into repeats using TRViz, except at loci whose motifs are all 1 or 2 bp long, where a simpler splitter divides the sequence into motif copies.",
         "displayName": "HPRC256 Motif Frequencies",
         "allowExport": True,
         "group": GROUP_ADDITIONAL_LAYERS2,
@@ -1416,7 +1419,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "Asm305_MotifFrequencies",
-        "description": "The motifs found within the allele sequences at this locus in the Asm305 data and how many times each was observed, represented as 'motif:count' pairs. Each allele is the assembly sequence between the locus's start and end coordinates. Allele sequences were decomposed into repeats using TRViz.",
+        "description": "The motifs found within the allele sequences at this locus in the Asm305 data and how many times each was observed, represented as 'motif:count' pairs. Each allele is the assembly sequence between the locus's start and end coordinates. Allele sequences were decomposed into repeats using TRViz, except at loci whose motifs are all 1 or 2 bp long, where a simpler splitter divides the sequence into motif copies.",
         "displayName": "Asm305 Motif Frequencies",
         "allowExport": True,
         "group": GROUP_ADDITIONAL_LAYERS2,
@@ -1424,7 +1427,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "INTEGER",
         "name": "Asm305_NumUniqueMotifs",
-        "description": "The number of distinct motifs that each comprise at least 0.2% of the sequences in 305 diploid haplotype-resolved assemblies within the Asm305 dataset.",
+        "description": "The number of different motifs that make up at least 0.15% of the pieces counted in Asm305_MotifFrequencies (0.2% or more when rounded to 0.1%), not counting “other”. This includes any such motifs beyond the 100 that Asm305_MotifFrequencies lists.",
         "displayName": "Asm305 Num Unique Motifs",
         "allowCustomFilter": True,
         "allowExport": True,
@@ -1433,7 +1436,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "INTEGER",
         "name": "Asm305_NumHaplotypesCountedInMotifFrequencies",
-        "description": "The number of Asm305 assembly haplotypes whose alleles were counted in Asm305_MotifFrequencies: 2 for each genome with a call at this locus, or 1 on chrX and chrY outside the pseudoautosomal regions in male genomes. Alleles that couldn't be split (for example, because they were too long) are not counted.",
+        "description": "The number of Asm305 assembly haplotypes whose alleles were counted in Asm305_MotifFrequencies: at most 2 for each genome with a call at this locus, or 1 on chrX and chrY outside the pseudoautosomal regions in male genomes. Alleles that couldn't be split (for example, because they were too long), and alleles that hold only partial copies of a motif at their ends, which aren't counted, are left out.",
         "displayName": "Asm305 Num Haplotypes In Motif Frequencies",
         "allowCustomFilter": True,
         "allowExport": True,
@@ -2005,13 +2008,19 @@ HPRC256_METHYLATION_BIGQUERY_TABLE_COLUMNS = (
 )
 
 
+def get_column_description_shown_on_website(col):
+    """Returns the description of a column that the website shows: its "descriptionOnWebsite", for a column that the
+    website shows differently from the table and the downloads (e.g. as a percentage), or else its "description"."""
+    return col.get("descriptionOnWebsite", col.get("description", ""))
+
+
 def get_column_descriptions():
-    """Return a dictionary mapping column names to their descriptions.
+    """Return a dictionary mapping column names to the descriptions that the website shows.
 
     Returns:
         dict: Mapping of column name to description string.
     """
-    return {col["name"]: col.get("description", "") for col in MAIN_BIGQUERY_TABLE_COLUMNS}
+    return {col["name"]: get_column_description_shown_on_website(col) for col in MAIN_BIGQUERY_TABLE_COLUMNS}
 
 
 def get_custom_filter_columns():
@@ -2020,7 +2029,8 @@ def get_custom_filter_columns():
     Only columns that have 'allowCustomFilter' set to True are included.
 
     Returns:
-        list: List of dicts with keys: name, displayName, group, description, type
+        list: List of dicts with keys: name, displayName, group, description (the one the website shows), type,
+            displayAsPercentage (whether the website shows and takes the column's 0 to 1 values as percentages)
     """
     filterable = []
     for col in MAIN_BIGQUERY_TABLE_COLUMNS:
@@ -2029,8 +2039,9 @@ def get_custom_filter_columns():
                 "name": col.get("name", ""),
                 "displayName": col.get("displayName", col.get("name", "")),
                 "group": col.get("group", ""),
-                "description": col.get("description", ""),
+                "description": get_column_description_shown_on_website(col),
                 "type": col.get("type", ""),
+                "displayAsPercentage": col.get("displayAsPercentage", False),
             })
     return filterable
 
@@ -2067,7 +2078,8 @@ def get_plot_columns(columns=None):
         columns (list): column dicts to choose from. Defaults to MAIN_BIGQUERY_TABLE_COLUMNS.
 
     Returns:
-        list: List of dicts with keys: name, displayName, group, type, plotAxisType
+        list: List of dicts with keys: name, displayName, group, type, plotAxisType, displayAsPercentage (whether the
+            plots show the column's 0 to 1 values as percentages)
     """
     plot_columns = []
     for col in MAIN_BIGQUERY_TABLE_COLUMNS if columns is None else columns:
@@ -2082,6 +2094,7 @@ def get_plot_columns(columns=None):
             "group": col.get("group", ""),
             "type": col["type"],
             "plotAxisType": plot_axis_type,
+            "displayAsPercentage": col.get("displayAsPercentage", False),
         })
     return plot_columns
 
@@ -2114,14 +2127,15 @@ def find_problems_in_column_descriptions_shown_on_website(columns):
     around tag attributes), so that it stays safe in any attribute that is not escaped.
 
     Args:
-        columns (list): column definitions, each a dict with a "name" and optionally a "description"
+        columns (list): column definitions, each a dict with a "name" and optionally a "description" and a
+            "descriptionOnWebsite" (see get_column_description_shown_on_website)
 
     Returns:
         list: one message per problem; empty if there are none
     """
     problems = []
     for column in columns:
-        description = column.get("description", "")
+        description = get_column_description_shown_on_website(column)
         if '"' in description:
             problems.append(f"{column['name']}: contains a straight double quote; use “ and ” instead")
         tag_name_collector = HtmlTagNameCollector()

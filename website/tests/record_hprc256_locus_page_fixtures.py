@@ -4,8 +4,9 @@ test_locus_page_hprc256_sample_selection.py opens locus pages and the search pag
 request to the BigQuery proxy answered from recordings, so that the tests never query the live site. This script makes
 those recordings: it opens each page once in a headless browser, lets its query_db requests through to the live proxy,
 and saves each request body with the proxy's response to fixtures/hprc256/main_catalog_responses/. The HPRC256 locus
-lookup service is answered from the per-locus fixtures in fixtures/hprc256/ (any other request to it is aborted), and the
-site's analytics get an empty answer.
+lookup service is answered from the per-locus fixtures in fixtures/hprc256/ (requests without a source parameter) and
+fixtures/asm305/ (requests with source=asm305), any other request to it is aborted, and the site's analytics get an
+empty answer.
 
 Each page load runs one catalog query, which counts toward the site's daily BigQuery quota (about 1 GiB for a locus
 page). A page whose recording already exists is skipped, so a rerun after a failure records only the missing pages. To
@@ -37,6 +38,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 WEBSITE_TEMPLATES_DIR = TESTS_DIR.parent
 GENERATED_WEBSITE_DIR = WEBSITE_TEMPLATES_DIR.parent
 HPRC256_FIXTURES_DIR = TESTS_DIR / "fixtures" / "hprc256"
+ASM305_FIXTURES_DIR = TESTS_DIR / "fixtures" / "asm305"
 RECORDED_RESPONSES_DIR = HPRC256_FIXTURES_DIR / "main_catalog_responses"
 
 EXAMPLE_LOCUS_ID = "4-93448788-93448861-CCCTT"
@@ -76,10 +78,12 @@ def build_search_page_recording_path(locus_id):
 
 
 def read_lookup_service_responses():
-    """Returns the lookup service's response for each LocusId of the per-locus fixtures, by LocusId."""
+    """Returns the lookup service's response for each LocusId of the per-locus fixtures, by (LocusId, the request's
+    source parameter): '' (none) for the HPRC256 fixtures, and 'asm305' for the Asm305 fixtures."""
     return {
-        fixture["locusId"]: fixture["serviceResponse"]
-        for fixture in (json.loads(path.read_text()) for path in sorted(HPRC256_FIXTURES_DIR.glob("*.json")))
+        (fixture["locusId"], source): fixture["serviceResponse"]
+        for source, fixtures_dir in [("", HPRC256_FIXTURES_DIR), ("asm305", ASM305_FIXTURES_DIR)]
+        for fixture in (json.loads(path.read_text()) for path in sorted(fixtures_dir.glob("*.json")))
     }
 
 
@@ -103,7 +107,8 @@ def record_page(browser, page_url, perform_page_actions, lookup_service_response
         browser: the Playwright browser
         page_url: the URL of the page to open
         perform_page_actions: (page) -> None, what to do on the page once it has loaded
-        lookup_service_responses: the lookup service's response for each LocusId it may be asked about
+        lookup_service_responses: the lookup service's response for each (LocusId, source parameter) it may be asked
+            about (see read_lookup_service_responses)
 
     Returns:
         dict: {"queryDbExchanges": [{"requestBody", "status", "responseBody"}], "problems": [descriptions of requests
@@ -119,13 +124,11 @@ def record_page(browser, page_url, perform_page_actions, lookup_service_response
             route.continue_()
         elif host.endswith("run.app"):
             query_parameters = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query)
-            locus_id = query_parameters.get("locusId", [""])[0]
-            # The fixtures hold the HPRC256 answers, to requests without a source parameter
-            if locus_id in lookup_service_responses and "source" not in query_parameters:
-                route.fulfill(status=200, content_type="application/json",
-                              body=json.dumps(lookup_service_responses[locus_id]))
+            key = (query_parameters.get("locusId", [""])[0], query_parameters.get("source", [""])[0])
+            if key in lookup_service_responses:
+                route.fulfill(status=200, content_type="application/json", body=json.dumps(lookup_service_responses[key]))
             else:
-                problems.append(f"aborted a lookup service request with no HPRC256 fixture: {request.url}")
+                problems.append(f"aborted a lookup service request with no fixture: {request.url}")
                 route.abort()
         elif host.endswith("cloudfunctions.net"):
             if request.method != "POST" or urllib.parse.urlparse(request.url).path != "/query_db":
@@ -197,7 +200,7 @@ def main():
     RECORDED_RESPONSES_DIR.mkdir(exist_ok=True)
     lookup_service_responses = read_lookup_service_responses()
     missing_locus_ids = [locus_id for locus_id in LOCUS_IDS_OF_RECORDED_LOCUS_PAGES
-                         if locus_id not in lookup_service_responses]
+                         if (locus_id, "") not in lookup_service_responses]
     if missing_locus_ids:
         sys.exit(f"No lookup service fixture in {HPRC256_FIXTURES_DIR} for {missing_locus_ids}")
 

@@ -470,9 +470,7 @@
     // bigquery-proxy/add_or_update_hprc256_motif_frequencies_columns_in_catalog_table.py.
     function checkIfHprc256MotifCountsComeFromVariationClusterWithDifferentMotifs(row) {
         const narrowestInterval = row['HPRC256_NarrowestInterval']
-        // The LocusId is chrom-start_0based-end_1based-motif, and the locus's own interval is chrom:start_0based-end_1based
-        const [chrom, start0based, end1based] = row['LocusId'].split('-')
-        if (!narrowestInterval || narrowestInterval === `${chrom}:${start0based}-${end1based}`) {
+        if (!narrowestInterval || narrowestInterval === formatLocusInterval(row['LocusId'])) {
             return false
         }
         if (!row['VariationCluster'] || narrowestInterval !== row['VariationCluster'].replace(/^chr/, '')) {
@@ -670,18 +668,23 @@
             // interval, so the decomposed-alleles rendering can still target it.
             // Loci with no HPRC256 data skip the fetch too.
             const intervals = isInMultipleHprc256Intervals ? await fetchHprc256IntervalsFromLookupService(locusId) : []
-            // Defensive cross-check: HPRC256_NumIntervalsThatIncludeThisLocusId
-            // is computed from the LPS stratified TSV, while fetchHprc256IntervalsFromLookupService
-            // reads the lookup service's per-sample data. The two sources should agree on
-            // the per-locus interval count; if they disagree, they
-            // were likely built from different VCFs (or one is stale). Warn but
-            // continue using whichever source gave us interval rows.
-            const intervalCount = row['HPRC256_NumIntervalsThatIncludeThisLocusId']
-            if (isInMultipleHprc256Intervals && intervalCount !== intervals.length) {
-                console.warn(
-                    `HPRC256 interval count mismatch for ${locusId}: ` +
-                    `catalog says ${intervalCount}, lookup service returned ${intervals.length}`
-                )
+            // Defensive cross-check: HPRC256_NumIntervalsThatIncludeThisLocusId counts the intervals that have LPS values,
+            // while the lookup service's interval list (used for the interval selector and the allele sequences) can also
+            // hold intervals with only allele sequences (e.g. a reference allele that no sample was called with). So the
+            // catalog's count is compared with the lookup service's intervals that have LPS values. If they disagree, the
+            // two were likely built from different VCFs (or one is stale). Warn but continue with the lookup service's
+            // intervals. The locus data is the one fetchHprc256IntervalsFromLookupService already fetched.
+            if (isInMultipleHprc256Intervals && intervals.length) {
+                const locusData = await fetchHprc256LocusDataFromLookupService(locusId).catch(() => null)
+                const numIntervalsWithLpsValues = (locusData ? locusData.intervals : []).filter(intervalData =>
+                    intervalData.samples.some(sample => parseHprc256AlleleSizes(sample.lps).alleleSizes.length > 0)).length
+                const intervalCount = row['HPRC256_NumIntervalsThatIncludeThisLocusId']
+                if (intervalCount !== numIntervalsWithLpsValues) {
+                    console.warn(
+                        `HPRC256 interval count mismatch for ${locusId}: catalog says ${intervalCount}, lookup ` +
+                        `service has LPS values at ${numIntervalsWithLpsValues} intervals`
+                    )
+                }
             }
             if (!intervals.length) {
                 fetchAndRenderDecomposedAlleles(locusId, row['HPRC256_NarrowestInterval'] || null)

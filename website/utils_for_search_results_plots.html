@@ -182,12 +182,17 @@
         if (!PLOT_SORT_ORDERS.includes(settings.sort) && !canColumnBeNumericalPlotAxis(SEARCH_RESULTS_PLOT_COLUMNS_BY_NAME[settings.sort])) return `Unknown sort order: ${settings.sort}`
         if (!Number.isInteger(settings.topN) || settings.topN < 1 || settings.topN > 100) return 'The number of categories must be a whole number between 1 and 100.'
         if (!Number.isInteger(settings.bins) || settings.bins < 2 || settings.bins > 200) return 'The number of bins must be a whole number between 2 and 200.'
-        // The plot's filters are checked like the search's custom filters, which skips disabled ones since they don't
-        // apply. getCustomFilterErrorMessage returns HTML (with the column name in italics), so it's turned into text.
-        const filterProblem = getEnabledSearchResultsPlotFilterGroups(settings)
-            .flatMap(group => group.filters).map(getCustomFilterErrorMessage).find(Boolean)
-        if (filterProblem) return new DOMParser().parseFromString(filterProblem, 'text/html').body.textContent
-        return ''
+        return findProblemWithEnabledPlotFilters(parseCustomFilterGroups(settings.filters).flatMap(group => group.filters))
+    }
+
+    /**
+     * Returns the first problem with the given plot filters as text, or '' if there is none. They are checked like the
+     * search's custom filters, which skips disabled ones since they don't apply. getCustomFilterErrorMessage returns
+     * HTML (with the column name in italics), so it's turned into text.
+     */
+    const findProblemWithEnabledPlotFilters = (filters) => {
+        const problem = filters.filter(filter => filter.enabled).map(getCustomFilterErrorMessage).find(Boolean)
+        return problem ? new DOMParser().parseFromString(problem, 'text/html').body.textContent : ''
     }
 
     /**
@@ -207,7 +212,10 @@
         const describeFilter = (filter) => {
             const column = getCustomFilterColumnInfo(filter.column)
             const operatorLabel = getOperatorsForType(column.type).find(op => op.value === filter.operator).label
-            return isNullCheckOperator(filter.operator) ? `${column.displayName} ${operatorLabel}` : `${column.displayName} ${operatorLabel} ${filter.value}`
+            if (isNullCheckOperator(filter.operator)) return `${column.displayName} ${operatorLabel}`
+            // The plot is drawn only once its filters are valid, so a percentage column's value is a number here
+            const shownValue = convertStoredCustomFilterValueToShownValue(column, filter.value)
+            return `${column.displayName} ${operatorLabel} ${shownValue}${column.displayAsPercentage ? '%' : ''}`
         }
         return `the search results where ${groups.map(group => {
             const groupDescription = group.filters.map(describeFilter).join(` ${group.conjunction} `)
@@ -402,6 +410,15 @@
         return Number(value.toPrecision(3)).toLocaleString(undefined, {maximumFractionDigits: 20})
     }
 
+    // A value of a plot column as the plot shows it: as a percentage for a column that the website shows as one (its
+    // displayAsPercentage, e.g. purity, which the table stores as a fraction from 0 to 1), and otherwise as a number
+    const formatPlotColumnValue = (value, column) => {
+        if (!column?.displayAsPercentage || value === null || value === undefined || Number.isNaN(value)) {
+            return formatPlotNumber(value)
+        }
+        return `${formatPlotNumber(Number((value * 100).toPrecision(12)))}%`
+    }
+
     // For each axis scale, the functions that map a value to its plotted position and back
     const PLOT_SCALE_TRANSFORMS = {
         linear: {transform: (v) => v, inverse: (v) => v},
@@ -437,9 +454,10 @@
 
     /**
      * The Chart.js options for a linear axis whose values were already mapped to their plotted positions by the
-     * given log or symmetric log scale's transform, labeled with the original values.
+     * given log or symmetric log scale's transform, labeled with the original values. valueColumn, if given, is the
+     * column whose values the axis shows (see formatPlotColumnValue).
      */
-    const buildTransformedValueAxisOptions = (scale, title, extraOptions = {}) => {
+    const buildTransformedValueAxisOptions = (scale, title, extraOptions = {}, valueColumn = null) => {
         const {transform, inverse} = PLOT_SCALE_TRANSFORMS[scale]
         return {
             type: 'linear',
@@ -450,13 +468,14 @@
                 // Axes too narrow for two such values keep the ticks that Chart.js chose
                 if (tickValues.length >= 2) axis.ticks = tickValues.map(value => ({value: transform(value)}))
             },
-            ticks: {callback: (value) => formatPlotNumber(Number(inverse(value).toPrecision(6)))},
+            ticks: {callback: (value) => formatPlotColumnValue(Number(inverse(value).toPrecision(6)), valueColumn)},
         }
     }
 
-    // The Chart.js options for a numeric axis with the given scale
-    const buildNumericAxisOptions = (scale, title, extraOptions = {}) => {
-        if (scale === 'symlog') return buildTransformedValueAxisOptions(scale, title, extraOptions)
+    // The Chart.js options for a numeric axis with the given scale. valueColumn, if given, is the column whose values
+    // the axis shows, so that e.g. a purity axis is labeled with percentages (see formatPlotColumnValue).
+    const buildNumericAxisOptions = (scale, title, extraOptions = {}, valueColumn = null) => {
+        if (scale === 'symlog') return buildTransformedValueAxisOptions(scale, title, extraOptions, valueColumn)
         const axisOptions = {
             type: scale === 'log' ? 'logarithmic' : 'linear',
             title: {display: true, text: title, font: {size: 13}},
@@ -466,8 +485,11 @@
             axisOptions.ticks = {callback: (value) => {
                 // Label only 1, 2 and 5 times powers of 10, so the labels don't overlap
                 const leadingDigit = Number(value.toExponential(0)[0])
-                return [1, 2, 5].includes(leadingDigit) ? formatPlotNumber(value) : ''
+                return [1, 2, 5].includes(leadingDigit) ? formatPlotColumnValue(value, valueColumn) : ''
             }}
+        } else if (valueColumn?.displayAsPercentage) {
+            // Chart.js labels other linear axes itself
+            axisOptions.ticks = {...axisOptions.ticks, callback: (value) => formatPlotColumnValue(value, valueColumn)}
         }
         return axisOptions
     }
@@ -635,10 +657,10 @@
             if (isIntegerBins) {
                 // The last bin can extend past the largest value, so its label stops there
                 [rawStart, rawEnd] = [lo + i * width, Math.min(lo + (i + 1) * width - 1, hi)]
-                displayLabel = rawStart === rawEnd ? formatPlotNumber(rawStart) : `${formatPlotNumber(rawStart)}-${formatPlotNumber(rawEnd)}`
+                displayLabel = rawStart === rawEnd ? formatPlotColumnValue(rawStart, xColumn) : `${formatPlotColumnValue(rawStart, xColumn)}-${formatPlotColumnValue(rawEnd, xColumn)}`
             } else {
                 [rawStart, rawEnd] = [toRawValue(lo + i * width), toRawValue(width > 0 ? lo + (i + 1) * width : hi)]
-                displayLabel = `${formatPlotNumber(rawStart)}-${formatPlotNumber(rawEnd)}`
+                displayLabel = `${formatPlotColumnValue(rawStart, xColumn)}-${formatPlotColumnValue(rawEnd, xColumn)}`
             }
             // The edges that the click filter uses. On a log or symmetric log axis, the inverse of an edge can round
             // to just past the value it stands for (e.g. 10 ** log10(5) is 5.000000000000001), so an integer
@@ -755,6 +777,8 @@
         const yTitle = percent ? (settings.y ? `Percent of summed ${columns[settings.y].displayName}` : 'Percent of loci') : yValueTitle
         const xTitle = histogram ? `${columns[settings.x].displayName}${settings.xScale === 'linear' ? '' : ` (${PLOT_SCALE_LABELS[settings.xScale]} bins)`}` : columns[settings.x].displayName
         const yScale = percent ? 'linear' : settings.yScale
+        // The column whose values (aggregated) the bar heights are, or null when they are counts or percents
+        const yValueColumn = settings.y && !percent ? columns[settings.y] : null
         // Bars start at the bottom of the axis. A log axis would otherwise start at the smallest bar's value,
         // drawing that bar (e.g. a category with 1 locus) with no height, so it starts at the power of 10 below it.
         const smallestPositiveBarValue = Math.min(...datasets.flatMap(d => d.rawValues).filter(v => v !== null && v > 0))
@@ -795,7 +819,7 @@
                 options: {
                     scales: {
                         x: {stacked: stacked && !drawStackAsFloatingBars, title: {display: true, text: xTitle, font: {size: 13}}},
-                        y: buildNumericAxisOptions(yScale, yTitle, {stacked: stacked && !drawStackAsFloatingBars, ...yAxisStartOptions}),
+                        y: buildNumericAxisOptions(yScale, yTitle, {stacked: stacked && !drawStackAsFloatingBars, ...yAxisStartOptions}, yValueColumn),
                     },
                     plugins: {
                         legend: {
@@ -806,7 +830,7 @@
                         },
                         tooltip: {callbacks: {label: (context) => {
                             const value = context.dataset.rawValues[context.dataIndex]
-                            return `${context.dataset.label}: ${percent ? `${formatPlotNumber(value)}%` : formatPlotNumber(value)}`
+                            return `${context.dataset.label}: ${percent ? `${formatPlotNumber(value)}%` : formatPlotColumnValue(value, yValueColumn)}`
                         }}},
                     },
                 },
@@ -906,21 +930,22 @@
                     scales: {
                         x: {title: {display: true, text: columns[settings.x].displayName, font: {size: 13}}},
                         // Bar charts start the value axis at 0 by default, which would squash boxes of values far from 0
-                        y: buildNumericAxisOptions(settings.yScale, yName, {beginAtZero: false, ...yAxisRange}),
+                        y: buildNumericAxisOptions(settings.yScale, yName, {beginAtZero: false, ...yAxisRange}, columns[settings.y]),
                     },
                     plugins: {
                         legend: buildColorLegendOptions(settings),
                         tooltip: {callbacks: {label: (context) => {
                             const row = context.dataset.boxRows[context.dataIndex]
                             if (!row) return ''
+                            const formatYValue = (value) => formatPlotColumnValue(value, columns[settings.y])
                             return [
                                 settings.color ? `${context.dataset.label}:` : `${pluralizeLoci(row.n_y)}`,
                                 ...(settings.color ? [`${pluralizeLoci(row.n_y)}`] : []),
-                                `upper whisker: ${formatPlotNumber(row.upper_whisker)}`,
-                                `75th percentile: ${formatPlotNumber(row.q3)}`,
-                                `median: ${formatPlotNumber(row.median)}`,
-                                `25th percentile: ${formatPlotNumber(row.q1)}`,
-                                `lower whisker: ${formatPlotNumber(row.lower_whisker)}`,
+                                `upper whisker: ${formatYValue(row.upper_whisker)}`,
+                                `75th percentile: ${formatYValue(row.q3)}`,
+                                `median: ${formatYValue(row.median)}`,
+                                `25th percentile: ${formatYValue(row.q1)}`,
+                                `lower whisker: ${formatYValue(row.lower_whisker)}`,
                             ]
                         }}},
                     },
@@ -1010,9 +1035,9 @@
         // The values are already scaled, so log and symmetric log axes are linear axes labeled with the original values.
         // The axes span exactly the cells (so each cell is 1/60 or 1/40 of the axis), without labeling those ends,
         // and the matrix chart's default of drawing y downward is turned off.
-        const axisOptions = (scale, title, min, max) => scale === 'linear'
-            ? buildNumericAxisOptions('linear', title, {min, max, reverse: false, offset: false, ticks: {includeBounds: false}})
-            : buildTransformedValueAxisOptions(scale, title, {min, max, reverse: false, offset: false})
+        const axisOptions = (scale, title, min, max, valueColumn) => scale === 'linear'
+            ? buildNumericAxisOptions('linear', title, {min, max, reverse: false, offset: false, ticks: {includeBounds: false}}, valueColumn)
+            : buildTransformedValueAxisOptions(scale, title, {min, max, reverse: false, offset: false}, valueColumn)
 
         const counts = getScatterPlotCountsFromHeatmapRows(heatmapRows)
         const captionSentences = describeScatterPlotLociNotShown(settings, counts)
@@ -1034,8 +1059,8 @@
                 }]},
                 options: {
                     scales: {
-                        x: axisOptions(settings.xScale, xName, xLo, xLo + xSpan),
-                        y: axisOptions(settings.yScale, yName, yLo, yLo + ySpan),
+                        x: axisOptions(settings.xScale, xName, xLo, xLo + xSpan, columns[settings.x]),
+                        y: axisOptions(settings.yScale, yName, yLo, yLo + ySpan, columns[settings.y]),
                     },
                     plugins: {
                         legend: {display: false},
@@ -1043,7 +1068,8 @@
                             title: () => '',
                             label: (context) => {
                                 const cell = context.raw
-                                return `${pluralizeLoci(cell.v)} with ${xName} ${formatPlotNumber(cell.xRange[0])} to ${formatPlotNumber(cell.xRange[1])} and ${yName} ${formatPlotNumber(cell.yRange[0])} to ${formatPlotNumber(cell.yRange[1])}`
+                                const [formatX, formatY] = [settings.x, settings.y].map(column => (value) => formatPlotColumnValue(value, columns[column]))
+                                return `${pluralizeLoci(cell.v)} with ${xName} ${formatX(cell.xRange[0])} to ${formatX(cell.xRange[1])} and ${yName} ${formatY(cell.yRange[0])} to ${formatY(cell.yRange[1])}`
                             },
                         }},
                     },
@@ -1140,14 +1166,14 @@
                 data: {datasets},
                 options: {
                     scales: {
-                        x: buildNumericAxisOptions(settings.xScale, xName),
-                        y: buildNumericAxisOptions(settings.yScale, yName),
+                        x: buildNumericAxisOptions(settings.xScale, xName, {}, columns[settings.x]),
+                        y: buildNumericAxisOptions(settings.yScale, yName, {}, columns[settings.y]),
                     },
                     plugins: {
                         legend: buildColorLegendOptions(settings),
                         tooltip: {callbacks: {label: (context) => {
                             const point = context.raw
-                            return `${point.locusId}: ${xName} = ${formatPlotNumber(point.rawX)}, ${yName} = ${formatPlotNumber(point.rawY)}`
+                            return `${point.locusId}: ${xName} = ${formatPlotColumnValue(point.rawX, columns[settings.x])}, ${yName} = ${formatPlotColumnValue(point.rawY, columns[settings.y])}`
                         }}},
                     },
                 },
@@ -1515,7 +1541,10 @@
         $('#search-results-plot-dialog').modal({
             onApprove: () => {
                 const newSettings = readSearchResultsPlotSettingsFromDialog()
-                const problem = findProblemWithSearchResultsPlotSettings(newSettings)
+                // The dialog's own filters are checked first, since only they know what was typed into their value
+                // boxes (e.g. a percentage that isn't a whole number), which the settings' serialized filters don't keep
+                const problem = findProblemWithEnabledPlotFilters(searchResultsPlotDialogFilterGroups.flatMap(group => group.filters))
+                    || findProblemWithSearchResultsPlotSettings(newSettings)
                 if (problem) {
                     $('#search-results-plot-dialog-error').text(problem).show()
                     return false  // keep the dialog open

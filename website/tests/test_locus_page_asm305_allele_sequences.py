@@ -15,9 +15,6 @@ Run only this file:
     cd website/tests && python3 -m pytest test_locus_page_asm305_allele_sequences.py -q
 """
 
-import json
-import urllib.parse
-
 import pytest
 
 from browser_context_that_answers_requests_locally import open_browser_context_that_answers_requests_locally
@@ -27,7 +24,8 @@ from test_locus_page_hprc256_sample_selection import (
     MAX_COUNT_OF_A_SELECTABLE_BIN, PAGE_TEST_HELPERS_JS, answer_query_db_request_from_recordings,
     assert_no_unexpected_requests_and_no_errors, click_allele_sequences_row, click_data_point,
     fail_with_unanswered_requests_when_waiting_times_out, find_expected_highlighted_allele_sequence_row_ids,
-    find_service_interval_data, find_service_intervals, read_allele_sequences_table, read_highlighted_data_points,
+    find_lookup_service_response_in_fixtures, find_service_interval_data, find_service_intervals,
+    fulfill_lookup_service_request, read_allele_sequences_table, read_highlighted_data_points,
     read_selection, select_interval_above_the_charts, wait_for_locus_page_sample_selection)
 
 # The values of the Source radio buttons, which are those of the page state's allele_sequences_source
@@ -107,23 +105,14 @@ def open_locus_page(browser, base_url):
         events = {"unexpectedRequests": [], "lookupServiceRequests": [], "consoleErrors": [], "waitingAsm305Responses": {}}
 
         def answer_lookup_service_request(route):
-            query_parameters = urllib.parse.parse_qs(urllib.parse.urlparse(route.request.url).query)
-            locus_id = query_parameters.get("locusId", [""])[0]
-            source_values = query_parameters.get("source", [])
-            source = source_values[0] if len(source_values) == 1 else ""
-            events["lookupServiceRequests"].append([locus_id, source])
-            fixtures_by_locus_id = {HPRC256_SOURCE: LOCUS_FIXTURES_BY_LOCUS_ID,
-                                    ASM305_SOURCE: ASM305_FIXTURES_BY_LOCUS_ID}.get(source, {})
-            response = (lookup_service_response_overrides or {}).get(
-                (locus_id, source), fixtures_by_locus_id.get(locus_id, {}).get("serviceResponse"))
-            if response is None or len(source_values) > 1:
-                events["unexpectedRequests"].append(route.request.url)
-                route.abort()
+            found = find_lookup_service_response_in_fixtures(route, events, lookup_service_response_overrides)
+            if not found:
                 return
+            locus_id, source, response = found
             if source == ASM305_SOURCE and locus_id in asm305_locus_ids_whose_responses_wait:
                 events["waitingAsm305Responses"][locus_id] = (route, response)
                 return
-            route.fulfill(status=200, content_type="application/json", body=json.dumps(response))
+            fulfill_lookup_service_request(route, response)
 
         def record_console_error(message):
             if message.type == "error":
@@ -143,13 +132,6 @@ def open_locus_page(browser, base_url):
     yield open_page
     for context in contexts:
         context.close()
-
-
-def assert_no_unexpected_or_escaped_requests_and_no_errors(events):
-    """Fails if the page sent a request that no fixture answers, a request other than those of the page's own files and
-    CDN libraries reached the network, or the page logged an error."""
-    assert_no_unexpected_requests_and_no_errors(events)
-    assert not events["networkRequests"]["escaped"], f"Requests reached the network: {events['networkRequests']['escaped']}"
 
 
 def read_allele_sequences_section(page):
@@ -200,7 +182,7 @@ def wait_for_waiting_asm305_request(page, events, locus_id):
 def send_waiting_asm305_response(events, locus_id):
     """Sends the response to the waiting source=asm305 request of a LocusId."""
     route, response = events["waitingAsm305Responses"].pop(locus_id)
-    route.fulfill(status=200, content_type="application/json", body=json.dumps(response))
+    fulfill_lookup_service_request(route, response)
 
 
 def check_example_locus_asm305_section(section):
@@ -236,7 +218,7 @@ def test_the_motif_variability_section_shows_the_asm305_table_of_the_catalog_row
         f"Source: Asm305 ({num_haplotypes} haplotypes)"
     assert page.evaluate("""() => [...document.querySelectorAll('#locus-page-efficient-motifs [data-motif-frequencies-source]')]
         .map(sourceSection => sourceSection.dataset.motifFrequenciesSource)""") == ["HPRC256", "Asm305", "Vamos"]
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_switching_the_source_to_asm305_and_back(open_locus_page):
@@ -283,7 +265,7 @@ def test_switching_the_source_to_asm305_and_back(open_locus_page):
     choose_allele_sequences_source(page, ASM305_SOURCE)
     wait_for_allele_sequences_section(page, events, ASM305_SOURCE, EXAMPLE_LOCUS_ID)
     assert count_lookup_service_requests(events, EXAMPLE_LOCUS_ID, ASM305_SOURCE) == 1
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_an_old_link_without_alleleSource_opens_on_hprc256_and_both_sources_share_the_display_style_and_sort(
@@ -310,7 +292,7 @@ def test_an_old_link_without_alleleSource_opens_on_hprc256_and_both_sources_shar
     section = wait_for_allele_sequences_section(page, events, HPRC256_SOURCE, EXAMPLE_LOCUS_ID)
     assert (section["displayStyle"], section["sortColumn"]) == ("collapsed", "size")
     assert "hprc256dam=collapsed" in read_url_hash(page)
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_a_link_with_alleleSource_asm305_opens_on_asm305_and_reload_back_and_forward_keep_the_source(open_locus_page):
@@ -335,7 +317,7 @@ def test_a_link_with_alleleSource_asm305_opens_on_asm305_and_reload_back_and_for
     page.go_forward()
     wait_for_allele_sequences_section(page, events, HPRC256_SOURCE, EXAMPLE_LOCUS_ID)
     assert "alleleSource" not in read_url_hash(page)
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def remove_hprc256_values(catalog_row):
@@ -360,7 +342,7 @@ def test_a_locus_with_no_hprc256_allele_sequences_opens_on_asm305(open_locus_pag
         {"value": ASM305_SOURCE, "text": "Asm305", "isDisabled": False, "isSelected": True}]
     assert "alleleSource" not in read_url_hash(page)
     assert page.evaluate("() => GLOBAL_PAGE_STATE['allele_sequences_source']") == HPRC256_SOURCE
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_a_link_with_alleleSource_asm305_to_a_locus_with_no_hprc256_data_says_hprc256_has_no_data(open_locus_page):
@@ -376,7 +358,7 @@ def test_a_link_with_alleleSource_asm305_to_a_locus_with_no_hprc256_data_says_hp
         {"value": HPRC256_SOURCE, "text": "HPRC256 (no data for this locus)", "isDisabled": True, "isSelected": False},
         {"value": ASM305_SOURCE, "text": "Asm305", "isDisabled": False, "isSelected": True}]
     assert "alleleSource=asm305" in read_url_hash(page)
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_asm305_chosen_at_a_locus_with_no_asm305_allele_sequences_shows_hprc256(open_locus_page):
@@ -393,7 +375,7 @@ def test_asm305_chosen_at_a_locus_with_no_asm305_allele_sequences_shows_hprc256(
     assert section["sourceOptions"] == [
         {"value": HPRC256_SOURCE, "text": "HPRC256", "isDisabled": False, "isSelected": True},
         {"value": ASM305_SOURCE, "text": "Asm305 (no data for this locus)", "isDisabled": True, "isSelected": False}]
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 @pytest.mark.parametrize("display_style", ["boxes", "dotted"])
@@ -415,7 +397,7 @@ def test_an_asm305_allele_sequence_is_drawn_once_its_row_scrolls_into_view(open_
         assert sequence_cell.locator(".allele-motif-box").count() == len(motif_units)
     else:
         assert sequence_cell.inner_text().strip() == "·".join(motif_units)
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_the_asm305_unique_allele_count_leaves_out_a_reference_allele_that_no_assembly_has(open_locus_page):
@@ -435,7 +417,7 @@ def test_the_asm305_unique_allele_count_leaves_out_a_reference_allele_that_no_as
     assert section["uniqueAllelesSentence"].startswith("The Asm305 assemblies have 1 unique allele at this locus; TRViz")
     assert sorted(section["rowIds"]) == [0, 1]
     assert sorted(section["rowFractions"]) == sorted([f"{count}/{count}", f"0/{count}"])
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_the_charts_interval_selector_leaves_the_asm305_allele_sequences_and_sets_the_hprc256_interval(open_locus_page):
@@ -464,7 +446,7 @@ def test_the_charts_interval_selector_leaves_the_asm305_allele_sequences_and_set
     assert section["intervalLine"] == f"TRGT genotyped interval: {variation_cluster_interval}"
     assert section["intervalSelectorValue"] == variation_cluster_interval
     assert standalone_interval != variation_cluster_interval
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def find_sample_with_a_highlighted_allele_sequence_row_on_the_first_page(locus_id, interval, sample_ids_to_skip):
@@ -531,7 +513,7 @@ def test_selected_hprc256_samples_never_highlight_asm305_rows(open_locus_page):
     assert read_allele_sequences_table(page)["highlightedRowIds"] == []
     click_data_point(page, "allele", 70)
     assert read_selection(page)["selectedSampleIds"] == []
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_a_slow_asm305_response_for_a_source_no_longer_chosen_does_not_replace_the_section(open_locus_page):
@@ -552,7 +534,7 @@ def test_a_slow_asm305_response_for_a_source_no_longer_chosen_does_not_replace_t
     page.wait_for_timeout(1000)
     assert read_allele_sequences_section(page) == hprc256_section
     assert "alleleSource" not in read_url_hash(page)
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)
 
 
 def test_a_slow_asm305_response_for_a_locus_no_longer_shown_does_not_replace_the_section(open_locus_page):
@@ -572,4 +554,4 @@ def test_a_slow_asm305_response_for_a_locus_no_longer_shown_does_not_replace_the
     page.wait_for_timeout(1000)
     assert read_allele_sequences_section(page) == other_locus_section
     assert f"locusId={OTHER_RECORDED_LOCUS_ID}" in read_url_hash(page)
-    assert_no_unexpected_or_escaped_requests_and_no_errors(events)
+    assert_no_unexpected_requests_and_no_errors(events)

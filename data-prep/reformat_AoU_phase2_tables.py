@@ -32,7 +32,8 @@ allele lengths for a repeat inside a cluster often absorb the variation of its n
 of several overlapping clusters a locus belongs to, so it gets the narrowest cluster that contains it. The span of a
 cluster is measured from the start of its first locus to the end of its last one, since Danzi's tables don't give the
 cluster's own interval, which can extend further. A locus whose narrowest clusters (several of the same span) give
-different statistics gets none. A locus in no cluster gets its own TRID.
+different statistics gets none. A locus in no cluster gets its own TRID. The VariationClusterSpan column gives the span
+of the cluster whose total length a locus got.
 
 The highCov datasets (AoU2High, AoU2HighTotalLength) also get short-allele and hemizygous columns from Danzi's
 shorter-allele tables (SHORT_ALLELE_TABLE_BY_DATASET_NAME), which summarize one allele per sample: the min, mode,
@@ -256,7 +257,8 @@ def convert_to_repeats_and_rank_stdev_by_motif(df):
         DataFrame sorted by LocusId, with the columns LocusId, Motif, TRID, VariationClusterSpan (the span of the TRID
         when it's a variation cluster, else empty), MinAllele, ModeAllele, Stdev, Median, 99thPercentile, MaxAllele,
         NumCalledAlleles, StdevRankByMotif, StdevRankTotalNumberByMotif and StdevRankPercentile. All but LocusId, Motif
-        and TRID are loaded into BigQuery under the dataset's prefix (VariationClusterSpan only for the LPS datasets).
+        and TRID are loaded into BigQuery under the dataset's prefix, VariationClusterSpan for all four datasets (for
+        the total length ones, the span of the narrowest cluster whose total length the locus gets).
     """
     result = pd.DataFrame({
         "LocusId": df["LocusId"],
