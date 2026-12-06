@@ -5,22 +5,27 @@ Each fixture holds, for one LocusId:
                          the per-sample TSV with the service's rules: the LocusId's rows of the data file, read through
                          the row index at the LocusId's first base, narrowest interval first (by end minus start, then
                          by the interval string).
-    expectedRowsByTable  the rows the live HPRC256 tables hold for it, as the BigQuery proxy returns them:
-                         "lps", "total_length", "purity" and "methylation" are the reference TSV rows these tables were
-                         loaded from (check_HPRC256_per_sample_values_against_bigquery_tables.py lists them), with only
-                         the live tables' columns, and of several total-length rows for one (LocusId, Interval) only
-                         those with the smallest TRID, as its loader kept them. As the loaders load them, FLOAT64 and
-                         INT64 values are numbers, an empty FLOAT64 or INT64 value is null, and STRING values,
-                         including empty ones, are kept as they are. "decomposed_alleles" holds the TRViz parquet rows
-                         the decomposed alleles table was loaded from, with the columns the locus page reads.
+    expectedRowsByTable  "lps", "total_length", "purity" and "methylation" hold its rows of the reference TSVs (by
+                         default those of check_HPRC256_per_sample_values_against_bigquery_tables.py), in the form the
+                         BigQuery proxy returned the rows of the HPRC256 tables loaded from such TSVs (the tables were
+                         deleted on 2026-12-03): with only those tables' columns, and of several rows for one (LocusId,
+                         Interval) in a reference TSV with a TRID column only those with the smallest TRID, as the
+                         loaders kept them. The default LPS reference TSV, made from the strict-lps table like the
+                         default per-sample TSV, was never loaded into a table; the LPS table was loaded from the one
+                         made from the trgt-lps table. As the loaders load them, FLOAT64 and INT64 values are numbers,
+                         an empty FLOAT64 or INT64 value is null, and STRING values, including empty ones, are kept as
+                         they are. "decomposed_alleles" holds the TRViz parquet rows the decomposed alleles table was
+                         loaded from, with the columns the locus page reads.
     whyChosen            why the LocusId is among the fixtures.
 
 The LocusIds and why each was chosen come from --chosen-loci-tsv (columns LocusId, why_chosen).
 
-Usage (with per-sample TSVs written by write_HPRC256_per_sample_values_and_allele_sequences_by_locus.py for chr21 and
-chrX, and for the region around 4-93448788-93448861-CCCTT):
-    python3 write_HPRC256_page_test_fixtures.py \\
-        --per-sample-tsv chr21_and_X.tsv.gz --per-sample-tsv region_4_93400000_93500000.tsv.gz
+Usage (reads the per-sample TSV through its row index, so only the chosen LocusIds' rows):
+    python3 write_HPRC256_page_test_fixtures.py
+
+--per-sample-tsv can instead name one or more smaller per-sample TSVs written by
+write_HPRC256_per_sample_values_and_allele_sequences_by_locus.py for some regions, which together must hold every
+chosen LocusId (the default ones are on chr4, chr21 and chrX).
 """
 
 import argparse
@@ -37,8 +42,9 @@ import pysam
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from check_HPRC256_per_sample_values_against_bigquery_tables import (  # noqa: E402
-    DEFAULT_INPUT_DIR, DEFAULT_REFERENCE_TSV_PATHS, LIVE_TABLE_COLUMN_TYPES, REFERENCE_KEY_COLUMNS, REFERENCE_TABLES,
-    iterate_per_sample_rows_of_locus_id, keep_reference_rows_the_loader_kept, read_sample_ids_from_per_sample_tsv_header)
+    DEFAULT_INPUT_DIR, DEFAULT_PER_SAMPLE_TSV, DEFAULT_REFERENCE_TSV_PATHS, LIVE_TABLE_COLUMN_TYPES,
+    REFERENCE_KEY_COLUMNS, REFERENCE_TABLES, iterate_per_sample_rows_of_locus_id, keep_reference_rows_the_loader_kept,
+    read_sample_ids_from_per_sample_tsv_header)
 from decompose_hprc_alleles import chrom_to_index, parse_trid  # noqa: E402
 from write_HPRC256_per_sample_values_and_allele_sequences_by_locus import (  # noqa: E402
     OUTPUT_COLUMNS, get_row_index_path, list_trviz_parquet_shards_in_record_order)
@@ -46,7 +52,6 @@ from write_HPRC256_per_sample_values_and_allele_sequences_by_locus import (  # n
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "website" / "tests" / "fixtures" / "hprc256"
 DEFAULT_CHOSEN_LOCI_TSV = DEFAULT_OUTPUT_DIR / "chosen_loci.tsv"
-DEFAULT_PER_SAMPLE_TSV = DEFAULT_INPUT_DIR / "HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz"
 DEFAULT_TRVIZ_SHARDS_DIR = DEFAULT_INPUT_DIR / "trviz_decomposed_alleles_shards.20260520_210653"
 
 DECOMPOSED_ALLELES_TABLE = "decomposed_alleles"
@@ -132,12 +137,13 @@ def convert_reference_value_to_bigquery_value(value, column_type):
     return float(value) if column_type == "FLOAT64" else int(value)
 
 
-def read_live_table_rows_of_locus_ids(table, reference_tsv_path, locus_ids):
-    """Returns {LocusId: [row, ...]}: the rows the live table holds for these LocusIds, from the reference TSV it was
-    loaded from, typed as the BigQuery proxy returns them, in the reference TSV's order.
+def read_reference_tsv_rows_of_locus_ids_typed_as_bigquery_returns_them(table, reference_tsv_path, locus_ids):
+    """Returns {LocusId: [row, ...]}: the reference TSV's rows of these LocusIds as an HPRC256 table loaded from it
+    would hold them (its columns only, and the rows its loader kept), typed as the BigQuery proxy returns them, in the
+    reference TSV's order.
 
     Raises:
-        ValueError: if the loaded table would hold more than one row for a (LocusId, Interval).
+        ValueError: if a table loaded from the reference TSV would hold more than one row for a (LocusId, Interval).
     """
     locus_id_column, interval_column = REFERENCE_KEY_COLUMNS[table]
     reference_rows_by_key = collections.defaultdict(list)
@@ -151,17 +157,17 @@ def read_live_table_rows_of_locus_ids(table, reference_tsv_path, locus_ids):
             reference_rows_by_key[(row[locus_id_column], row[interval_column])].append(row)
 
     column_types = LIVE_TABLE_COLUMN_TYPES[table]
-    live_table_rows_by_locus_id = collections.defaultdict(list)
+    typed_rows_by_locus_id = collections.defaultdict(list)
     for (locus_id, interval), reference_rows in reference_rows_by_key.items():
         kept_rows = keep_reference_rows_the_loader_kept(table, reference_rows)
         if len(kept_rows) != 1:
             raise ValueError(f"The {table} table holds {len(kept_rows)} rows for {locus_id} {interval}")
-        live_table_rows_by_locus_id[locus_id].append({
+        typed_rows_by_locus_id[locus_id].append({
             column: convert_reference_value_to_bigquery_value(value, column_types[column])
             for column, value in kept_rows[0].items() if column in column_types})
-    print(f"Read {sum(len(rows) for rows in live_table_rows_by_locus_id.values())} {table} rows of "
-          f"{len(live_table_rows_by_locus_id)} LocusIds from {reference_tsv_path.name}", flush=True)
-    return live_table_rows_by_locus_id
+    print(f"Read {sum(len(rows) for rows in typed_rows_by_locus_id.values())} {table} rows of "
+          f"{len(typed_rows_by_locus_id)} LocusIds from {reference_tsv_path.name}", flush=True)
+    return typed_rows_by_locus_id
 
 
 def read_decomposed_alleles_rows_of_locus_ids(trviz_shards_dir, locus_ids):
@@ -217,7 +223,7 @@ def main():
     service_responses, per_sample_tsv_names = read_service_responses(
         args.per_sample_tsv or [DEFAULT_PER_SAMPLE_TSV], locus_ids)
     expected_rows_by_table = {
-        table: read_live_table_rows_of_locus_ids(
+        table: read_reference_tsv_rows_of_locus_ids_typed_as_bigquery_returns_them(
             table, getattr(args, f"{table}_reference_tsv"), set(locus_ids))
         for table in REFERENCE_TABLES}
     expected_rows_by_table[DECOMPOSED_ALLELES_TABLE] = read_decomposed_alleles_rows_of_locus_ids(

@@ -1,7 +1,7 @@
 {
  "locusId": "21-5090617-5090626-GAG",
  "whyChosen": "A standalone interval with no total-length row because a called variation cluster covers it",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "21-5090617-5090626-GAG",
   "sampleIdsInCodeOrder": [
@@ -284,8 +284,8 @@
   "lps": [
    {
     "LocusId": "21-5090617-5090626-GAG",
-    "Interval": "21:5090617-5090626",
-    "VC": "",
+    "Interval": "21:5090613-5090626",
+    "VC": "21:5090613-5090626",
     "AlleleSizeHistogram": "3x:510",
     "BiallelicHistogram": "3/3:255",
     "Min": 3.0,
@@ -336,8 +336,8 @@
    },
    {
     "LocusId": "21-5090617-5090626-GAG",
-    "Interval": "21:5090613-5090626",
-    "VC": "21:5090613-5090626",
+    "Interval": "21:5090617-5090626",
+    "VC": "",
     "AlleleSizeHistogram": "3x:510",
     "BiallelicHistogram": "3/3:255",
     "Min": 3.0,
@@ -545,7 +545,6 @@
     "vcf_start_0based": 5090613,
     "vcf_end_1based": 5090626,
     "total_allele_number": 510,
-    "total_unique_alleles": 3,
     "allele_data": "GGCCGAGGAGGAG|GGCC,GAG,GAG,GAG|507|1;AGCCGAGGAGGAG|AGCC,GAG,GAG,GAG|2|0;GGGCCGAGGAGGAG|GG,GCC,GAG,GAG,GAG|1|0"
    },
    {
@@ -555,7 +554,6 @@
     "vcf_start_0based": 5090617,
     "vcf_end_1based": 5090626,
     "total_allele_number": 510,
-    "total_unique_alleles": 2,
     "allele_data": "GAGGAGGAG|GAG,GAG,GAG|509|1;CGAGGAGGAG|C,GAG,GAG,GAG|1|0"
    }
   ]

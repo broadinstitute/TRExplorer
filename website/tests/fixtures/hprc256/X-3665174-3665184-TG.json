@@ -1,7 +1,7 @@
 {
  "locusId": "X-3665174-3665184-TG",
  "whyChosen": "chrX with hemizygous calls and methylation values",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-3665174-3665184-TG",
   "sampleIdsInCodeOrder": [
@@ -440,7 +440,6 @@
     "vcf_start_0based": 3665174,
     "vcf_end_1based": 3665184,
     "total_allele_number": 392,
-    "total_unique_alleles": 1,
     "allele_data": "TGTGTGTGTG|TG,TG,TG,TG,TG|392|1"
    }
   ]

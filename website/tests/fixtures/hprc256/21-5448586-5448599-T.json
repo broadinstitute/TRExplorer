@@ -1,7 +1,7 @@
 {
  "locusId": "21-5448586-5448599-T",
  "whyChosen": "One interval with no calls: allele sequences with count 0 and no row in any other table",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "21-5448586-5448599-T",
   "sampleIdsInCodeOrder": [
@@ -286,7 +286,6 @@
     "vcf_start_0based": 5448586,
     "vcf_end_1based": 5448599,
     "total_allele_number": 0,
-    "total_unique_alleles": 1,
     "allele_data": "TTTTTTTTTTTTT|T,T,T,T,T,T,T,T,T,T,T,T,T|0|1"
    }
   ]

@@ -1,7 +1,7 @@
 {
  "locusId": "21-7434398-7434409-A",
  "whyChosen": "LPS Mean is 10.625 before rounding: Python rounds the exact half to the even digit (10.62), where toFixed gives 10.63",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "21-7434398-7434409-A",
   "sampleIdsInCodeOrder": [
@@ -416,7 +416,6 @@
     "vcf_start_0based": 7434398,
     "vcf_end_1based": 7434409,
     "total_allele_number": 512,
-    "total_unique_alleles": 27,
     "allele_data": "AAAAAAAAAAA|A,A,A,A,A,A,A,A,A,A,A|101|1;AAAAAAAAATAAAA|A,A,A,A,A,A,A,A,A,T,A,A,A,A|98|0;AAAAAAAAAA|A,A,A,A,A,A,A,A,A,A|89|0;AAAAAAAAAAAA|A,A,A,A,A,A,A,A,A,A,A,A|34|0;AAAAAAAAAATAAAAA|A,A,A,A,A,A,A,A,A,A,T,A,A,A,A,A|31|0;AAAAAAAAAAATA|A,A,A,A,A,A,A,A,A,A,A,T,A|29|0;AAAAAAAAAAAAA|A,A,A,A,A,A,A,A,A,A,A,A,A|28|0;AAAAAAAAAAAAAA|A,A,A,A,A,A,A,A,A,A,A,A,A,A|26|0;AAAAAAAAAATAAAA|A,A,A,A,A,A,A,A,A,A,T,A,A,A,A|20|0;AAAAAAAAAAT|A,A,A,A,A,A,A,A,A,A,T|12|0;AAAAAAAAAAAAAAA|A,A,A,A,A,A,A,A,A,A,A,A,A,A,A|7|0;AAAAAAAAATAAAAA|A,A,A,A,A,A,A,A,A,T,A,A,A,A,A|7|0;AAAAAAAAAATA|A,A,A,A,A,A,A,A,A,A,T,A|5|0;AAAAAAAAATAAAAAA|A,A,A,A,A,A,A,A,A,T,A,A,A,A,A,A|5|0;AAAAAAAAATAAAAAAA|A,A,A,A,A,A,A,A,A,T,A,A,A,A,A,A,A|4|0;AAAAAAAAAAAT|A,A,A,A,A,A,A,A,A,A,A,T|3|0;AAAAAAAAA|A,A,A,A,A,A,A,A,A|2|0;AAAAAAAAAAAAAAAA|A,A,A,A,A,A,A,A,A,A,A,A,A,A,A,A|2|0;AAAAAAAAAT|A,A,A,A,A,A,A,A,A,T|1|0;AAAAAAAAATA|A,A,A,A,A,A,A,A,A,T,A|1|0;AAAAAAAAAATAA|A,A,A,A,A,A,A,A,A,A,T,A,A|1|0;AAAAAAAAATAAA|A,A,A,A,A,A,A,A,A,T,A,A,A|1|0;AAAAAAAATAAAA|A,A,A,A,A,A,A,A,T,A,A,A,A|1|0;AAAAAAAAAAATAA|A,A,A,A,A,A,A,A,A,A,A,T,A,A|1|0;AAAAAAAAAAAATAA|A,A,A,A,A,A,A,A,A,A,A,A,T,A,A|1|0;AAAAAAAAAAATAGA|A,A,A,A,A,A,A,A,A,A,A,T,A,G,A|1|0;AAAAAAAAAAATAAAAA|A,A,A,A,A,A,A,A,A,A,A,T,A,A,A,A,A|1|0"
    }
   ]

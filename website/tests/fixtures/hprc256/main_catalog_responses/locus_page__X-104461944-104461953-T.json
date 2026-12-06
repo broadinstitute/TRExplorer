@@ -1,7 +1,7 @@
 {
- "description": "The locus page of X-104461944-104461953-T. The 3 Asm305 columns were added to the query and its response on 2026-12-04 without querying the proxy, with the values of data-prep/assemblies/Asm305_data_for_each_locus_page/Asm305_motif_frequencies_by_locus.tsv.gz, which the live table's Asm305 columns are filled from. On 2026-12-05 the 46 Asm305 allele size columns the page reads were added the same way, with the values of Asm305_allele_size_histograms_and_statistics_by_locus.tsv.gz in that folder (copied from fixtures/asm305/), and AlleleFrequenciesFromT2TAssemblies was removed. On 2026-12-06 AoU2MidTotalLength_VariationClusterSpan and AoU2HighTotalLength_VariationClusterSpan were added the same way, with the live table's values (filled from data-prep/AoU_phase2_from_Danzi/AoU2MidTotalLength.per_locus.tsv.gz and AoU2HighTotalLength.per_locus.tsv.gz)",
+ "description": "The locus page of X-104461944-104461953-T",
  "pageUrl": "locus.html#locusId=X-104461944-104461953-T",
- "recordedAt": "2026-12-03T20:54:08Z",
+ "recordedAt": "2026-12-06T18:24:50Z",
  "queryDbExchanges": [
   {
    "requestBody": {

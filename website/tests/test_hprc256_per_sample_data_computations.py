@@ -1,11 +1,13 @@
 """Parity tests of the HPRC256 per-sample data module (website/utils_for_hprc256_per_sample_data.html).
 
 Each fixture in fixtures/hprc256/, written by data-prep/hprc-lps/write_HPRC256_page_test_fixtures.py, holds a LocusId's
-response from the HPRC256 locus lookup service and the rows the live HPRC256 tables hold for that LocusId, as the
-BigQuery proxy returns them. The tests load the generated locus.html once, answer the lookup service from the fixtures,
-and compare field by field the module's row for every chart kind at every interval (and with no interval, which means
-the narrowest interval that has a row) with the live table's row, and the module's allele sequences row with the
-decomposed alleles table's row. A table that has no row for an interval must get null from the module.
+response from the HPRC256 locus lookup service and its expected rows of each table, in the form the BigQuery proxy
+returned the rows of the former HPRC256 tables: those of the LPS, total length, purity and methylation tables come from
+reference TSVs, and those of the decomposed alleles table from the TRViz parquet shards (see that script). The tests
+load the generated locus.html once, answer the lookup service from the fixtures, and compare field by field the
+module's row for every chart kind at every interval (and with no interval, which means the narrowest interval that has
+a row) with the table's expected row, and the module's allele sequences row with the decomposed alleles table's
+expected row. A table that has no row for an interval must get null from the module.
 
 Not compared: the module's TRID field, which the tables lack, and the tables' ShortAllele* and HemiAllele* columns,
 which the module leaves out because the page reads those statistics from the main catalog row. For text fields, null
@@ -30,7 +32,7 @@ from browser_context_that_answers_requests_locally import get_host, open_browser
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "hprc256"
 FIXTURES = [json.loads(path.read_text()) for path in sorted(FIXTURES_DIR.glob("*.json"))]
 
-# The stratified-chart kinds (keys of HPRC256_STRATIFIED_CHARTS) whose rows come from each live table
+# The stratified-chart kinds (keys of HPRC256_STRATIFIED_CHARTS) whose expected rows come from each table
 CHART_KINDS_BY_TABLE = {
     "lps": ["allele", "biallelic"],
     "total_length": ["totalLengthAllele", "totalLengthBiallelic"],
@@ -133,8 +135,9 @@ def find_differences(label, module_row, table_row):
 
 
 @pytest.mark.parametrize("fixture", FIXTURES, ids=[fixture["locusId"] for fixture in FIXTURES])
-def test_module_rows_equal_the_live_table_rows(page_and_requests, fixture):
-    """The module's rows of a fixture LocusId equal the live tables' rows, at every interval and with no interval."""
+def test_module_rows_equal_the_expected_table_rows(page_and_requests, fixture):
+    """The module's rows of a fixture LocusId equal the fixture's expected rows of each table, at every interval and
+    with no interval."""
     page, requests = page_and_requests
     expected_rows_by_table = fixture["expectedRowsByTable"]
     service_intervals = [interval_data["interval"] for interval_data in fixture["serviceResponse"]["intervals"]]

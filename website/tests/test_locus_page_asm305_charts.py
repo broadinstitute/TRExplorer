@@ -30,7 +30,7 @@ from test_locus_page_asm305_allele_sequences import (  # noqa: F401 (open_locus_
     ASM305_SOURCE, assert_no_unexpected_or_escaped_requests_and_no_errors, open_locus_page,
     wait_for_allele_sequences_section)
 from test_locus_page_hprc256_sample_selection import (
-    ASM305_FIXTURES_BY_LOCUS_ID, CHRX_LOCUS_ID_WITH_HEMIZYGOUS_CALLS, EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE,
+    ASM305_FIXTURES_BY_LOCUS_ID, CHRX_LOCUS_ID_WITH_HEMIZYGOUS_CALLS, EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE,
     LOCUS_PAGE_CHARTS, MAX_COUNT_OF_A_SELECTABLE_BIN, build_genotype_cell_labeler, click_allele_sequences_row,
     click_data_point, fail_with_unanswered_requests_when_waiting_times_out, find_differences_between_chart_and_expected_value,
     find_expected_highlighted_allele_sequence_row_ids, find_sample, find_service_intervals, parse_samples_of_interval,
@@ -353,7 +353,7 @@ def test_asm305_allele_rows_holding_a_selected_genome_are_highlighted_and_select
     page, events = open_locus_page_and_wait_for_both_selections(
         open_locus_page,
         f"locus.html#locusId={EXAMPLE_LOCUS_ID}&alleleSource=asm305&asm305ssi={genome_id}"
-        f"&hprc256ssi={EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE}")
+        f"&hprc256ssi={EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE}")
     wait_for_allele_sequences_section(page, events, ASM305_SOURCE, EXAMPLE_LOCUS_ID)
     page.wait_for_function("() => document.querySelectorAll('#decomposed-alleles-table-container tr.hprc256-highlighted-allele-row').length > 0")
     table = read_allele_sequences_table(page)
@@ -374,15 +374,15 @@ def test_asm305_allele_rows_holding_a_selected_genome_are_highlighted_and_select
     assert read_asm305_selection(page)["selectedSampleIds"] == [holder]
     assert read_allele_sequences_table(page)["highlightedRowIds"] == find_expected_highlighted_allele_sequence_row_ids(
         EXAMPLE_LOCUS_ID, asm305_interval, [holder], ASM305_FIXTURES_BY_LOCUS_ID)
-    assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE]
+    assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
     url_hash = read_asm305_selection(page)["urlHash"]
-    assert f"asm305ssi={holder}" in url_hash and f"hprc256ssi={EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE}" in url_hash
+    assert f"asm305ssi={holder}" in url_hash and f"hprc256ssi={EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE}" in url_hash
     assert_no_unexpected_or_escaped_requests_and_no_errors(events)
 
 
 def test_the_hprc256_and_asm305_selections_are_separate(open_locus_page):
     """Selecting HPRC256 samples and Asm305 genomes keeps two separate selections, panels and URL parameters: the HPRC256
-    85-repeat bar selects and clears only the HPRC256 sample, the HPRC256 Allele Sequences rows are highlighted only for
+    70-repeat bar selects and clears only the HPRC256 sample, the HPRC256 Allele Sequences rows are highlighted only for
     HPRC256 samples, and each panel's Clear Selection button clears only its own selection."""
     genome_id = EXAMPLE_LOCUS_GENOME_WITH_THE_93_REPEAT_ALLELE
     page, events = open_locus_page_and_wait_for_both_selections(
@@ -390,17 +390,26 @@ def test_the_hprc256_and_asm305_selections_are_separate(open_locus_page):
     hprc256_rows_highlighted_without_an_hprc256_selection = read_allele_sequences_table(page)["highlightedRowIds"]
     assert hprc256_rows_highlighted_without_an_hprc256_selection == []
 
-    assert click_data_point(page, "allele", 85) == 1
-    assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE]
+    assert click_data_point(page, "allele", 70) == 1
+    assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
     assert read_asm305_selection(page)["selectedSampleIds"] == [genome_id]
-    assert read_highlighted_data_points(page, "allele") == [(85, 1)]
+    assert read_highlighted_data_points(page, "allele") == [(70, 1)]
     assert read_highlighted_data_points(page, "asm305Allele") == [(93, 1)]
-    assert [row[0] for row in read_selection(page)["panelRows"]] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE]
+    assert [row[0] for row in read_selection(page)["panelRows"]] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
     assert [row[0] for row in read_asm305_selection(page)["panelRows"]] == [genome_id]
+
+    # A second click on the bar, whose one sample is now exactly the HPRC256 selection, clears only that selection,
+    # and a third selects the sample again
+    click_data_point(page, "allele", 70)
+    assert read_selection(page)["selectedSampleIds"] == []
+    assert read_asm305_selection(page)["selectedSampleIds"] == [genome_id]
+    assert read_highlighted_data_points(page, "asm305Allele") == [(93, 1)]
+    click_data_point(page, "allele", 70)
+    assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
 
     page.click("#asm305-clear-selected-samples-button")
     assert read_asm305_selection(page)["selectedSampleIds"] == []
-    assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE]
+    assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
     url_hash = read_asm305_selection(page)["urlHash"]
     assert "asm305ssi" not in url_hash and "hprc256ssi" in url_hash
 
@@ -451,8 +460,8 @@ def test_the_earlier_asm305_answer_without_genomes_keeps_the_all_genomes_charts_
         reading = read_chart(page, chart_kind)
         assert reading["hasClickHandler"] and not reading["areDropdownsDisabled"], chart_kind
     if locus_id == EXAMPLE_LOCUS_ID:
-        assert click_data_point(page, "allele", 85) == 1
-        assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE]
+        assert click_data_point(page, "allele", 70) == 1
+        assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
     assert_no_unexpected_or_escaped_requests_and_no_errors(events)
 
 

@@ -1,7 +1,7 @@
 {
  "locusId": "X-91518724-91518739-TATT",
  "whyChosen": "Chosen at random (as above)",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-91518724-91518739-TATT",
   "sampleIdsInCodeOrder": [
@@ -416,7 +416,6 @@
     "vcf_start_0based": 91518724,
     "vcf_end_1based": 91518739,
     "total_allele_number": 393,
-    "total_unique_alleles": 1,
     "allele_data": "TATTTATTTATTTAT|TATT,TATT,TATT,TAT|393|1"
    }
   ]

@@ -1,7 +1,7 @@
 {
  "locusId": "21-46699956-46699983-GGGTTA",
  "whyChosen": "Two intervals with no calls at all: allele sequences with count 0 (one skipped) and no row in any other table",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "21-46699956-46699983-GGGTTA",
   "sampleIdsInCodeOrder": [
@@ -293,7 +293,6 @@
     "vcf_start_0based": 46699840,
     "vcf_end_1based": 46699984,
     "total_allele_number": 0,
-    "total_unique_alleles": 1,
     "allele_data": "GAGGGTGAGGGTGAGGGTGAGGGTGAGGGTTAGGGGTTAGGGTTAGGGTTAGGGTTAGGGTTAGGGTTAGGGTTAGGGTTAGGGTTAGGGTTAGGGTTAGGGTTAGGGTTAGGGTTGGGTTAGGGTTAGGGTTAGGGTTAGGGN||0|1|contains_invalid_bases"
    },
    {
@@ -303,7 +302,6 @@
     "vcf_start_0based": 46699956,
     "vcf_end_1based": 46699983,
     "total_allele_number": 0,
-    "total_unique_alleles": 1,
     "allele_data": "GGGTTAGGGTTAGGGTTAGGGTTAGGG|GGGTTA,GGGTTA,GGGTTA,GGGTTA,GGG|0|1"
    }
   ]

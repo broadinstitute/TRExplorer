@@ -1,7 +1,7 @@
 {
  "locusId": "21-20145185-20145194-TTC",
  "whyChosen": "Chosen at random (as above)",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "21-20145185-20145194-TTC",
   "sampleIdsInCodeOrder": [
@@ -440,7 +440,6 @@
     "vcf_start_0based": 20145185,
     "vcf_end_1based": 20145194,
     "total_allele_number": 512,
-    "total_unique_alleles": 1,
     "allele_data": "TTCTTCTTC|TTC,TTC,TTC|512|1"
    }
   ]

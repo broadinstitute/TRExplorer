@@ -1,7 +1,7 @@
 {
  "locusId": "X-25013529-25013565-NGC",
  "whyChosen": "Allele sequences that TRViz skipped (an N in the motif) among called alleles",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-25013529-25013565-NGC",
   "sampleIdsInCodeOrder": [
@@ -440,7 +440,6 @@
     "vcf_start_0based": 25013529,
     "vcf_end_1based": 25013565,
     "total_allele_number": 393,
-    "total_unique_alleles": 3,
     "allele_data": "GGCCGCGGCGGCCGCGGCCGCGGCTGCCGCGGCGGC||391|1|contains_invalid_bases;GGCCGCGGCGGCCCGCGGCCGCGGCTGCCGCGGCGGC||1|0|contains_invalid_bases;GGCCGCGGCGGCCGCGGCCCGCGGCTGCCGCGGCGGC||1|0|contains_invalid_bases"
    }
   ]

@@ -1,7 +1,7 @@
 {
  "locusId": "21-28940570-28940579-A",
  "whyChosen": "LPS Stdev is 0.125 before rounding (Python 0.12, toFixed 0.13), with methylation values",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "21-28940570-28940579-A",
   "sampleIdsInCodeOrder": [
@@ -440,7 +440,6 @@
     "vcf_start_0based": 28940570,
     "vcf_end_1based": 28940579,
     "total_allele_number": 512,
-    "total_unique_alleles": 4,
     "allele_data": "AAAAAAAAA|A,A,A,A,A,A,A,A,A|503|1;AAAAAAAA|A,A,A,A,A,A,A,A|4|0;AAAAAAAAAA|A,A,A,A,A,A,A,A,A,A|4|0;AAAAAAAAAC|A,A,A,A,A,A,A,A,A,C|1|0"
    }
   ]

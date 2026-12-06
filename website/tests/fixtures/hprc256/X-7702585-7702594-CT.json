@@ -1,7 +1,7 @@
 {
  "locusId": "X-7702585-7702594-CT",
  "whyChosen": "A variation cluster with more than one motif, plus a standalone interval with a few purity cells and no total-length row",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-7702585-7702594-CT",
   "sampleIdsInCodeOrder": [
@@ -499,7 +499,6 @@
     "vcf_start_0based": 7702585,
     "vcf_end_1based": 7702594,
     "total_allele_number": 393,
-    "total_unique_alleles": 3,
     "allele_data": "||391|0;CTCTCTCTCCTCTCTGTCTCCCTGT|CT,CT,CT,CT,C,CT,CT,CT,GT,CT,CC,CT,GT|2|0;CTCTCTCTC|CT,CT,CT,CT,C|0|1"
    },
    {
@@ -509,7 +508,6 @@
     "vcf_start_0based": 7702585,
     "vcf_end_1based": 7702607,
     "total_allele_number": 393,
-    "total_unique_alleles": 3,
     "allele_data": "CTCTCTCTCCTCTC|CT,CT,CT,CT,C,CT,CT,C|391|0;CTCTCTCTCCTCTCTGTCTCCCTGTCTCTCCTCTC|CT,CT,CT,CT,C,CT,CT,CT,GT,CT,CC,CT,GT,CT,CT,C,CT,CT,C|2|0;CTCTCTCTCCTCTCTGTCTCCC|CT,CT,CT,CT,C,CT,CT,CT,GT,CT,CCC|0|1"
    }
   ]

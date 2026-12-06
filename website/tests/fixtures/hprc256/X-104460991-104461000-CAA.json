@@ -1,7 +1,7 @@
 {
  "locusId": "X-104460991-104461000-CAA",
  "whyChosen": "chrX outside the pseudoautosomal regions: 119 male samples with one allele each",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-104460991-104461000-CAA",
   "sampleIdsInCodeOrder": [
@@ -416,7 +416,6 @@
     "vcf_start_0based": 104460991,
     "vcf_end_1based": 104461000,
     "total_allele_number": 393,
-    "total_unique_alleles": 1,
     "allele_data": "CAACAACAA|CAA,CAA,CAA|393|1"
    }
   ]

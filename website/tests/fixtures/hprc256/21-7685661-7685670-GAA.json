@@ -1,7 +1,7 @@
 {
  "locusId": "21-7685661-7685670-GAA",
  "whyChosen": "LPS Mean is 2.125 before rounding (Python 2.12, toFixed 2.13), with only 16 called alleles",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "21-7685661-7685670-GAA",
   "sampleIdsInCodeOrder": [
@@ -416,7 +416,6 @@
     "vcf_start_0based": 7685661,
     "vcf_end_1based": 7685670,
     "total_allele_number": 16,
-    "total_unique_alleles": 2,
     "allele_data": "GAAGAAGAG|GAA,GAA,GAG|14|0;GAAGAAGAA|GAA,GAA,GAA|2|1"
    }
   ]

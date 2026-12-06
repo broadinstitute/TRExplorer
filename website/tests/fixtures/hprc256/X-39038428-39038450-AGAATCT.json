@@ -1,7 +1,7 @@
 {
  "locusId": "X-39038428-39038450-AGAATCT",
  "whyChosen": "Chosen at random (as above)",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-39038428-39038450-AGAATCT",
   "sampleIdsInCodeOrder": [
@@ -440,7 +440,6 @@
     "vcf_start_0based": 39038428,
     "vcf_end_1based": 39038450,
     "total_allele_number": 393,
-    "total_unique_alleles": 1,
     "allele_data": "AGAATCTAGAATCTAGAATCTA|AGAATCT,AGAATCT,AGAATCTA|393|1"
    }
   ]

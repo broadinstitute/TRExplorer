@@ -97,21 +97,20 @@ DEFAULT_INPUT_DIR = Path(__file__).resolve().parent.parent / "hprc-lps_2026-05-1
 
 REFERENCE_TABLES = ["lps", "total_length", "purity", "methylation"]
 
-# The reference TSVs that the live tables were loaded from, including the LPS one made from the trgt-lps table.
-# write_HPRC256_page_test_fixtures.py uses them with the per-sample TSV made from the trgt-lps table, which the page-test
-# fixtures come from.
+# The per-sample TSV made from the strict-lps table, the default of this script and of
+# write_HPRC256_page_test_fixtures.py
+DEFAULT_PER_SAMPLE_TSV = DEFAULT_INPUT_DIR / "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz"
+
+# The default reference TSVs of this script and of write_HPRC256_page_test_fixtures.py: those listed in the module
+# docstring, whose LPS one was made from the strict-lps table, like the default per-sample TSV
 DEFAULT_REFERENCE_TSV_PATHS = {
-    "lps": DEFAULT_INPUT_DIR / "hprc-lps.unique_trids.per_locus_and_motif.by_population.by_sex.256_samples.tsv.gz",
+    "lps": DEFAULT_INPUT_DIR / (
+        "hprc-strict-lps.unique_trids.per_locus_and_motif.by_population.by_sex.256_samples.tsv.gz"),
     "total_length": DEFAULT_INPUT_DIR / (
         "hprc-total-allele-length.unique_trids.per_locus_and_motif.by_population.by_sex.256_samples.tsv.gz"),
     "purity": DEFAULT_INPUT_DIR / "trgt-hprc.allele_size_purity.stratified.by_population.by_sex.256_samples.tsv.gz",
     "methylation": DEFAULT_INPUT_DIR / "trgt-hprc.methylation.stratified.by_population.by_sex.256_samples.tsv.gz",
 }
-
-# This script's default LPS reference TSV: the one made from the strict-lps table, which its default per-sample TSV was
-# also made from
-DEFAULT_STRICT_LPS_REFERENCE_TSV = DEFAULT_INPUT_DIR / (
-    "hprc-strict-lps.unique_trids.per_locus_and_motif.by_population.by_sex.256_samples.tsv.gz")
 
 # Each reference TSV's (LocusId, Interval) columns, which are also its live table's clustering columns
 REFERENCE_KEY_COLUMNS = {
@@ -959,12 +958,10 @@ def print_report(per_sample_tsv_path, regions, chromosomes, reference_tsv_paths,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--per-sample-tsv", type=Path,
-                        default=DEFAULT_INPUT_DIR / (
-                            "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz"),
+    parser.add_argument("--per-sample-tsv", type=Path, default=DEFAULT_PER_SAMPLE_TSV,
                         help="The data file. Its row index (.tsv.gz replaced by .row_offsets.tsv.gz, with a .tbi) must "
                              "be next to it")
-    parser.add_argument("--lps-reference-tsv", type=Path, default=DEFAULT_STRICT_LPS_REFERENCE_TSV)
+    parser.add_argument("--lps-reference-tsv", type=Path, default=DEFAULT_REFERENCE_TSV_PATHS["lps"])
     parser.add_argument("--total-length-reference-tsv", type=Path, default=DEFAULT_REFERENCE_TSV_PATHS["total_length"])
     parser.add_argument("--purity-reference-tsv", type=Path, default=DEFAULT_REFERENCE_TSV_PATHS["purity"])
     parser.add_argument("--methylation-reference-tsv", type=Path, default=DEFAULT_REFERENCE_TSV_PATHS["methylation"])

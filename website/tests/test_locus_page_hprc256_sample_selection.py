@@ -9,8 +9,9 @@ fixtures in fixtures/asm305/). Any other request to cloudfunctions.net or run.ap
 page's own files and its CDN libraries and fonts are fetched; the site's analytics get an empty answer. Nothing reaches
 the live site.
 
-The expected chart values come from the per-locus fixtures' expectedRowsByTable: the rows the live HPRC256 tables hold
-for each interval, with one column per population and sex filter.
+The expected chart values come from the per-locus fixtures' expectedRowsByTable: each interval's reference TSV rows, in
+the form of the former HPRC256 tables' rows (see data-prep/hprc-lps/write_HPRC256_page_test_fixtures.py), with one
+column per population and sex filter.
 
 Run only this file:
     cd website/tests && python3 -m pytest test_locus_page_hprc256_sample_selection.py -q
@@ -71,9 +72,9 @@ RECORDED_RESPONSE_BODY_BY_REPLAY_KEY = {
 # A chrX locus outside the pseudoautosomal regions, whose male samples have one allele each
 CHRX_LOCUS_ID_WITH_HEMIZYGOUS_CALLS = "X-104461944-104461953-T"
 
-# The example locus's sample with the one 85-repeat LPS allele, and the sample that is alone in the total length
+# The example locus's sample with the one 70-repeat LPS allele, and the sample that is alone in the total length
 # genotype heatmap's 87-92 x 87-92 cell
-EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE = "HG00133"
+EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE = "HG00133"
 EXAMPLE_LOCUS_SAMPLE_IN_THE_87_92_TOTAL_LENGTH_CELL = "HG01969"
 
 POPULATIONS = ["AFR", "AMR", "EAS", "EUR", "SAS"]
@@ -892,27 +893,27 @@ def test_every_chart_for_every_population_and_sex_and_the_summary_table_equal_th
     assert_no_unexpected_requests_and_no_errors(events)
 
 
-def test_the_85_repeat_bar_selects_its_sample_and_highlights_its_cells_and_lists_its_allele_sequences(open_site_page):
-    """Clicking the example locus's 85-repeat LPS bar (count 1) selects its one sample, keeps it in the URL, highlights
+def test_the_70_repeat_bar_selects_its_sample_and_highlights_its_cells_and_lists_its_allele_sequences(open_site_page):
+    """Clicking the example locus's 70-repeat LPS bar (count 1) selects its one sample, keeps it in the URL, highlights
     that bar and the cells that hold the sample, and lists its allele sequences under the selected samples table."""
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID)
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
     interval = catalog_row["HPRC256_NarrowestInterval"]
     holders = [sample["sampleId"] for sample in parse_samples_of_interval(EXAMPLE_LOCUS_ID, interval)
-               if 85 in sample["lps"][0]]
-    assert holders == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE]
+               if 70 in sample["lps"][0]]
+    assert holders == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
 
-    assert click_data_point(page, "allele", 85) == 1
+    assert click_data_point(page, "allele", 70) == 1
     selection = read_selection(page)
     assert selection["selectedSampleIds"] == holders
     assert selection["pageStateValue"] == holders[0]
     assert f"hprc256ssi={holders[0]}" in selection["urlHash"]
     assert [row[0] for row in selection["panelRows"]] == holders
-    # The sample's LPS alleles and allele sequences are stored longer allele first ("85,9" and 431 bp, 47 bp); the panel
+    # The sample's LPS alleles and allele sequences are stored longer allele first ("70,9" and 431 bp, 47 bp); the panel
     # lists them shorter allele first, with each LPS value at the position of its own allele's length. Its total length
     # comes from the variation cluster interval
-    assert selection["panelRows"][0][3:6] == ["9, 85", "28, 104", "47, 431"]
-    assert read_highlighted_data_points(page, "allele") == [(85, 1)]
+    assert selection["panelRows"][0][3:6] == ["9, 70", "28, 104", "47, 431"]
+    assert read_highlighted_data_points(page, "allele") == [(70, 1)]
     assert read_highlighted_data_points(page, "biallelic"), "the sample's LPS genotype cell isn't highlighted"
     assert not find_highlighting_differences(page, EXAMPLE_LOCUS_ID, catalog_row, holders)
 
@@ -936,7 +937,7 @@ def test_the_85_repeat_bar_selects_its_sample_and_highlights_its_cells_and_lists
 
 def test_the_87_92_total_length_cell_selects_its_sample_and_lists_its_449_and_458_bp_allele_sequences(open_site_page):
     """Clicking the example locus's total length genotype cell 87-92 x 87-92 (count 1) replaces the selection (here the
-    sample of the 85-repeat LPS bar) with the cell's one sample, whose 449 and 458 bp allele sequences are listed under
+    sample of the 70-repeat LPS bar) with the cell's one sample, whose 449 and 458 bp allele sequences are listed under
     the selected samples table once the Allele Sequences table shows the variation cluster."""
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID)
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
@@ -946,8 +947,8 @@ def test_the_87_92_total_length_cell_selects_its_sample_and_lists_its_449_and_45
     short_allele, long_allele = sorted(sample["totalLength"][0])
     assert (find_label(long_allele), find_label(short_allele)) == ("87-92", "87-92")
 
-    assert click_data_point(page, "allele", 85) == 1
-    assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE]
+    assert click_data_point(page, "allele", 70) == 1
+    assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
 
     assert click_data_point(page, "totalLengthBiallelic", "87-92", "87-92") == 1
     selection = read_selection(page)
@@ -955,7 +956,7 @@ def test_the_87_92_total_length_cell_selects_its_sample_and_lists_its_449_and_45
     assert selection["pageStateValue"] == sample["sampleId"]
     assert [row[0] for row in selection["panelRows"]] == [sample["sampleId"]]
     assert f"hprc256ssi={sample['sampleId']}" in selection["urlHash"]
-    assert EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE not in selection["urlHash"]
+    assert EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE not in selection["urlHash"]
     assert read_highlighted_data_points(page, "totalLengthBiallelic") == [("87-92", "87-92", 1)]
     assert not find_highlighting_differences(page, EXAMPLE_LOCUS_ID, catalog_row, [sample["sampleId"]])
 
@@ -1003,7 +1004,7 @@ def test_clicking_an_allele_sequences_row_selects_its_sample_and_clicking_it_aga
 
 
 @pytest.mark.parametrize("chart_kind, x_label, y_label, sample_id", [
-    ("allele", 85, None, EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE),
+    ("allele", 70, None, EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE),
     ("totalLengthBiallelic", "87-92", "87-92", EXAMPLE_LOCUS_SAMPLE_IN_THE_87_92_TOTAL_LENGTH_CELL),
 ])
 def test_clicking_the_same_bar_or_cell_twice_clears_the_selection(open_site_page, chart_kind, x_label, y_label,
@@ -1051,13 +1052,13 @@ def test_clicking_a_bar_whose_samples_include_but_are_not_exactly_the_selection_
 def test_the_clear_selection_button_clears_the_selection_and_its_url_parameter(open_site_page):
     """The panel's Clear Selection button empties the selection, its URL parameter, the panel, the highlights and the
     notes."""
-    sample_ids = [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE, EXAMPLE_LOCUS_SAMPLE_IN_THE_87_92_TOTAL_LENGTH_CELL]
+    sample_ids = [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE, EXAMPLE_LOCUS_SAMPLE_IN_THE_87_92_TOTAL_LENGTH_CELL]
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID, f"&hprc256ssi={','.join(sample_ids)}")
     selection = read_selection(page)
     assert selection["selectedSampleIds"] == sample_ids
     assert len(selection["panelRows"]) == 2
     assert [row[0] for row in selection["alleleSequencesPanelRows"]] == [sample_ids[0]] * 2 + [sample_ids[1]] * 2
-    assert read_highlighted_data_points(page, "allele") == [(85, 1)]
+    assert read_highlighted_data_points(page, "allele") == [(70, 1)]
 
     page.click("#hprc256-clear-selected-samples-button")
     assert_selection_is_cleared(page)
@@ -1147,15 +1148,15 @@ def test_a_bar_that_shows_3_under_a_filter_but_holds_more_than_5_overall_is_clic
 
 def test_the_panel_lists_each_lps_value_at_the_position_of_its_own_allele(open_site_page):
     """The panel lists a sample's allele sequence lengths shortest first and its LPS values in that same allele order,
-    so a sample whose shorter allele has the larger LPS (HG00096 at the example locus) shows "16, 13", not "13, 16"."""
+    so a sample whose shorter allele has the larger LPS (HG00096 at the example locus) shows "16, 14", not "14, 16"."""
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID, "&hprc256ssi=HG00096")
     interval = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))["HPRC256_NarrowestInterval"]
     sample = find_sample(EXAMPLE_LOCUS_ID, interval, "HG00096")
-    assert list_lps_alleles_in_panel_order(EXAMPLE_LOCUS_ID, interval, sample) == [16, 13]
+    assert list_lps_alleles_in_panel_order(EXAMPLE_LOCUS_ID, interval, sample) == [16, 14]
 
     panel_row = read_selection(page)["panelRows"][0]
-    # The 83 bp allele has LPS 16 and the 116 bp allele LPS 13 (the variation cluster interval's lengths are 176, 210)
-    assert (panel_row[3], panel_row[5]) == ("16, 13", "83, 116")
+    # The 83 bp allele has LPS 16 and the 116 bp allele LPS 14 (the variation cluster interval's lengths are 176, 210)
+    assert (panel_row[3], panel_row[5]) == ("16, 14", "83, 116")
     assert_no_unexpected_requests_and_no_errors(events)
 
 
@@ -1183,7 +1184,7 @@ def test_the_panel_orders_alleles_of_equal_length_by_lps(open_site_page):
 def test_switching_intervals_keeps_the_selection(open_site_page):
     """Switching the charts' interval to the variation cluster and back keeps the selected sample, in the page state and
     the URL, and moves its highlights, the Allele Sequences table and the panel's values to the shown interval."""
-    sample_id = EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE
+    sample_id = EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID, f"&hprc256ssi={sample_id}")
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
     standalone_interval, variation_cluster_interval = find_service_intervals(EXAMPLE_LOCUS_ID)
@@ -1278,7 +1279,7 @@ def test_a_catalog_value_that_differs_from_the_per_sample_data_turns_off_only_th
         allele_size, count = first_item.split(":")
         catalog_row["HPRC256_AlleleHistogram"] = ",".join([f"{allele_size}:{int(count) + 1}", *other_items])
 
-    sample_id = EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE
+    sample_id = EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID, f"&hprc256ap=EUR&hprc256ssi={sample_id}",
                                    change_catalog_row=change_first_allele_count)
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
@@ -1310,7 +1311,7 @@ def test_opening_or_reloading_with_hprc256ssi_restores_the_selection(open_site_p
     and whose ids that aren't HPRC256 samples are ignored. Opening the page with it, and reloading the page, selects
     its samples."""
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
-    sample_ids = [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE, EXAMPLE_LOCUS_SAMPLE_IN_THE_87_92_TOTAL_LENGTH_CELL]
+    sample_ids = [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE, EXAMPLE_LOCUS_SAMPLE_IN_THE_87_92_TOTAL_LENGTH_CELL]
     page, events = open_locus_page(open_site_page, EXAMPLE_LOCUS_ID,
                                    f"&hprc256ssi={sample_ids[1].lower()},NOT_A_SAMPLE,{sample_ids[0].lower()}")
     for is_reloaded in [False, True]:
@@ -1321,7 +1322,7 @@ def test_opening_or_reloading_with_hprc256ssi_restores_the_selection(open_site_p
         selection = read_selection(page)
         assert selection["selectedSampleIds"] == sample_ids, f"reloaded: {is_reloaded}"
         assert [row[0] for row in selection["panelRows"]] == sample_ids
-        assert read_highlighted_data_points(page, "allele") == [(85, 1)]
+        assert read_highlighted_data_points(page, "allele") == [(70, 1)]
         assert ("87-92", "87-92", 1) in read_highlighted_data_points(page, "totalLengthBiallelic")
         assert not find_highlighting_differences(page, EXAMPLE_LOCUS_ID, catalog_row, sample_ids)
         table = read_allele_sequences_table(page)

@@ -23,7 +23,7 @@ import pytest
 from browser_context_that_answers_requests_locally import open_browser_context_that_answers_requests_locally
 from record_hprc256_locus_page_fixtures import EXAMPLE_LOCUS_ID
 from test_locus_page_hprc256_sample_selection import (
-    ASM305_FIXTURES_BY_LOCUS_ID, EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE, LOCUS_FIXTURES_BY_LOCUS_ID,
+    ASM305_FIXTURES_BY_LOCUS_ID, EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE, LOCUS_FIXTURES_BY_LOCUS_ID,
     MAX_COUNT_OF_A_SELECTABLE_BIN, PAGE_TEST_HELPERS_JS, answer_query_db_request_from_recordings,
     assert_no_unexpected_requests_and_no_errors, click_allele_sequences_row, click_data_point,
     fail_with_unanswered_requests_when_waiting_times_out, find_expected_highlighted_allele_sequence_row_ids,
@@ -485,9 +485,9 @@ def test_selected_hprc256_samples_never_highlight_asm305_rows(open_locus_page):
     and a click on any other Asm305 row selects nothing. Switching back to HPRC256 highlights the same HPRC256 rows as
     before."""
     standalone_interval = find_service_intervals(EXAMPLE_LOCUS_ID)[0]
-    # The sample with the 85-repeat LPS allele, whose bar holds only it, and a sample with a highlighted row on the
+    # The sample with the 70-repeat LPS allele, whose bar holds only it, and a sample with a highlighted row on the
     # table's first page
-    sample_ids = [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE]
+    sample_ids = [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
     sample_ids.append(find_sample_with_a_highlighted_allele_sequence_row_on_the_first_page(
         EXAMPLE_LOCUS_ID, standalone_interval, sample_ids))
     page, events = open_locus_page(f"locus.html#locusId={EXAMPLE_LOCUS_ID}&hprc256ssi={','.join(sample_ids)}")
@@ -510,7 +510,7 @@ def test_selected_hprc256_samples_never_highlight_asm305_rows(open_locus_page):
     selection = read_selection(page)
     assert sorted(selection["selectedSampleIds"]) == sorted(sample_ids)
     assert sorted(row[0] for row in selection["panelRows"]) == sorted(sample_ids)
-    assert (85, 1) in read_highlighted_data_points(page, "allele")
+    assert (70, 1) in read_highlighted_data_points(page, "allele")
 
     # The most common Asm305 allele, which isn't selectable
     assert asm305_allele_counts[section["rowIds"][0]] > MAX_COUNT_OF_A_SELECTABLE_BIN
@@ -522,14 +522,14 @@ def test_selected_hprc256_samples_never_highlight_asm305_rows(open_locus_page):
     wait_for_allele_sequences_section(page, events, HPRC256_SOURCE, EXAMPLE_LOCUS_ID)
     assert sorted(read_allele_sequences_table(page)["highlightedRowIds"]) == highlighted_hprc256_row_ids
 
-    # The charts still select samples while Asm305 is shown: the 85-repeat bar selects its one sample, and a second
+    # The charts still select samples while Asm305 is shown: the 70-repeat bar selects its one sample, and a second
     # click, now that its sample is exactly the selection, clears it
     choose_allele_sequences_source(page, ASM305_SOURCE)
     wait_for_allele_sequences_section(page, events, ASM305_SOURCE, EXAMPLE_LOCUS_ID)
-    click_data_point(page, "allele", 85)
-    assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE]
+    click_data_point(page, "allele", 70)
+    assert read_selection(page)["selectedSampleIds"] == [EXAMPLE_LOCUS_SAMPLE_WITH_THE_70_REPEAT_ALLELE]
     assert read_allele_sequences_table(page)["highlightedRowIds"] == []
-    click_data_point(page, "allele", 85)
+    click_data_point(page, "allele", 70)
     assert read_selection(page)["selectedSampleIds"] == []
     assert_no_unexpected_or_escaped_requests_and_no_errors(events)
 

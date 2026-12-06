@@ -1,7 +1,7 @@
 {
  "locusId": "X-115731659-115731668-TG",
  "whyChosen": "A single called allele",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-115731659-115731668-TG",
   "sampleIdsInCodeOrder": [
@@ -416,7 +416,6 @@
     "vcf_start_0based": 115731659,
     "vcf_end_1based": 115731668,
     "total_allele_number": 1,
-    "total_unique_alleles": 1,
     "allele_data": "TGTGTGTGT|TG,TG,TG,TG,T|1|1"
    }
   ]

@@ -1,7 +1,7 @@
 {
  "locusId": "X-145367790-145367807-T",
  "whyChosen": "Chosen at random (pandas sample, random_state 20261202, among loci under 25 kB with LPS calls)",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-145367790-145367807-T",
   "sampleIdsInCodeOrder": [
@@ -416,7 +416,6 @@
     "vcf_start_0based": 145367790,
     "vcf_end_1based": 145367807,
     "total_allele_number": 393,
-    "total_unique_alleles": 15,
     "allele_data": "TTCTTTTTTTTTTTTTT|T,T,C,T,T,T,T,T,T,T,T,T,T,T,T,T,T|254|0;TTTTTTTTTTTTTTTT|T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T|45|0;TTTTTTTTTTTTTTTTT|T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T|42|1;TTCTTTTTTTTTTTTTTT|T,T,C,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T|16|0;TTCTTTTTTTTTTTTT|T,T,C,T,T,T,T,T,T,T,T,T,T,T,T,T|12|0;TTCTTCTTTTTTTTTTTTTT|T,T,C,T,T,C,T,T,T,T,T,T,T,T,T,T,T,T,T,T|10|0;TTTTTTTTTTTTTTTTTT|T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T,T|3|0;TTCTTTTTTTTTTT|T,T,C,T,T,T,T,T,T,T,T,T,T,T|2|0;TTTTTTTTTTTTTTT|T,T,T,T,T,T,T,T,T,T,T,T,T,T,T|2|0;TTCTTCTTTTTTTTTTTTT|T,T,C,T,T,C,T,T,T,T,T,T,T,T,T,T,T,T,T|2|0;TTTTTTTT|T,T,T,T,T,T,T,T|1|0;TTTTTTTTTT|T,T,T,T,T,T,T,T,T,T|1|0;TTTTTTTTTTTTTT|T,T,T,T,T,T,T,T,T,T,T,T,T,T|1|0;TTCTTCTTCTTTTTTTTTTTTT|T,T,C,T,T,C,T,T,C,T,T,T,T,T,T,T,T,T,T,T,T,T|1|0;TTCTTCTTCTTCTTTTTTTTTTTTT|T,T,C,T,T,C,T,T,C,T,T,C,T,T,T,T,T,T,T,T,T,T,T,T,T|1|0"
    }
   ]

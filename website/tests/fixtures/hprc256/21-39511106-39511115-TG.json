@@ -1,7 +1,7 @@
 {
  "locusId": "21-39511106-39511115-TG",
  "whyChosen": "Chosen at random (as above); two intervals",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "21-39511106-39511115-TG",
   "sampleIdsInCodeOrder": [
@@ -545,7 +545,6 @@
     "vcf_start_0based": 39511097,
     "vcf_end_1based": 39511115,
     "total_allele_number": 512,
-    "total_unique_alleles": 2,
     "allele_data": "TTTTTTTTATGTGTGTGT|TTTTTTTTA,TG,TG,TG,TG,T|309|1;TTTTTTTATGTGTGTGT|TTTTTTTA,TG,TG,TG,TG,T|203|0"
    },
    {
@@ -555,7 +554,6 @@
     "vcf_start_0based": 39511106,
     "vcf_end_1based": 39511115,
     "total_allele_number": 512,
-    "total_unique_alleles": 2,
     "allele_data": "TGTGTGTGT|TG,TG,TG,TG,T|309|1;GTGTGTGT|G,TG,TG,TG,T|203|0"
    }
   ]

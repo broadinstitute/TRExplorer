@@ -1,7 +1,7 @@
 {
  "locusId": "X-11121-11131-ACC",
  "whyChosen": "chrX in the first pseudoautosomal region, where the male samples still have one allele each",
- "perSampleTsv": "chr21_and_X.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-11121-11131-ACC",
   "sampleIdsInCodeOrder": [
@@ -416,7 +416,6 @@
     "vcf_start_0based": 11121,
     "vcf_end_1based": 11131,
     "total_allele_number": 332,
-    "total_unique_alleles": 3,
     "allele_data": "ACCACCACCA|ACC,ACC,ACCA|328|1;ACACCACCA|AC,ACC,ACCA|2|0;ACCACCACCAT|ACC,ACC,ACC,AT|2|0"
    }
   ]
