@@ -4085,23 +4085,21 @@ gtag('config', 'G-6R8FPBQRFH');
     const HPRC256_DATASET_DESCRIPTION = 'based on TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC)'
     const HPRC256_TOTAL_LENGTH_DATASET_DESCRIPTION = 'based on the total allele lengths from TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC)'
     const TENK10K_DATASET_DESCRIPTION ='based on ExpansionHunter calls in 1,925 short-read genomes from the <a href=https://doi.org/10.1038/s41586-026-10438-2 target=_blank>TenK10K Phase 1 dataset</a>'
-    const ASM305_DATASET_DESCRIPTION = 'based on the allele sequences between the catalog locus coordinates in 305 diploid haplotype-resolved assemblies'
+    const ASM305_DATASET_DESCRIPTION = 'based on the allele sequences in 305 diploid haplotype-resolved assemblies'
     const ASM305_LPS_DESCRIPTION = "each allele's LPS is the longest run of exact copies of the catalog motif"
     const ASM305_TOTAL_LENGTH_DESCRIPTION = "using each allele's length divided by the motif length, rounded down"
-    // The Population dropdowns show population codes, and only Asm305 has the MID code
-    const ASM305_MID_POPULATION_NOTE = 'Population MID = Middle Eastern.'
 
     const ALLELE_FREQUENCY_CHART_SUBTITLES = {
         'HPRC256_AlleleHistogram': HPRC256_DATASET_DESCRIPTION,
         'HPRC256TotalLength_AlleleHistogram': HPRC256_TOTAL_LENGTH_DATASET_DESCRIPTION,
-        'Asm305_AlleleHistogram': `${ASM305_DATASET_DESCRIPTION}; ${ASM305_LPS_DESCRIPTION}. ${ASM305_MID_POPULATION_NOTE}`,
-        'Asm305TotalLength_AlleleHistogram': `${ASM305_DATASET_DESCRIPTION}, ${ASM305_TOTAL_LENGTH_DESCRIPTION}. ${ASM305_MID_POPULATION_NOTE}`,
+        'Asm305_AlleleHistogram': `${ASM305_DATASET_DESCRIPTION}; ${ASM305_LPS_DESCRIPTION}.`,
+        'Asm305TotalLength_AlleleHistogram': `${ASM305_DATASET_DESCRIPTION}, ${ASM305_TOTAL_LENGTH_DESCRIPTION}.`,
         'TenK10K_AlleleHistogram': TENK10K_DATASET_DESCRIPTION,
         'AlleleFrequenciesFromIllumina174k': 'based on ExpansionHunter calls in <a href=https://github.com/Illumina/RepeatCatalogs/blob/master/docs/str_diversity_1kg.md target=_blank>2,504 short-read genomes from 1kGP</a>',
         'HPRC256_BiallelicHistogram': HPRC256_DATASET_DESCRIPTION,
         'HPRC256TotalLength_BiallelicHistogram': HPRC256_TOTAL_LENGTH_DATASET_DESCRIPTION,
-        'Asm305_BiallelicHistogram': `${ASM305_DATASET_DESCRIPTION}; ${ASM305_LPS_DESCRIPTION}. ${ASM305_MID_POPULATION_NOTE}`,
-        'Asm305TotalLength_BiallelicHistogram': `${ASM305_DATASET_DESCRIPTION}, ${ASM305_TOTAL_LENGTH_DESCRIPTION}. ${ASM305_MID_POPULATION_NOTE}`,
+        'Asm305_BiallelicHistogram': `${ASM305_DATASET_DESCRIPTION}; ${ASM305_LPS_DESCRIPTION}.`,
+        'Asm305TotalLength_BiallelicHistogram': `${ASM305_DATASET_DESCRIPTION}, ${ASM305_TOTAL_LENGTH_DESCRIPTION}.`,
         'TenK10K_BiallelicHistogram': TENK10K_DATASET_DESCRIPTION,
         'HPRC256_AlleleSizeAndPurityDistribution': HPRC256_DATASET_DESCRIPTION,
         'HPRC256_AlleleSizeAndMethylationDistribution': HPRC256_DATASET_DESCRIPTION,
@@ -6278,7 +6276,7 @@ gtag('config', 'G-6R8FPBQRFH');
             // these are shown as < 0.01. Other scores keep the data's 3 decimals, since rounding to 2 would show a
             // score of 0.195 to 0.199 as 0.20, next to "Below 0.2".
             const scoreText = changeType
-                ? `${deltaScore.toFixed(3)} ${SPLICEAI_CHANGE_TYPE_NAMES[changeType]} (${changeType})`
+                ? `${deltaScore.toFixed(3)} ${SPLICEAI_CHANGE_TYPE_NAMES[changeType]}`
                 : '&lt; 0.01'
             const variant = getSpliceAISimulatedAlleleVariant(row, repeatCount)
             let scoreHtml = `${scoreText} *`  // the asterisk points to the footnote that says why there is no link
@@ -12763,7 +12761,7 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         const isOneName = uniqueNames.length === 1
         const listedNames = uniqueNames.slice(0, MAX_UNRECOGNIZED_NAMES_TO_LIST).join(', ')
             + (uniqueNames.length > MAX_UNRECOGNIZED_NAMES_TO_LIST ? `, and ${uniqueNames.length - MAX_UNRECOGNIZED_NAMES_TO_LIST} more` : '')
-        return `${isOneName ? 'Name' : 'Names'} not recognized: ${listedNames}. No locus in the catalog has ${isOneName ? 'this gene or transcript name or id' : 'these gene or transcript names or ids'}.`
+        return `${isOneName ? 'Name' : 'Names'} not recognized: ${listedNames}. No locus in the catalog has ${isOneName ? 'this gene or transcript name' : 'these gene or transcript names'}.`
     }
 
     // ===== Upload a TXT/TSV/BED panel of loci/regions and search them all at once =====
@@ -13381,7 +13379,8 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
             if (mySeq !== searchSeq) return
             $('#loading-container').hide()
             $('#search-results-plots-area').hide()
-            displayError('Error performing search: ' + error.message)
+            // The error box's heading already says "Error"
+            displayError(error.message)
         } finally {
             // The newer search, if any, resets these when it finishes
             if (mySeq === searchSeq) {

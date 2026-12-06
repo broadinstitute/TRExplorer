@@ -192,7 +192,7 @@ def test_the_four_asm305_charts_follow_the_matching_hprc256_charts_and_show_the_
         "Allele Frequencies (total length) from 305 diploid haplotype-resolved assemblies (Asm305)",
         "Genotype Heatmap (total length) from 305 diploid haplotype-resolved assemblies (Asm305)"]
     assert "longest run of exact copies of the catalog motif" in chart_by_column["Asm305_AlleleHistogram"]["subtitle"]
-    assert "MID = Middle Eastern" in chart_by_column["Asm305_AlleleHistogram"]["subtitle"]
+    assert "Middle Eastern" not in chart_by_column["Asm305_AlleleHistogram"]["subtitle"]
 
     # The reference allele is the hg38 sequence of the locus: its strict LPS for the LPS charts, and its length in whole
     # repeats for the total length charts

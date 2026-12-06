@@ -818,7 +818,8 @@
 
         } catch (error) {
             console.error('Error performing search:', error)
-            displayError('Error performing search: ' + error.message)
+            // The error box's heading already says "Error"
+            displayError(error.message)
         } finally {
             $('body').css('cursor', 'default')
         }

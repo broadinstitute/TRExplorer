@@ -2797,7 +2797,7 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         const isOneName = uniqueNames.length === 1
         const listedNames = uniqueNames.slice(0, MAX_UNRECOGNIZED_NAMES_TO_LIST).join(', ')
             + (uniqueNames.length > MAX_UNRECOGNIZED_NAMES_TO_LIST ? `, and ${uniqueNames.length - MAX_UNRECOGNIZED_NAMES_TO_LIST} more` : '')
-        return `${isOneName ? 'Name' : 'Names'} not recognized: ${listedNames}. No locus in the catalog has ${isOneName ? 'this gene or transcript name or id' : 'these gene or transcript names or ids'}.`
+        return `${isOneName ? 'Name' : 'Names'} not recognized: ${listedNames}. No locus in the catalog has ${isOneName ? 'this gene or transcript name' : 'these gene or transcript names'}.`
     }
 
     // ===== Upload a TXT/TSV/BED panel of loci/regions and search them all at once =====
@@ -3415,7 +3415,8 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
             if (mySeq !== searchSeq) return
             $('#loading-container').hide()
             $('#search-results-plots-area').hide()
-            displayError('Error performing search: ' + error.message)
+            // The error box's heading already says "Error"
+            displayError(error.message)
         } finally {
             // The newer search, if any, resets these when it finishes
             if (mySeq === searchSeq) {
