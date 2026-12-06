@@ -13,31 +13,12 @@
 <table class="ui very basic table" style="width: 100%; border: 0px !important; font-weight: 400 !important">
   <tbody class="ui table body">
         <tr class="ui table row" style="border: 0px !important;">
-          <td style="vertical-align: top; font-size: 1.1em;"><b>12/6/2026</b></td>
-          <td style="vertical-align: top; font-size: 1.1em;">
-            <ul>
-		<li><b>HPRC256:LPS</b> now uses each allele's longest run of exact copies of the catalog motif, counted using <a href="https://github.com/bw2/strict-lps" target="_blank">strict-lps</a>, instead of TRGT-LPS v0.11.0, which joined runs across interruptions at complex loci (for example, the median at TYMS was 20 before and is 7 now). This changed the HPRC256:LPS allele histograms of about 10% of loci.</li>
-              </ul>
-          </td>
-        </tr>
-        <tr class="ui table row" style="border: 0px !important;">
           <td style="vertical-align: top; font-size: 1.1em;"><b>12/5/2026</b></td>
           <td style="vertical-align: top; font-size: 1.1em;">
             <ul>
-		<li>Locus pages have new <b>Asm305</b> allele histograms and genotype heatmaps, for the LPS (the longest run of exact copies of the catalog motif) and for the total allele length, with Population and Sex dropdowns. Clicking a bar or cell with 5 or fewer genomes selects them: they're listed in a new <b>Selected Asm305 Genomes</b> panel and highlighted in the Asm305 allele sequences.</li>
-		<li>The locus page summary statistics tables have new <b>Asm305:LPS</b> and <b>Asm305:Length</b> rows.</li>
-		<li>Added <b>σ<sub>Asm305:LPS</sub></b> and <b>σ<sub>Asm305:Length</sub></b> search columns and polymorphism filters, hidden by default.</li>
-		<li>Removed the allele frequency chart of the 78 diploid T2T assemblies and the <b>σ<sub>T2T</sub></b> search column and filter.</li>
-              </ul>
-          </td>
-        </tr>
-        <tr class="ui table row" style="border: 0px !important;">
-          <td style="vertical-align: top; font-size: 1.1em;"><b>12/4/2026</b></td>
-          <td style="vertical-align: top; font-size: 1.1em;">
-            <ul>
-		<li>Added a third motif table to locus pages, <b>Source: Asm305</b>. It counts motifs in 305 diploid haplotype-resolved assemblies, using the same rules as the HPRC256 table.</li>
-		<li>The <b>Allele Sequences</b> section has a new Source dropdown that switches between the HPRC256 (TRGT) and Asm305 (assembly) allele sequences.</li>
-		<li>Added a <b>Motifs (Asm305)</b> search column, hidden by default. It can be added using the <i class="setting icon"></i> icon in the top-left above the search results table.</li>
+		<li>Added a new <b>Asm305</b> dataset of allele sequences from 305 diploid haplotype-resolved assemblies, which includes LPS and total length allele histograms and genotype heatmaps, summary statistics rows, a motif table. It also adds new search filters and the <b>σ<sub>Asm305:LPS</sub></b>, <b>σ<sub>Asm305:Length</sub></b> and <b>Motifs (Asm305)</b> results table columns (hidden by default).</li>
+		<li>Because TRGT-LPS v0.11.0 is a closed-source algorithm that joins pure runs across interruptions in difficult-to-replicate ways, <b>HPRC256:LPS</b> has been updated to use <a href="https://github.com/bw2/strict-lps" target="_blank">strict-lps</a>, which counts each allele's exact longest pure stretch, without attempting to account for sequencing errors the way that TRGT-LPS v0.11.0 does. This changed the <b>HPRC256:LPS</b> metrics for about 10% of loci.</li>
+		<li>Removed the <b>78 diploid T2T assemblies</b> dataset since it has been superseded by <b>Asm305</b>.</li>
               </ul>
           </td>
         </tr>
@@ -47,7 +28,7 @@
             <ul>
 		<li>Renamed the All of Us phase 1 dataset from <b>AoU1027</b> to <b>AoU1</b>.</li>
 		<li>Added population summary statistics from the <b>All of Us phase 2</b> long-read PacBio HiFi genomes as four new datasets: <b>AoU2Mid:LPS</b>, <b>AoU2Mid:Length</b> (11,150 mid-coverage genomes, depth ~11-23x), and <b>AoU2High:LPS</b>, <b>AoU2High:Length</b> (1,145 high-coverage genomes, depth ~28-40x). The LPS datasets are based on each allele's longest pure segment, while the Length datasets report each allele's total length, regardless of interruptions. Each dataset includes the <code>min</code>, <code>mode</code>, <code>median</code>, <code>99th percentile</code> and <code>max</code> allele size.</li>
-		<li>AoU2High now also provides the <code>99th percentile</code> and <code>max</code> of each sample's shorter allele, and of the male samples' alleles on chrX and chrY in order to support biallelic (ie. recessive) and hemizygous genotype comparisons.<br />These new columns can be viewed by clicking the <i class="setting icon"></i> icon in the top-left above the search results table, and used as polymorphism filters. Locus pages show all four new AoU2 datasets in the summary stats table. Also, the new columns can be used within custom search filters or downloaded using the Export feature.</li>
+		<li><b>AoU2High</b> now includes data on each sample's shorter allele, and the chrX/Y alleles in male samples in order to support biallelic (ie. recessive) and hemizygous genotype comparisons. These new columns can be viewed by clicking the <i class="setting icon"></i> icon in the top-left above the search results table, used as search filters, or downloaded using the Export feature.</li>
               </ul>
           </td>
         </tr>

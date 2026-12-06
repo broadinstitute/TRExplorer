@@ -347,7 +347,7 @@ gtag('config', 'G-6R8FPBQRFH');
     const HPRC256_TOTAL_LENGTH_DATASET_DESCRIPTION = 'based on the total allele lengths from TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC)'
     const TENK10K_DATASET_DESCRIPTION ='based on ExpansionHunter calls in 1,925 short-read genomes from the <a href=https://doi.org/10.1038/s41586-026-10438-2 target=_blank>TenK10K Phase 1 dataset</a>'
     const ASM305_DATASET_DESCRIPTION = 'based on the allele sequences in 305 diploid haplotype-resolved assemblies'
-    const ASM305_LPS_DESCRIPTION = "each allele's LPS is the longest run of exact copies of the catalog motif"
+    const ASM305_LPS_DESCRIPTION = "each allele's LPS is the longest pure stretch of the catalog motif"
     const ASM305_TOTAL_LENGTH_DESCRIPTION = "using each allele's length divided by the motif length, rounded down"
 
     const ALLELE_FREQUENCY_CHART_SUBTITLES = {
@@ -367,7 +367,7 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     const STDEV_HELP_TEXTS = {
-        'HPRC256_Stdev': `This is the standard deviation of the allele frequency distribution ${ALLELE_FREQUENCY_CHART_SUBTITLES['HPRC256_AlleleHistogram']}. Allele sizes are each allele's longest pure segment (LPS) [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>]: the longest run of exact copies of the catalog motif, counted using <a href="${STRICT_LPS_REPOSITORY_URL}" target="_blank">strict-lps</a>. <br />`,
+        'HPRC256_Stdev': `This is the standard deviation of the allele frequency distribution ${ALLELE_FREQUENCY_CHART_SUBTITLES['HPRC256_AlleleHistogram']}. Allele sizes are each allele's longest pure segment (LPS) [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>]: the longest pure stretch of the catalog motif, counted using <a href="${STRICT_LPS_REPOSITORY_URL}" target="_blank">strict-lps</a>. <br />`,
         'HPRC256TotalLength_Stdev': `This is the standard deviation of the allele frequency distribution ${HPRC256_DATASET_DESCRIPTION}, using the total length of each allele (the TRGT allele length divided by the motif length, rounded down) rather than its longest pure segment. For a locus in a variation cluster, it is the total length of the whole cluster. <br />`,
         'Asm305_Stdev': `This is the standard deviation of the allele frequency distribution ${ASM305_DATASET_DESCRIPTION} (Asm305), where ${ASM305_LPS_DESCRIPTION}. <br />`,
         'Asm305TotalLength_Stdev': `This is the standard deviation of the allele frequency distribution ${ASM305_DATASET_DESCRIPTION} (Asm305), ${ASM305_TOTAL_LENGTH_DESCRIPTION}, rather than its longest pure segment. <br />`,
@@ -1272,8 +1272,8 @@ gtag('config', 'G-6R8FPBQRFH');
     // The datasets of the summary statistics tables, in row order. A dataset's sampleNoun, if given, is what its
     // shorter-allele and hemizygous rows call a sample (by default "sample").
     const SUMMARY_STATS_DATASETS = [
-        { prefix: 'HPRC256_', name: 'HPRC256:LPS', measure: 'lps', description: `256 long-read PacBio samples (depth ~30x) from HPRC genotyped using TRGT; LPS = longest run of exact copies of the catalog motif, counted using <a href="${STRICT_LPS_REPOSITORY_URL}" target="_blank">strict-lps</a>` },
-        { prefix: 'Asm305_', name: 'Asm305:LPS', measure: 'lps', sampleNoun: 'genome', description: '305 diploid haplotype-resolved assemblies; LPS = longest run of exact copies of the catalog motif' },
+        { prefix: 'HPRC256_', name: 'HPRC256:LPS', measure: 'lps', description: `256 long-read PacBio samples (depth ~30x) from HPRC genotyped using TRGT; LPS = longest pure stretch of the catalog motif, counted using <a href="${STRICT_LPS_REPOSITORY_URL}" target="_blank">strict-lps</a>` },
+        { prefix: 'Asm305_', name: 'Asm305:LPS', measure: 'lps', sampleNoun: 'genome', description: '305 diploid haplotype-resolved assemblies; LPS = longest pure stretch of the catalog motif' },
         { prefix: 'HPRC256TotalLength_', name: 'HPRC256:Length', measure: 'totalLength', description: `${TOTAL_LENGTH_SUMMARY_DESCRIPTION} in 256 HPRC PacBio samples` },
         { prefix: 'Asm305TotalLength_', name: 'Asm305:Length', measure: 'totalLength', sampleNoun: 'genome', description: 'The length of each assembly allele divided by motif size in 305 diploid haplotype-resolved assemblies' },
         { prefix: 'AoU1_', name: 'AoU1:LPS', measure: 'lps', description: `1,027 long-read PacBio samples (depth ~7-10x) from AoU phase 1 genotyped using TRGT, ${AOU_LPS_COMPUTATION_DESCRIPTION}. ${AOU_LPS_SUMMARY_NOTE}` },
@@ -3524,7 +3524,7 @@ gtag('config', 'G-6R8FPBQRFH');
     const ALLELE_SIZE_DESCRIPTION_BY_STDEV_COLUMN = {
         'HPRC256_Stdev': LPS_OF_EACH_ALLELE,
         'HPRC256TotalLength_Stdev': 'the total length of each allele (or of the whole variation cluster if the locus is inside one)',
-        'Asm305_Stdev': 'the longest pure segment (LPS) of each allele, counted as the longest run of exact copies of the catalog motif',
+        'Asm305_Stdev': 'the longest pure segment (LPS) of each allele, counted as the longest pure stretch of the catalog motif',
         'Asm305TotalLength_Stdev': 'the length of each allele divided by the motif length, rounded down',
         'AoU1_Stdev': AOU_LPS_OF_MOTIF_MATCHING_ALLELES,
         ...Object.fromEntries(AOU2_DATASETS.map(dataset => [`${dataset.prefix}Stdev`,

@@ -66,7 +66,7 @@ HPRC256_TOTAL_LENGTH_DESCRIPTION = (
 # ../data-prep/assemblies/combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py
 ASM305_LPS_DESCRIPTION = (
     "Based on the allele sequences at this locus in 305 diploid haplotype-resolved assemblies (Asm305), using each "
-    "allele's longest pure segment (LPS): the longest run of exact copies of the catalog motif in its sequence. Each "
+    "allele's longest pure segment (LPS): the longest pure stretch of the catalog motif in its sequence. Each "
     "allele is the assembly sequence between the locus's start and end coordinates.")
 ASM305_TOTAL_LENGTH_DESCRIPTION = (
     "Based on the allele sequences at this locus in 305 diploid haplotype-resolved assemblies (Asm305), using each "

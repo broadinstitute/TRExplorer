@@ -191,7 +191,7 @@ def test_the_four_asm305_charts_follow_the_matching_hprc256_charts_and_show_the_
         "Genotype Heatmap (LPS) from 305 diploid haplotype-resolved assemblies (Asm305)",
         "Allele Frequencies (total length) from 305 diploid haplotype-resolved assemblies (Asm305)",
         "Genotype Heatmap (total length) from 305 diploid haplotype-resolved assemblies (Asm305)"]
-    assert "longest run of exact copies of the catalog motif" in chart_by_column["Asm305_AlleleHistogram"]["subtitle"]
+    assert "longest pure stretch of the catalog motif" in chart_by_column["Asm305_AlleleHistogram"]["subtitle"]
     assert "Middle Eastern" not in chart_by_column["Asm305_AlleleHistogram"]["subtitle"]
 
     # The reference allele is the hg38 sequence of the locus: its strict LPS for the LPS charts, and its length in whole
@@ -528,8 +528,8 @@ def test_the_summary_tables_have_asm305_rows_after_the_hprc256_rows(open_locus_p
                                                json.dumps([expected_values]))[0]
                 assert tables[allele_group][asm305_row_index]["cells"] == expected_cells, (locus_id, allele_group)
         lps_descriptions = {row["name"]: row["description"] for row in sections[1]["tables"][0]["rows"]}
-        assert lps_descriptions["Asm305:LPS"] == ("305 diploid haplotype-resolved assemblies; LPS = longest run of exact "
-                                                  "copies of the catalog motif")
+        assert lps_descriptions["Asm305:LPS"] == ("305 diploid haplotype-resolved assemblies; LPS = longest pure stretch "
+                                                  "of the catalog motif")
         shorter_allele_descriptions = {row["name"]: row["description"] for row in sections[1]["tables"][1]["rows"]}
         assert shorter_allele_descriptions["Asm305:LPS"] == "The longest pure segment of the shorter allele of each genome"
         assert_no_unexpected_or_escaped_requests_and_no_errors(events)
@@ -630,7 +630,7 @@ def test_the_sigma_asm305_search_columns_show_rank_coloring_and_ask_for_their_ra
         assert choice in column_lists["filterChoices"]
     assert [name for name in column_lists["searchColumns"] + column_lists["columnChooser"]
             + [value for choice in column_lists["filterChoices"] for value in choice] if "T2T" in name] == []
-    assert "longest run of exact copies of the catalog motif" in column_lists["helpText"]
+    assert "longest pure stretch of the catalog motif" in column_lists["helpText"]
     assert not state["pageErrors"], state["pageErrors"]
     assert not state["networkRequests"]["escaped"], state["networkRequests"]["escaped"]
 
