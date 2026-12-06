@@ -19,6 +19,8 @@ GROUP_ADDITIONAL_LAYERS2 = "Additional Layers #2"
 GROUP_GENE_ANNOTATIONS = "Gene Annotations"
 GROUP_POLYMORPHISM_HPRC256 = "Polymorphism (HPRC256:LPS)"
 GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH = "Polymorphism (HPRC256:Length)"
+GROUP_POLYMORPHISM_ASM305 = "Polymorphism (Asm305:LPS)"
+GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH = "Polymorphism (Asm305:Length)"
 GROUP_POLYMORPHISM_AOU1 = "Polymorphism (AoU1:LPS)"
 GROUP_POLYMORPHISM_AOU2_MID = "Polymorphism (AoU2Mid:LPS)"
 GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH = "Polymorphism (AoU2Mid:Length)"
@@ -30,12 +32,15 @@ GROUP_POLYMORPHISM_TENK10K = "Polymorphism (TenK10K)"
 # columns, and the sc-eTR fine-mapping and caQTL columns), grouped together so they're easy to find
 GROUP_COLUMNS_ADDED_2026_10 = "New Columns (10-11/2026)"
 
-# The export and custom filter dialogs show the column groups as boxes; each inner list is one row of boxes
+# The export and custom filter dialogs show the column groups as boxes; each inner list is one row of boxes, and a row
+# has room for 3 (website/styles_for_all_pages.html). The custom filter and plot column menus list the groups in this
+# order.
 GROUP_ROWS_IN_COLUMN_DIALOGS = [
     [GROUP_CORE, GROUP_ADDITIONAL_LAYERS, GROUP_ADDITIONAL_LAYERS2],
     [GROUP_COLUMNS_ADDED_2026_10, GROUP_GENE_ANNOTATIONS, GROUP_POLYMORPHISM_AOU1],
-    [GROUP_POLYMORPHISM_HPRC256, GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH, GROUP_POLYMORPHISM_TENK10K],
-    [GROUP_POLYMORPHISM_AOU2_MID, GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH],
+    [GROUP_POLYMORPHISM_HPRC256, GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH],
+    [GROUP_POLYMORPHISM_ASM305, GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH],
+    [GROUP_POLYMORPHISM_AOU2_MID, GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH, GROUP_POLYMORPHISM_TENK10K],
     [GROUP_POLYMORPHISM_AOU2_HIGH, GROUP_POLYMORPHISM_AOU2_HIGH_TOTAL_LENGTH],
 ]
 
@@ -56,6 +61,17 @@ HPRC256_TOTAL_LENGTH_DESCRIPTION = (
     "Based on TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC), using "
     "each allele's total length (the TRGT allele length divided by the motif length, rounded down) rather than its "
     "longest pure segment (LPS). For a locus in a variation cluster, the total length of the whole cluster is used.")
+
+# The two ways the Asm305 allele size columns measure an allele, from
+# ../data-prep/assemblies/combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py
+ASM305_LPS_DESCRIPTION = (
+    "Based on the allele sequences at this locus in 305 diploid haplotype-resolved assemblies (Asm305), using each "
+    "allele's longest pure segment (LPS): the longest run of exact copies of the catalog motif in its sequence. Each "
+    "allele is the assembly sequence between the locus's start and end coordinates.")
+ASM305_TOTAL_LENGTH_DESCRIPTION = (
+    "Based on the allele sequences at this locus in 305 diploid haplotype-resolved assemblies (Asm305), using each "
+    "allele's total length (the allele sequence's length divided by the motif length, rounded down) rather than its "
+    "longest pure segment (LPS). Each allele is the assembly sequence between the locus's start and end coordinates.")
 
 # The All of Us (AoU) phase 2 TRGT summary statistics shared by Danzi et al., in two coverage tiers, each measured both
 # by the longest pure segment (LPS) and by the total allele length. Reformatted by
@@ -144,30 +160,40 @@ def list_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max(
     ]
 
 
-def build_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max(column_prefix, dataset_label, group,
-                                                                                add_dataset_context):
-    """Returns the MAIN_BIGQUERY_TABLE_COLUMNS entries of
-    list_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max for one dataset.
+def build_exportable_column_entries_from_tuples(column_prefix, dataset_label, group, columns,
+                                                name_suffixes_of_columns_without_custom_filter):
+    """Returns the MAIN_BIGQUERY_TABLE_COLUMNS entries of one dataset's columns, which can all be exported.
+
+    The columns other than those in name_suffixes_of_columns_without_custom_filter can also be used in custom filters,
+    and a StdevRankByMotif column is plotted on a numerical axis.
 
     Args:
         column_prefix: prefix of the dataset's column names, e.g. "HPRC256_".
-        dataset_label: the dataset's label on the website, e.g. "HPRC256:LPS".
+        dataset_label: the dataset's label on the website, e.g. "HPRC256:LPS", which starts each display name.
         group: the column group of the export and custom filter dialogs.
-        add_dataset_context: function that returns a column's full description from its description without context.
+        columns: list of (BigQuery type, column name suffix, display name suffix, full description) tuples.
+        name_suffixes_of_columns_without_custom_filter: the column name suffixes of the columns that can be exported
+            but not used in custom filters.
 
     Returns:
         list of column dicts.
     """
-    return [{
-        "type": column_type,
-        "name": f"{column_prefix}{name_suffix}",
-        "description": add_dataset_context(description),
-        "displayName": f"{dataset_label} {display_name_suffix}",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": group,
-    } for column_type, name_suffix, display_name_suffix, description
-        in list_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max()]
+    result = []
+    for column_type, name_suffix, display_name_suffix, description in columns:
+        column = {
+            "type": column_type,
+            "name": f"{column_prefix}{name_suffix}",
+            "description": description,
+            "displayName": f"{dataset_label} {display_name_suffix}",
+            "allowExport": True,
+            "group": group,
+        }
+        if name_suffix not in name_suffixes_of_columns_without_custom_filter:
+            column["allowCustomFilter"] = True
+        if name_suffix == "StdevRankByMotif":
+            column["plotAxisType"] = PLOT_AXIS_TYPE_NUMERICAL
+        result.append(column)
+    return result
 
 
 def describe_aou_variation_cluster_span_column(dataset_label, has_any_motif_short_and_hemizygous_allele_columns=False):
@@ -255,23 +281,68 @@ def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description
                 *list_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max(
                     sizes_are_base_pair_lengths_in_repeats=True, short_allele_on_chrx_and_chry_is_the_male_allele=True),
             ]]
-    result = []
-    for column_type, name_suffix, display_name_suffix, description in columns:
-        column = {
-            "type": column_type,
-            "name": f"{column_prefix}{name_suffix}",
-            "description": description,
-            "displayName": f"{dataset_label} {display_name_suffix}",
-            "allowExport": True,
-            "group": group,
-        }
-        # As for AoU1, the total number of loci with the motif and the variation cluster span can be exported but not
-        # filtered on
-        column["allowCustomFilter"] = name_suffix not in ("StdevRankTotalNumberByMotif", "VariationClusterSpan")
-        if name_suffix == "StdevRankByMotif":
-            column["plotAxisType"] = PLOT_AXIS_TYPE_NUMERICAL
-        result.append(column)
-    return result
+    # As for AoU1, the total number of loci with the motif and the variation cluster span can be exported but not
+    # filtered on
+    return build_exportable_column_entries_from_tuples(column_prefix, dataset_label, group, columns,
+                                                       ("StdevRankTotalNumberByMotif", "VariationClusterSpan"))
+
+
+def build_allele_size_statistics_and_stdev_rank_columns(column_prefix, dataset_label, measure_description, group):
+    """Returns the MAIN_BIGQUERY_TABLE_COLUMNS entries of the allele size statistics of one allele size measure
+    (HPRC256TotalLength, or the Asm305 LPS or total length), followed by its standard deviation ranks.
+
+    The statistics come from the same converter as those of HPRC256 (str-analysis's
+    convert_multisample_LPS_table_to_allele_frequency_histograms.py), so they have the same names, order, types and
+    flags as HPRC256's, other than its interval, reference allele and methylation columns, which the callers add
+    themselves where they apply. The standard deviation ranks come last, as for HPRC256.
+
+    Args:
+        column_prefix: prefix of the column names, e.g. "HPRC256TotalLength_" or "Asm305_".
+        dataset_label: the measure's label on the website, e.g. "HPRC256:Length" or "Asm305:LPS".
+        measure_description: the description of the measure, e.g. HPRC256_TOTAL_LENGTH_DESCRIPTION or
+            ASM305_LPS_DESCRIPTION, which starts each description.
+        group: the column group of the export and custom filter dialogs.
+
+    Returns:
+        list of column dicts.
+    """
+    columns = [
+        ("STRING", "AlleleHistogram", "Allele Histogram", "Allele size histogram."),
+        ("STRING", "BiallelicHistogram", "Biallelic Histogram", "Biallelic genotype histogram."),
+        ("INTEGER", "MinAllele", "Min Allele", "Minimum allele size."),
+        ("INTEGER", "ModeAllele", "Mode Allele", "Mode (most common) allele size."),
+        ("FLOAT", "Stdev", "Stdev", "Standard deviation of allele sizes."),
+        ("FLOAT", "Median", "Median", "Median allele size."),
+        ("FLOAT", "99thPercentile", "99th Percentile", "99th percentile allele size."),
+        ("INTEGER", "MaxAllele", "Max Allele", "Maximum allele size."),
+        ("FLOAT", "ShortAllele99thPercentile", "Short Allele 99th Percentile",
+         "99th percentile of the shorter allele size per sample."),
+        ("INTEGER", "ShortAlleleMax", "Short Allele Max", "Maximum shorter allele size per sample."),
+        ("FLOAT", "HemiAllele99thPercentile", "Hemi Allele 99th Percentile",
+         "99th percentile allele size among male samples only, for loci on chrX or chrY (hemizygous calls). Null for "
+         "autosomal loci."),
+        ("INTEGER", "HemiAlleleMax", "Hemi Allele Max",
+         "Maximum allele size among male samples only, for loci on chrX or chrY (hemizygous calls). Null for autosomal "
+         "loci."),
+        *list_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max(),
+        ("INTEGER", "UniqueAlleleLengths", "Unique Allele Lengths", "Number of distinct allele sizes."),
+        ("INTEGER", "NumCalledAlleles", "Num Called", "Total number of called alleles."),
+        ("INTEGER", "StdevRankByMotif", "Stdev Rank",
+         "Rank of this locus by standard deviation among all loci with the same motif. Lower = more variable (rank 1 = "
+         "highest stdev)."),
+        ("INTEGER", "StdevRankTotalNumberByMotif", "Stdev Rank Total",
+         "Total number of loci with the same motif used for ranking."),
+        ("FLOAT", "StdevRankPercentile", "Stdev Rank Percentile",
+         "Fraction of loci with the same motif that have equal or lower stdev. Higher = more variable (99th percentile "
+         "= most polymorphic)."),
+    ]
+    # As for HPRC256 (LPS), the histograms and the total number of loci with the motif can be exported but not filtered
+    # on
+    return build_exportable_column_entries_from_tuples(
+        column_prefix, dataset_label, group,
+        [(column_type, name_suffix, display_name_suffix, f"{measure_description} {description}")
+         for column_type, name_suffix, display_name_suffix, description in columns],
+        ("AlleleHistogram", "BiallelicHistogram", "StdevRankTotalNumberByMotif"))
 
 
 SPLICEAI_SIMULATED_ALLELES_DESCRIPTION = (
@@ -742,13 +813,12 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "group": GROUP_ADDITIONAL_LAYERS,
     },
 
-    # T2T assemblies data
+    # T2T assemblies data: kept in the table, but no longer offered on the website
     {
         "type": "STRING",
         "name": "AlleleFrequenciesFromT2TAssemblies",
         "description": "Allele frequencies based on assembly-to-hg38 alignments of 78 diploid T2T assemblies.",
         "displayName": "T2T Allele Frequencies",
-        "allowExport": True,
         "group": GROUP_ADDITIONAL_LAYERS,
     },
     {
@@ -756,8 +826,6 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "name": "StdevFromT2TAssemblies",
         "description": "Standard deviation of the allele frequency distribution based on assembly-to-hg38 alignments of 78 diploid T2T assemblies.",
         "displayName": "T2T Stdev",
-        "allowCustomFilter": True,
-        "allowExport": True,
         "group": GROUP_ADDITIONAL_LAYERS,
     },
 
@@ -1003,9 +1071,13 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "allowExport": True,
         "group": GROUP_POLYMORPHISM_HPRC256,
     },
-    *build_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max(
+    *build_exportable_column_entries_from_tuples(
         "HPRC256_", "HPRC256:LPS", GROUP_POLYMORPHISM_HPRC256,
-        lambda description: f"{description} Based on the HPRC256 longest pure segment (LPS) calls."),
+        [(column_type, name_suffix, display_name_suffix,
+          f"{description} Based on the HPRC256 longest pure segment (LPS) calls.")
+         for column_type, name_suffix, display_name_suffix, description
+         in list_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max()],
+        name_suffixes_of_columns_without_custom_filter=()),
     {
         "type": "INTEGER",
         "name": "HPRC256_UniqueAlleleLengths",
@@ -1099,160 +1171,9 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
 
     # HPRC256 data based on each allele's total length instead of its longest pure segment, from
     # ../data-prep/generate_total_allele_length_tables.sh
-    {
-        "type": "STRING",
-        "name": "HPRC256TotalLength_AlleleHistogram",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Allele size histogram.",
-        "displayName": "HPRC256:Length Allele Histogram",
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "STRING",
-        "name": "HPRC256TotalLength_BiallelicHistogram",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Biallelic genotype histogram.",
-        "displayName": "HPRC256:Length Biallelic Histogram",
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "INTEGER",
-        "name": "HPRC256TotalLength_MinAllele",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Minimum allele size.",
-        "displayName": "HPRC256:Length Min Allele",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "INTEGER",
-        "name": "HPRC256TotalLength_ModeAllele",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Mode (most common) allele size.",
-        "displayName": "HPRC256:Length Mode Allele",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "FLOAT",
-        "name": "HPRC256TotalLength_Stdev",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Standard deviation of allele sizes.",
-        "displayName": "HPRC256:Length Stdev",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "FLOAT",
-        "name": "HPRC256TotalLength_Median",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Median allele size.",
-        "displayName": "HPRC256:Length Median",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "FLOAT",
-        "name": "HPRC256TotalLength_99thPercentile",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " 99th percentile allele size.",
-        "displayName": "HPRC256:Length 99th Percentile",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "INTEGER",
-        "name": "HPRC256TotalLength_MaxAllele",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Maximum allele size.",
-        "displayName": "HPRC256:Length Max Allele",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "FLOAT",
-        "name": "HPRC256TotalLength_ShortAllele99thPercentile",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " 99th percentile of the shorter allele size per sample.",
-        "displayName": "HPRC256:Length Short Allele 99th Percentile",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "INTEGER",
-        "name": "HPRC256TotalLength_ShortAlleleMax",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Maximum shorter allele size per sample.",
-        "displayName": "HPRC256:Length Short Allele Max",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "FLOAT",
-        "name": "HPRC256TotalLength_HemiAllele99thPercentile",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " 99th percentile allele size among male samples only, for loci on chrX or chrY (hemizygous calls). Null for autosomal loci.",
-        "displayName": "HPRC256:Length Hemi Allele 99th Percentile",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "INTEGER",
-        "name": "HPRC256TotalLength_HemiAlleleMax",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Maximum allele size among male samples only, for loci on chrX or chrY (hemizygous calls). Null for autosomal loci.",
-        "displayName": "HPRC256:Length Hemi Allele Max",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    *build_short_and_hemizygous_allele_columns_other_than_99th_percentile_and_max(
-        "HPRC256TotalLength_", "HPRC256:Length", GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-        lambda description: f"{HPRC256_TOTAL_LENGTH_DESCRIPTION} {description}"),
-    {
-        "type": "INTEGER",
-        "name": "HPRC256TotalLength_UniqueAlleleLengths",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Number of distinct allele sizes.",
-        "displayName": "HPRC256:Length Unique Allele Lengths",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "INTEGER",
-        "name": "HPRC256TotalLength_NumCalledAlleles",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Total number of called alleles.",
-        "displayName": "HPRC256:Length Num Called",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "INTEGER",
-        "name": "HPRC256TotalLength_StdevRankByMotif",
-        "plotAxisType": PLOT_AXIS_TYPE_NUMERICAL,
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Rank of this locus by standard deviation among all loci with the same motif. Lower = more variable (rank 1 = highest stdev).",
-        "displayName": "HPRC256:Length Stdev Rank",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "INTEGER",
-        "name": "HPRC256TotalLength_StdevRankTotalNumberByMotif",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Total number of loci with the same motif used for ranking.",
-        "displayName": "HPRC256:Length Stdev Rank Total",
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
-    {
-        "type": "FLOAT",
-        "name": "HPRC256TotalLength_StdevRankPercentile",
-        "description": HPRC256_TOTAL_LENGTH_DESCRIPTION + " Fraction of loci with the same motif that have equal or lower stdev. Higher = more variable (99th percentile = most polymorphic).",
-        "displayName": "HPRC256:Length Stdev Rank Percentile",
-        "allowCustomFilter": True,
-        "allowExport": True,
-        "group": GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH,
-    },
+    *build_allele_size_statistics_and_stdev_rank_columns("HPRC256TotalLength_", "HPRC256:Length",
+                                                         HPRC256_TOTAL_LENGTH_DESCRIPTION,
+                                                         GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH),
     {
         "type": "STRING",
         "name": "HPRC256TotalLength_Interval",
@@ -1507,6 +1428,14 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "allowExport": True,
         "group": GROUP_ADDITIONAL_LAYERS2,
     },
+    # Asm305 allele size statistics, from the same script as the Asm305 motif counts, and the standard deviations' ranks
+    # among the loci with the same motif, which bigquery_loader_utils.parse_asm305_allele_size_histograms_and_statistics_tsv
+    # computes
+    *build_allele_size_statistics_and_stdev_rank_columns("Asm305_", "Asm305:LPS", ASM305_LPS_DESCRIPTION,
+                                                         GROUP_POLYMORPHISM_ASM305),
+    *build_allele_size_statistics_and_stdev_rank_columns("Asm305TotalLength_", "Asm305:Length",
+                                                         ASM305_TOTAL_LENGTH_DESCRIPTION,
+                                                         GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH),
     {
         "type": "INTEGER",
         "name": "IncludeInVamosCatalog",
@@ -1916,10 +1845,29 @@ HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES = [
 
 # The Asm305 motif frequency columns, which bigquery_loader_utils.parse_asm305_motif_frequencies_tsv reads from the TSV
 # written by ../data-prep/assemblies/combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py,
-# for load_bigquery_main_table.py and for add_or_update_asm305_motif_frequencies_columns_in_catalog_table.py, which
-# fills them in an existing table
+# for load_bigquery_main_table.py and for add_or_update_asm305_columns_in_catalog_table.py, which fills them in an
+# existing table
 ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES = [
     "Asm305_MotifFrequencies", "Asm305_NumUniqueMotifs", "Asm305_NumHaplotypesCountedInMotifFrequencies"]
+
+# The rank of each Asm305 standard deviation among the loci with the same motif, which the website needs to color a
+# standard deviation and show its rank. The allele size histograms and statistics TSV doesn't have them:
+# bigquery_loader_utils.parse_asm305_allele_size_histograms_and_statistics_tsv computes them from its Asm305_Stdev and
+# Asm305TotalLength_Stdev values, the way load_bigquery_main_table.py ranks the HPRC256 ones.
+ASM305_STDEV_RANK_COLUMN_NAMES = [
+    "Asm305_StdevRankByMotif", "Asm305_StdevRankTotalNumberByMotif", "Asm305_StdevRankPercentile",
+    "Asm305TotalLength_StdevRankByMotif", "Asm305TotalLength_StdevRankTotalNumberByMotif",
+    "Asm305TotalLength_StdevRankPercentile"]
+
+# The 48 Asm305 allele size statistics columns (24 for the LPS, then 24 for the total length, in the order of
+# build_allele_size_statistics_and_stdev_rank_columns, which is also the TSV's), which
+# bigquery_loader_utils.parse_asm305_allele_size_histograms_and_statistics_tsv reads from the allele size histograms
+# and statistics TSV written by the same script, for load_bigquery_main_table.py and for
+# add_or_update_asm305_columns_in_catalog_table.py, which fills them in an existing table
+ASM305_ALLELE_SIZE_COLUMN_NAMES = [
+    c["name"] for c in MAIN_BIGQUERY_TABLE_COLUMNS
+    if c["name"].startswith(("Asm305_", "Asm305TotalLength_"))
+    and c["name"] not in ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES + ASM305_STDEV_RANK_COLUMN_NAMES]
 
 # The HPRC256 columns that add_or_update_hprc256_reference_lps_and_methylation_interval_columns_in_catalog_table.py
 # fills in an existing table

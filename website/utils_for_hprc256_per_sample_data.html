@@ -2,10 +2,21 @@
     /** --------- START of utils for HPRC256 per-sample data  ---------- */
 
     // The service that returns a locus's HPRC256 per-sample values and allele sequences, one set per TRGT interval. With
-    // source=asm305 (ASM305_LOOKUP_SERVICE_SOURCE) it returns the locus's allele sequences in Asm305 instead, the
-    // haplotype-resolved assemblies of 305 genomes, as one interval (the locus itself) with no per-sample entries.
+    // source=asm305 (ASM305_LOOKUP_SERVICE_SOURCE) it returns the locus's per-genome values and allele sequences in
+    // Asm305 instead, the haplotype-resolved assemblies of 305 genomes, as one interval (the locus itself). An older
+    // version of the service answers source=asm305 with no genomes (an empty sampleIdsInCodeOrder and empty per-sample
+    // entries), for which the locus page turns off the Asm305 Population and Sex views and genome selection.
     const HPRC256_LOCUS_LOOKUP_SERVICE_URL = 'https://hprc256-locus-lookup-422849809944.us-central1.run.app'
     const ASM305_LOOKUP_SERVICE_SOURCE = 'asm305'
+
+    // The populations of the samples in each dataset's per-sample entries, in the order the Population dropdowns list
+    // them. Asm305 adds MID (Middle Eastern), the population of its 51 APR genomes and KSA001.
+    const HPRC256_POPULATIONS = ['AFR', 'AMR', 'EAS', 'EUR', 'SAS']
+    const ASM305_POPULATIONS = [...HPRC256_POPULATIONS, 'MID']
+
+    // The populations of the samples in the lookup service's answer for a source parameter ('' for HPRC256)
+    const listPopulationsOfLookupServiceSource = (lookupServiceSource) =>
+        lookupServiceSource === ASM305_LOOKUP_SERVICE_SOURCE ? ASM305_POPULATIONS : HPRC256_POPULATIONS
 
     // The promise of each locus's data from the lookup service, by the service's source parameter ('' for none, which
     // gives the HPRC256 data) and LocusId, so that the charts, the summary table and the allele sequences of a locus
@@ -24,6 +35,10 @@
         totalLengthBiallelic: {perSampleField: 'totalLength'},
         purity:               {perSampleField: 'purityCells', distributionColumn: 'AlleleSizeAndPurityDistribution'},
         methylation:          {perSampleField: 'methylationCells', distributionColumn: 'AlleleSizeAndMethylationDistribution'},
+        asm305Allele:               {perSampleField: 'lps'},
+        asm305Biallelic:            {perSampleField: 'lps'},
+        asm305TotalLengthAllele:    {perSampleField: 'totalLength'},
+        asm305TotalLengthBiallelic: {perSampleField: 'totalLength'},
     }
 
     // numpy reduces an array in blocks of its buffer size (8192 elements), summing each block pairwise and adding the
@@ -122,13 +137,14 @@
     // decimals like Python's round(value, 2)
     const formatDecimalLikePython = (value) => Number.isInteger(value) ? value : roundToTwoDecimalsLikePython(value)
 
-    // The labels of the 17 strata that the Population and Sex dropdowns select (see HPRC256_STRATUM_FROM_SELECTION):
-    // each population, each sex, and each population and sex together
-    const listHprc256StratumLabels = () => [
-        ...HPRC256_POPULATIONS,
+    // The labels of the strata that the Population and Sex dropdowns select (see HPRC256_STRATUM_FROM_SELECTION) for
+    // samples of the given populations: each population, each sex, and each population and sex together (17 for the 5
+    // HPRC256 populations)
+    const listHprc256StratumLabels = (populations) => [
+        ...populations,
         'female',
         'male',
-        ...HPRC256_POPULATIONS.flatMap(population => [`${population}_female`, `${population}_male`]),
+        ...populations.flatMap(population => [`${population}_female`, `${population}_male`]),
     ]
 
     // The strata a sample counts toward: its population and sex together, its population, and its sex
@@ -137,25 +153,28 @@
     // Parses one interval's per-sample entries: one entry per sample, in code order, joined by ";", each entry
     // "code|population|sex|lps|total_length|allele_sequence_row_ids|purity|methylation", for example
     // "3f|AMR|XY|15,85|17,89|3,0|17/0.92,89/0.4|17/0.1,89/0.12". The code is the sample's position in
-    // sampleIdsInCodeOrder as 2 lowercase hex digits, sex is XX or XY, and purity and methylation are
-    // "repeatCount/value" cells joined by ",". An Asm305 response has no samples and an empty string here.
-    const parseHprc256PerSampleEntries = (perSampleEntriesString, sampleIdsInCodeOrder) => {
+    // sampleIdsInCodeOrder in lowercase hex digits, as many as the last position needs (2 for the 256 HPRC256 samples,
+    // 3 for the 305 Asm305 genomes), population is one of the given populations, sex is XX or XY, and purity and
+    // methylation are "repeatCount/value" cells joined by "," (always empty for Asm305). An answer with no samples (the
+    // Asm305 answer before the service listed its genomes) has an empty string here.
+    const parseHprc256PerSampleEntries = (perSampleEntriesString, sampleIdsInCodeOrder, populations) => {
         if (perSampleEntriesString === '' && sampleIdsInCodeOrder.length === 0) return []
         const entries = perSampleEntriesString.split(';')
         if (entries.length !== sampleIdsInCodeOrder.length) {
-            throw new Error(`Expected ${sampleIdsInCodeOrder.length} HPRC256 sample entries, found ${entries.length}`)
+            throw new Error(`Expected ${sampleIdsInCodeOrder.length} per-sample entries, found ${entries.length}`)
         }
+        const numCodeDigits = (sampleIdsInCodeOrder.length - 1).toString(16).length
         return entries.map((entry, sampleIndex) => {
             const fields = entry.split('|')
             if (fields.length !== 8) {
-                throw new Error(`Expected 8 fields in the HPRC256 sample entry "${entry}", found ${fields.length}`)
+                throw new Error(`Expected 8 fields in the per-sample entry "${entry}", found ${fields.length}`)
             }
             const [code, population, karyotype, lps, totalLength, alleleSequenceRowIds, purity, methylation] = fields
-            if (code !== sampleIndex.toString(16).padStart(2, '0')) {
-                throw new Error(`HPRC256 sample entry #${sampleIndex} has the code "${code}"`)
+            if (code !== sampleIndex.toString(16).padStart(numCodeDigits, '0')) {
+                throw new Error(`Per-sample entry #${sampleIndex} has the code "${code}"`)
             }
-            if (!HPRC256_POPULATIONS.includes(population) || (karyotype !== 'XX' && karyotype !== 'XY')) {
-                throw new Error(`Unexpected population or sex in the HPRC256 sample entry "${entry}"`)
+            if (!populations.includes(population) || (karyotype !== 'XX' && karyotype !== 'XY')) {
+                throw new Error(`Unexpected population or sex in the per-sample entry "${entry}"`)
             }
             return {
                 code,
@@ -171,9 +190,10 @@
         })
     }
 
-    // Parses the lookup service's response for a locus (HPRC256 or Asm305) into {locusId, sampleIdsInCodeOrder,
-    // intervals}, with each interval's samples parsed, or null when the locus has no intervals
-    const parseHprc256LocusLookupServiceResponse = (response, locusId) => {
+    // Parses the lookup service's response for a locus (HPRC256 or Asm305), whose samples are of the given populations,
+    // into {locusId, sampleIdsInCodeOrder, populations, intervals}, with each interval's samples parsed, or null when
+    // the locus has no intervals
+    const parseHprc256LocusLookupServiceResponse = (response, locusId, populations) => {
         if (response.locusId !== locusId) {
             throw new Error(`The HPRC256 locus lookup service returned data for ${response.locusId} instead of ${locusId}`)
         }
@@ -181,6 +201,7 @@
         return {
             locusId,
             sampleIdsInCodeOrder: response.sampleIdsInCodeOrder,
+            populations,
             intervals: response.intervals.map(intervalData => {
                 const intervalMatch = /^([^:]+):(\d+)-(\d+)$/.exec(intervalData.interval)
                 if (!intervalMatch) {
@@ -194,14 +215,16 @@
                     vcfStart0based: parseInt(intervalMatch[2], 10),
                     vcfEnd1based: parseInt(intervalMatch[3], 10),
                     uniqueAllelesString: intervalData.uniqueAlleles,
-                    samples: parseHprc256PerSampleEntries(intervalData.perSampleEntries, response.sampleIdsInCodeOrder),
+                    samples: parseHprc256PerSampleEntries(
+                        intervalData.perSampleEntries, response.sampleIdsInCodeOrder, populations),
                 }
             }),
         }
     }
 
     // Fetches a locus's data from the lookup service, with the given source parameter ('' sends none). Returns a
-    // promise of null when the locus has no intervals, or else of {locusId, sampleIdsInCodeOrder, intervals}, where
+    // promise of null when the locus has no intervals, or else of {locusId, sampleIdsInCodeOrder, populations,
+    // intervals}, where populations are those the samples can have (see listPopulationsOfLookupServiceSource),
     // intervals are narrowest first, each {interval, vc, trid, chrom, vcfStart0based, vcfEnd1based, uniqueAllelesString,
     // samples}, and samples are in code order, each {code, sampleId, population, sex, lps, totalLength,
     // alleleSequenceRowIds, purityCells, methylationCells}. The promise rejects when the service doesn't answer with
@@ -224,7 +247,8 @@
             if (responseJson.errors && responseJson.errors.length > 0) {
                 throw new Error(`The HPRC256 locus lookup service reported errors for ${requestDescription}: ${responseJson.errors.join('; ')}`)
             }
-            return parseHprc256LocusLookupServiceResponse(responseJson, locusId)
+            return parseHprc256LocusLookupServiceResponse(
+                responseJson, locusId, listPopulationsOfLookupServiceSource(lookupServiceSource))
         })()
         LOOKUP_SERVICE_LOCUS_DATA_PROMISE_BY_SOURCE_AND_LOCUS_ID.set(cacheKey, locusDataPromise)
         locusDataPromise.catch(() => {
@@ -238,8 +262,9 @@
     // Fetches a locus's HPRC256 per-sample data from the lookup service (see fetchLocusDataFromLookupService)
     const fetchHprc256LocusDataFromLookupService = (locusId) => fetchLocusDataFromLookupService(locusId, '')
 
-    // Fetches a locus's Asm305 allele sequences from the lookup service (see fetchLocusDataFromLookupService): null, or
-    // one interval, the locus itself, whose samples are []
+    // Fetches a locus's Asm305 per-genome data and allele sequences from the lookup service (see
+    // fetchLocusDataFromLookupService): null, or one interval, the locus itself, whose samples are the 305 genomes, or
+    // [] in the service's answer from before it listed them
     const fetchAsm305LocusDataFromLookupService = (locusId) =>
         fetchLocusDataFromLookupService(locusId, ASM305_LOOKUP_SERVICE_SOURCE)
 
@@ -305,9 +330,10 @@
     }
 
     // The row the HPRC256 stratified LPS or total allele length table holds for one interval of a locus, computed from
-    // each sample's perSampleField ('lps' or 'totalLength'): the histograms of all samples and of each stratum, and the
-    // statistics of all alleles. Returns null when no sample has an allele there.
-    const buildHprc256AlleleSizeRow = (locusId, intervalData, perSampleField) => {
+    // each sample's perSampleField ('lps' or 'totalLength'): the histograms of all samples and of each stratum of the
+    // given populations, and the statistics of all alleles. Also builds the same row of the Asm305 genomes. Returns null
+    // when no sample has an allele there.
+    const buildHprc256AlleleSizeRow = (locusId, intervalData, perSampleField, populations) => {
         const samplesWithAlleles = []
         for (const sample of intervalData.samples) {
             const {alleleSizes, isPartiallyCalled} = parseHprc256AlleleSizes(sample[perSampleField])
@@ -350,7 +376,7 @@
             UniqueAlleleLengths: countByAlleleSize.size,
             NumCalledAlleles: sortedAlleleSizes.length,
         }
-        for (const stratumLabel of listHprc256StratumLabels()) {
+        for (const stratumLabel of listHprc256StratumLabels(populations)) {
             const stratumHistograms = computeHprc256AlleleSizeAndGenotypeHistograms(
                 samplesWithAlleles.filter(sample => sample.stratumLabels.includes(stratumLabel)))
             row[`AlleleSizeHistogram__${stratumLabel}`] = stratumHistograms.alleleSizeHistogram
@@ -374,10 +400,11 @@
 
     // The row the HPRC256 purity or methylation table holds for one interval of a locus, computed from each sample's
     // perSampleField cells ('purityCells' or 'methylationCells'): the distribution of all samples' cells in
-    // distributionColumn, and that of each stratum in distributionColumn followed by "__" and the stratum. Returns null
-    // when no sample has a cell there.
-    const buildHprc256SizeAndValueDistributionRow = (locusId, intervalData, perSampleField, distributionColumn) => {
-        const countByCellByStratum = new Map([['', new Map()], ...listHprc256StratumLabels().map(label => [label, new Map()])])
+    // distributionColumn, and that of each stratum of the given populations in distributionColumn followed by "__" and
+    // the stratum. Returns null when no sample has a cell there.
+    const buildHprc256SizeAndValueDistributionRow = (locusId, intervalData, perSampleField, distributionColumn, populations) => {
+        const countByCellByStratum = new Map(
+            [['', new Map()], ...listHprc256StratumLabels(populations).map(label => [label, new Map()])])
         for (const sample of intervalData.samples) {
             for (const stratumLabel of ['', ...listHprc256StratumLabelsOfSample(sample)]) {
                 const countByCell = countByCellByStratum.get(stratumLabel)
@@ -400,21 +427,23 @@
     }
 
     // The row that a stratified-chart kind's BigQuery table (see HPRC256_STRATIFIED_CHARTS) holds for a locus and one of
-    // its intervals, computed from the locus's per-sample data (see fetchHprc256LocusDataFromLookupService), or null
-    // where that table has no row. A falsy interval means the narrowest interval that has a row. The rows of the LPS and
-    // total allele length kinds also have a TRID field, which those tables don't have.
+    // its intervals, computed from the locus's per-sample data (see fetchLocusDataFromLookupService), or null where that
+    // table has no row. A falsy interval means the narrowest interval that has a row. The rows of the LPS and total
+    // allele length kinds also have a TRID field, which those tables don't have. The Asm305 kinds have no BigQuery table:
+    // their rows, computed the same way from the Asm305 per-genome data, also have the MID strata.
     const buildHprc256StratifiedRowFromLocusData = (chartKind, locusData, interval) => {
         const rowSource = HPRC256_ROW_SOURCE_BY_CHART_KIND[chartKind]
-        if (!rowSource) throw new Error(`Unknown HPRC256 chart kind: ${chartKind}`)
+        if (!rowSource) throw new Error(`Unknown stratified chart kind: ${chartKind}`)
         if (!locusData) return null
         const candidateIntervals = interval
             ? locusData.intervals.filter(intervalData => intervalData.interval === interval)
             : locusData.intervals
         for (const intervalData of candidateIntervals) {
             const row = rowSource.distributionColumn
-                ? buildHprc256SizeAndValueDistributionRow(
-                    locusData.locusId, intervalData, rowSource.perSampleField, rowSource.distributionColumn)
-                : buildHprc256AlleleSizeRow(locusData.locusId, intervalData, rowSource.perSampleField)
+                ? buildHprc256SizeAndValueDistributionRow(locusData.locusId, intervalData, rowSource.perSampleField,
+                    rowSource.distributionColumn, locusData.populations)
+                : buildHprc256AlleleSizeRow(
+                    locusData.locusId, intervalData, rowSource.perSampleField, locusData.populations)
             if (row) return row
         }
         return null

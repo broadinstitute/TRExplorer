@@ -1,11 +1,11 @@
 {
- "description": "A search for 4-93448788-93448861-CCCTT on the search page, followed by its polymorphism dialog",
+ "description": "A search for 4-93448788-93448861-CCCTT on the search page, followed by its polymorphism dialog. On 2026-12-05, without querying the proxy, Asm305_Stdev and Asm305TotalLength_Stdev were added to the query and its response, with the values of data-prep/assemblies/Asm305_data_for_each_locus_page/Asm305_allele_size_histograms_and_statistics_by_locus.tsv.gz (copied from fixtures/asm305/), and AlleleFrequenciesFromT2TAssemblies and StdevFromT2TAssemblies were removed",
  "pageUrl": "index.html",
  "recordedAt": "2026-12-03T20:54:17Z",
  "queryDbExchanges": [
   {
    "requestBody": {
-    "sql": "SELECT LocusId, ReferenceRegion, DiseaseInfo, chrom_index, start_0based, end_1based, MotifSize, ReferenceMotif, ReferenceRepeatPurity, GencodeGeneRegion, GencodeGeneName, VariationClusterSizeDiff, VariationCluster, VariationClusterFilterReason, Source, VamosNumUniqueMotifs, VamosMotifFrequencies, HPRC256_NumUniqueMotifs, HPRC256_MotifFrequencies, HPRC256_NumHaplotypesCountedInMotifFrequencies, HPRC256_AlleleHistogram, NumRepeatsInReference, HPRC256_Stdev, HPRC256TotalLength_Stdev, AoU1_Stdev, AoU2Mid_Stdev, AoU2MidTotalLength_Stdev, AoU2High_Stdev, AoU2HighTotalLength_Stdev, TenK10K_Stdev, StdevFromIllumina174k, StdevFromT2TAssemblies, AlleleFrequenciesFromIllumina174k, AlleleFrequenciesFromT2TAssemblies, HPRC256_BiallelicHistogram, HPRC256_AlleleSizeAndPurityDistribution, HPRC256_AlleleSizeAndMethylationDistribution, HPRC256_NarrowestInterval, HPRC256_ReferenceLPSRepeatCount, HPRC256_MethylationInterval, HPRC256TotalLength_AlleleHistogram, HPRC256TotalLength_BiallelicHistogram, HPRC256TotalLength_Interval, TenK10K_AlleleHistogram, TenK10K_BiallelicHistogram, AoU1_OE_LengthPercentile, HPRC256_StdevRankByMotif, HPRC256_StdevRankTotalNumberByMotif, HPRC256_StdevRankPercentile, AoU1_StdevRankByMotif, AoU1_StdevRankTotalNumberByMotif, AoU1_StdevRankPercentile, AoU2Mid_StdevRankByMotif, AoU2Mid_StdevRankTotalNumberByMotif, AoU2Mid_StdevRankPercentile, AoU2High_StdevRankByMotif, AoU2High_StdevRankTotalNumberByMotif, AoU2High_StdevRankPercentile, CentromereAndSatelliteRegion FROM `cmg-analysis.tandem_repeat_explorer.catalog_20261202_171722` WHERE ((chrom_index = 4 AND start_0based = 93448788 AND LocusId = '4-93448788-93448861-CCCTT')) AND Source NOT LIKE 'TRExplorerV2.1%' ORDER BY chrom_index ASC NULLS LAST, start_0based ASC NULLS LAST, id ASC",
+    "sql": "SELECT LocusId, ReferenceRegion, DiseaseInfo, chrom_index, start_0based, end_1based, MotifSize, ReferenceMotif, ReferenceRepeatPurity, GencodeGeneRegion, GencodeGeneName, VariationClusterSizeDiff, VariationCluster, VariationClusterFilterReason, Source, VamosNumUniqueMotifs, VamosMotifFrequencies, HPRC256_NumUniqueMotifs, HPRC256_MotifFrequencies, HPRC256_NumHaplotypesCountedInMotifFrequencies, HPRC256_AlleleHistogram, NumRepeatsInReference, HPRC256_Stdev, HPRC256TotalLength_Stdev, Asm305_Stdev, Asm305TotalLength_Stdev, AoU1_Stdev, AoU2Mid_Stdev, AoU2MidTotalLength_Stdev, AoU2High_Stdev, AoU2HighTotalLength_Stdev, TenK10K_Stdev, StdevFromIllumina174k, AlleleFrequenciesFromIllumina174k, HPRC256_BiallelicHistogram, HPRC256_AlleleSizeAndPurityDistribution, HPRC256_AlleleSizeAndMethylationDistribution, HPRC256_NarrowestInterval, HPRC256_ReferenceLPSRepeatCount, HPRC256_MethylationInterval, HPRC256TotalLength_AlleleHistogram, HPRC256TotalLength_BiallelicHistogram, HPRC256TotalLength_Interval, TenK10K_AlleleHistogram, TenK10K_BiallelicHistogram, AoU1_OE_LengthPercentile, HPRC256_StdevRankByMotif, HPRC256_StdevRankTotalNumberByMotif, HPRC256_StdevRankPercentile, AoU1_StdevRankByMotif, AoU1_StdevRankTotalNumberByMotif, AoU1_StdevRankPercentile, AoU2Mid_StdevRankByMotif, AoU2Mid_StdevRankTotalNumberByMotif, AoU2Mid_StdevRankPercentile, AoU2High_StdevRankByMotif, AoU2High_StdevRankTotalNumberByMotif, AoU2High_StdevRankPercentile, CentromereAndSatelliteRegion FROM `cmg-analysis.tandem_repeat_explorer.catalog_20261202_171722` WHERE ((chrom_index = 4 AND start_0based = 93448788 AND LocusId = '4-93448788-93448861-CCCTT')) AND Source NOT LIKE 'TRExplorerV2.1%' ORDER BY chrom_index ASC NULLS LAST, start_0based ASC NULLS LAST, id ASC",
     "export_to_file_format": null,
     "tool_name": null,
     "overlap_handling": null,
@@ -22,7 +22,6 @@
     "rows": [
      {
       "AlleleFrequenciesFromIllumina174k": null,
-      "AlleleFrequenciesFromT2TAssemblies": "14x:3,15x:113,16x:27,17x:8,18x:4,19x:1",
       "AoU1_OE_LengthPercentile": 0.9455412156912346,
       "AoU1_Stdev": 3.2420198591160228,
       "AoU1_StdevRankByMotif": 46,
@@ -38,6 +37,8 @@
       "AoU2Mid_StdevRankByMotif": 12,
       "AoU2Mid_StdevRankPercentile": 0.996830884471334,
       "AoU2Mid_StdevRankTotalNumberByMotif": 3471,
+      "Asm305TotalLength_Stdev": 8.84,
+      "Asm305_Stdev": 7.37,
       "CentromereAndSatelliteRegion": null,
       "DiseaseInfo": null,
       "GencodeGeneName": "GRID2",
@@ -68,7 +69,6 @@
       "ReferenceRepeatPurity": 1.0,
       "Source": "TRExplorerV1:PerfectRepeatsInReference",
       "StdevFromIllumina174k": null,
-      "StdevFromT2TAssemblies": 0.776,
       "TenK10K_AlleleHistogram": "0x:24,1x:68,2x:122,3x:144,4x:162,5x:128,6x:117,7x:109,8x:54,9x:31,10x:29,11x:34,12x:205,13x:672,14x:220,15x:374,16x:725,17x:222,18x:83,19x:71,20x:45,21x:55,22x:22,23x:11,24x:8,25x:7,26x:14,27x:5,28x:7,29x:14,30x:5,31x:2,32x:1,33x:6,34x:3,35x:1,36x:1,37x:4,38x:3,39x:7,40x:4,41x:2,42x:3,45x:3,46x:1,47x:4,49x:3,50x:1,51x:4,52x:3,53x:1,55x:1,57x:1,64x:2,66x:1,73x:1",
       "TenK10K_BiallelicHistogram": "0/16:11,14/11:5,14/12:15,7/17:6,16/25:1,14/5:8,14/22:2,16/50:1,1/19:3,23/45:1,6/29:1,8/18:1,8/37:1,4/12:5,15/20:5,12/16:36,12/23:1,10/26:1,19/52:1,4/23:2,16/57:1,13/13:30,7/29:1,18/19:1,16/17:27,3/9:1,8/25:1,3/24:1,12/38:1,2/22:6,3/18:3,4/27:1,14/8:2,13/20:7,10/15:5,5/12:5,9/19:1,5/23:1,3/20:2,11/19:1,16/28:1,7/21:6,14/19:1,3/13:23,14/51:2,9/15:3,12/13:52,4/17:9,5/15:13,6/15:21,17/17:8,9/47:1,6/25:1,16/19:3,12/33:1,12/24:1,4/16:42,2/16:34,13/41:2,16/39:1,13/23:2,5/21:5,13/28:1,13/17:40,11/12:1,17/33:1,13/66:1,7/40:1,14/3:13,4/18:1,17/22:1,15/21:8,6/12:6,2/25:1,16/20:7,7/39:2,12/19:4,14/6:11,3/19:4,13/45:1,3/34:1,7/28:1,1/13:14,7/47:1,4/22:2,0/46:1,14/13:43,14/9:3,2/39:1,12/15:24,7/13:19,17/18:4,13/15:59,15/47:1,8/24:1,0/13:4,8/13:10,13/39:1,11/13:9,16/33:2,3/12:6,4/26:1,15/19:5,12/21:3,15/29:1,2/17:8,18/21:1,14/18:4,6/20:2,15/40:1,1/16:22,17/19:4,5/25:1,4/28:1,12/20:1,7/16:33,4/15:25,16/21:6,16/32:1,10/18:2,17/21:1,3/27:1,16/30:2,12/18:6,13/29:5,13/26:3,3/16:43,4/35:1,9/17:2,13/37:1,7/12:5,7/15:17,5/13:19,14/7:4,8/17:4,13/18:16,6/22:1,23/27:1,13/22:5,16/29:3,13/16:130,6/16:32,20/73:1,9/52:1,14/14:1,5/17:15,7/19:5,11/20:1,6/13:18,15/22:1,15/51:1,12/64:1,14/52:1,1/12:2,14/20:1,14/28:1,0/17:6,6/23:1,1/17:8,3/22:1,14/2:9,12/22:2,7/24:1,16/18:8,2/18:5,1/21:2,10/17:3,20/20:1,15/33:1,5/18:3,16/16:34,4/19:5,5/30:1,6/21:1,8/39:2,12/42:2,14/4:5,3/26:2,11/17:4,16/26:5,2/20:2,11/16:8,18/20:1,14/31:1,16/34:1,3/15:18,15/15:5,14/47:1,13/25:1,10/13:7,15/18:8,7/30:1,3/33:1,2/13:28,13/36:1,18/64:1,12/17:6,3/17:18,2/19:4,1/29:1,0/15:1,6/26:1,14/10:1,8/15:8,3/25:1,14/17:6,10/22:1,12/37:1,18/18:2,6/17:8,14/21:2,17/31:1,12/28:1,18/29:1,16/40:2,3/28:1,4/29:1,15/17:20,17/24:1,6/19:4,8/53:1,4/20:5,2/23:1,2/12:8,9/16:8,8/19:2,0/12:1,1/15:13,30/37:1,16/51:1,17/20:2,5/19:3,7/18:4,14/15:25,10/45:1,8/12:3,49/49:1,7/26:1,10/16:5,16/38:2,17/27:1,8/20:1,21/23:1,10/49:1,3/10:1,13/21:9,14/1:3,13/19:19,14/27:1,2/34:1,8/16:17,2/15:14,14/16:48,15/16:62,3/21:3,10/12:1,5/16:49,19/21:1,9/13:11,16/24:2,11/15:4,4/21:6,5/20:5,12/12:2,13/24:1,11/55:1,6/18:9,4/13:50,7/42:1",
       "TenK10K_Stdev": 6.768,

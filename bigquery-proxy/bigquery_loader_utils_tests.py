@@ -4,45 +4,21 @@ import os
 import tempfile
 import unittest
 
-from bigquery_loader_utils import build_fill_sql, build_staging_rows, compute_hprc256_reference_lps_repeat_count, \
-    compute_interval_span, compute_longest_pure_segment_repeat_count, compute_reference_lps_repeat_count_in_interval, \
+from bigquery_loader_utils import build_fill_sql, build_staging_rows, \
+    check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data, compute_hprc256_reference_lps_repeat_count, \
+    compute_interval_span, compute_reference_lps_repeat_count_in_interval, describe_hprc256_per_sample_data_tsv, \
     read_hprc256_reference_allele_trgt_lps_values, \
     get_catalog_column_schema_fields, get_garg_2019_and_2020_column_values, get_tanudisastro_2024_column_values, \
     get_zhang_2025_column_values, parse_all_samples_distribution_column, parse_asm305_motif_frequencies_tsv, \
-    parse_hprc256_motif_frequencies_tsv, read_staging_rows_from_annotated_catalog_field
-from global_constants import ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, GARG_2019_AND_2020_COLUMN_NAMES, \
-    HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, TANUDISASTRO_2024_COLUMN_NAMES, ZHANG_2025_COLUMN_NAMES
+    convert_asm305_allele_size_values, parse_asm305_allele_size_histograms_and_statistics_tsv, \
+    parse_hprc256_motif_frequencies_tsv, read_staging_rows_from_annotated_catalog_field, ASM305_STDEV_COLUMN_NAMES, \
+    format_asm305_stdev_rank_values_text, rank_asm305_stdev_values_among_loci_with_the_same_motif
+from global_constants import ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, \
+    ASM305_STDEV_RANK_COLUMN_NAMES, GARG_2019_AND_2020_COLUMN_NAMES, HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, \
+    TANUDISASTRO_2024_COLUMN_NAMES, ZHANG_2025_COLUMN_NAMES
 
 
-class ComputeLongestPureSegmentRepeatCountTests(unittest.TestCase):
-
-    def test_pure_repeat(self):
-        self.assertEqual(compute_longest_pure_segment_repeat_count("CAGCAGCAG", "CAG"), 3)
-
-    def test_interrupted_repeat_counts_the_longest_run(self):
-        # The ATXN1 locus 6-16358840-16358859-CAGCTG: CAGGTG interrupts the run, leaving 2 pure copies
-        self.assertEqual(compute_longest_pure_segment_repeat_count("CAGGTGCAGCTGCAGCTGC", "CAGCTG"), 2)
-
-    def test_run_can_start_at_any_offset(self):
-        self.assertEqual(compute_longest_pure_segment_repeat_count("TTCAGCAGCAGCAGT", "CAG"), 4)
-
-    def test_lowercase_reference_bases_count(self):
-        self.assertEqual(compute_longest_pure_segment_repeat_count("cagCAGcag", "CAG"), 3)
-
-    def test_motif_absent(self):
-        self.assertEqual(compute_longest_pure_segment_repeat_count("AAAAAA", "CAG"), 0)
-
-    def test_run_broken_by_a_one_base_deletion(self):
-        self.assertEqual(compute_longest_pure_segment_repeat_count("CCCTT" * 70 + "CCTT" + "CCCTT" * 15 + "CC", "CCCTT"), 70)
-
-    def test_homopolymer_and_overlapping_motif_occurrences(self):
-        self.assertEqual(compute_longest_pure_segment_repeat_count("AAAAGAAAAAAAAG", "A"), 8)
-        # AGA also occurs at overlapping positions (AGAGA), which don't extend a run
-        self.assertEqual(compute_longest_pure_segment_repeat_count("AGAGAGAAGAGAGAGAGA", "AGA"), 2)
-
-    def test_empty_sequence_or_motif(self):
-        self.assertEqual(compute_longest_pure_segment_repeat_count("", "CA"), 0)
-        self.assertEqual(compute_longest_pure_segment_repeat_count("ACGT", ""), 0)
+class ComputeReferenceLpsRepeatCountInIntervalTests(unittest.TestCase):
 
     def test_reference_lps_uses_the_interval_coordinates(self):
         chrom_sequence = "NNNN" + "AC" * 5 + "GG" + "AC" * 2
@@ -66,14 +42,44 @@ class ComputeHprc256ReferenceLpsRepeatCountTests(unittest.TestCase):
             self.CHROM_SEQUENCE, "1:4-71", "1-4-71-CCCTT", trgt_lps_values), 10)
         self.assertEqual(compute_hprc256_reference_lps_repeat_count(self.CHROM_SEQUENCE, "1:4-71", "1-4-71-CCCTT", {}), 10)
 
+    @staticmethod
+    def write_reference_allele_trgt_lps_tsv(tsv_path, source_lines):
+        with gzip.open(tsv_path, "wt") as tsv_file:
+            tsv_file.write("".join(f"{line}\n" for line in source_lines)
+                           + "LocusId\tinterval\treference_allele_strict_lps\treference_allele_trgt_lps\n"
+                           "4-93448788-93448861-CCCTT\t4:93448788-93448861\t14\t13\n")
+
     def test_read_trgt_lps_values(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             tsv_path = os.path.join(temp_dir, "reference_allele_trgt_lps_values.tsv.gz")
-            with gzip.open(tsv_path, "wt") as tsv_file:
-                tsv_file.write("LocusId\tinterval\treference_allele_strict_lps\treference_allele_trgt_lps\n"
-                               "4-93448788-93448861-CCCTT\t4:93448788-93448861\t14\t13\n")
+            self.write_reference_allele_trgt_lps_tsv(
+                tsv_path, ["##source_per_sample_data_tsv_name=per_sample.tsv.gz", "##source_per_sample_data_tsv_size_in_bytes=5"])
             self.assertEqual(read_hprc256_reference_allele_trgt_lps_values(tsv_path),
                              {("4-93448788-93448861-CCCTT", "4:93448788-93448861"): 13})
+
+    def test_check_passes_for_a_tsv_built_from_the_per_sample_data_file(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            per_sample_data_tsv = os.path.join(temp_dir, "per_sample.tsv.gz")
+            with open(per_sample_data_tsv, "w") as per_sample_data_file:
+                per_sample_data_file.write("12345")
+            tsv_path = os.path.join(temp_dir, "reference_allele_trgt_lps_values.tsv.gz")
+            self.write_reference_allele_trgt_lps_tsv(tsv_path, describe_hprc256_per_sample_data_tsv(per_sample_data_tsv))
+            self.assertEqual(describe_hprc256_per_sample_data_tsv(per_sample_data_tsv), [
+                "##source_per_sample_data_tsv_name=per_sample.tsv.gz", "##source_per_sample_data_tsv_size_in_bytes=5"])
+            check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data(tsv_path, per_sample_data_tsv)
+
+    def test_check_stops_for_a_tsv_built_from_other_per_sample_data(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            per_sample_data_tsv = os.path.join(temp_dir, "per_sample.tsv.gz")
+            with open(per_sample_data_tsv, "w") as per_sample_data_file:
+                per_sample_data_file.write("12345")
+            tsv_path = os.path.join(temp_dir, "reference_allele_trgt_lps_values.tsv.gz")
+            # Written from a per-sample data file of another size, and from one that the TSV doesn't name
+            for source_lines in (["##source_per_sample_data_tsv_name=per_sample.tsv.gz",
+                                  "##source_per_sample_data_tsv_size_in_bytes=4"], []):
+                self.write_reference_allele_trgt_lps_tsv(tsv_path, source_lines)
+                with self.assertRaises(SystemExit):
+                    check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data(tsv_path, per_sample_data_tsv)
 
 
 class ComputeIntervalSpanTests(unittest.TestCase):
@@ -227,6 +233,144 @@ class ParseAsm305MotifFrequenciesTsvTests(unittest.TestCase):
             parse_asm305_motif_frequencies_tsv(path)
 
 
+class ParseAsm305AlleleSizeHistogramsAndStatisticsTsvTests(unittest.TestCase):
+
+    # The 48 values of 1-14665-14682-G in the real TSV, in the order of ASM305_ALLELE_SIZE_COLUMN_NAMES (the male-only
+    # HemiAllele* values are empty, as at every autosomal locus)
+    AUTOSOMAL_VALUES = (
+        "4x:1,6x:1,7x:20\t4/7:1,6/7:1,7/7:9\t4\t7\t0.65\t7\t7\t7\t7\t7\t\t\t4\t7\t0.88\t7\t11\t\t\t\t\t\t3\t22\t"
+        "17x:22\t17/17:11\t17\t17\t0.00\t17\t17\t17\t17\t17\t\t\t17\t17\t0.00\t17\t11\t\t\t\t\t\t1\t22")
+    AUTOSOMAL_VALUES_BY_COLUMN = dict(zip(ASM305_ALLELE_SIZE_COLUMN_NAMES, AUTOSOMAL_VALUES.split("\t")))
+    # The TSV's columns, in its order, with one more that no catalog column holds, which isn't kept
+    HEADER_COLUMNS = (["LocusId"] + ASM305_ALLELE_SIZE_COLUMN_NAMES[:24] + ["Asm305_StatisticWithoutACatalogColumn"]
+                      + ASM305_ALLELE_SIZE_COLUMN_NAMES[24:])
+    HEADER = "\t".join(HEADER_COLUMNS)
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def write_tsv(self, lines):
+        path = os.path.join(self.temp_dir.name, "Asm305_allele_size_histograms_and_statistics_by_locus.tsv.gz")
+        with gzip.open(path, "wt") as f:
+            f.write("\n".join(lines) + "\n")
+        return path
+
+    def build_row(self, locus_id, values_by_column=None, header_columns=None):
+        """Returns a TSV row of the locus with the values of AUTOSOMAL_VALUES_BY_COLUMN, other than those in
+        values_by_column, for the columns of header_columns (default: HEADER_COLUMNS)."""
+        values = {**self.AUTOSOMAL_VALUES_BY_COLUMN, "Asm305_StatisticWithoutACatalogColumn": "not kept",
+                  **(values_by_column or {})}
+        return "\t".join([locus_id] + [values[c] for c in (header_columns or self.HEADER_COLUMNS)[1:]])
+
+    def test_keeps_the_48_statistics_and_the_ranks_as_text_that_converts_to_the_declared_types(self):
+        allele_size_values_text_by_locus = parse_asm305_allele_size_histograms_and_statistics_tsv(
+            self.write_tsv([self.HEADER, self.build_row("1-14665-14682-G")]))
+        # The only locus with its motif: rank 1 of 1 for both standard deviations
+        self.assertEqual(allele_size_values_text_by_locus, {
+            "1-14665-14682-G": self.AUTOSOMAL_VALUES + "\t1\t1\t1.0\t1\t1\t1.0",
+        })
+        allele_size_columns = convert_asm305_allele_size_values(allele_size_values_text_by_locus["1-14665-14682-G"])
+        self.assertEqual(list(allele_size_columns), ASM305_ALLELE_SIZE_COLUMN_NAMES + ASM305_STDEV_RANK_COLUMN_NAMES)
+        expected_values_of_some_columns = {
+            "Asm305_AlleleHistogram": "4x:1,6x:1,7x:20", "Asm305_MinAllele": 4, "Asm305_Stdev": 0.65,
+            "Asm305_Median": 7.0, "Asm305_ShortAlleleStdev": 0.88, "Asm305_ShortAlleleNumCalledAlleles": 11,
+            "Asm305_HemiAllele99thPercentile": None, "Asm305_HemiAlleleNumCalledAlleles": None,
+            "Asm305_UniqueAlleleLengths": 3, "Asm305_NumCalledAlleles": 22,
+            "Asm305TotalLength_BiallelicHistogram": "17/17:11", "Asm305TotalLength_Stdev": 0.0,
+            "Asm305TotalLength_UniqueAlleleLengths": 1,
+            "Asm305_StdevRankByMotif": 1, "Asm305_StdevRankPercentile": 1.0,
+            "Asm305TotalLength_StdevRankTotalNumberByMotif": 1,
+        }
+        self.assertEqual({c: allele_size_columns[c] for c in expected_values_of_some_columns},
+                         expected_values_of_some_columns)
+        for column_name, expected_type in [("Asm305_MinAllele", int), ("Asm305_Median", float),
+                                           ("Asm305TotalLength_Stdev", float), ("Asm305_StdevRankByMotif", int),
+                                           ("Asm305_StdevRankPercentile", float)]:
+            self.assertIsInstance(allele_size_columns[column_name], expected_type, column_name)
+
+    def test_empty_values_are_none(self):
+        empty_columns = ["Asm305_BiallelicHistogram", "Asm305_Stdev", "Asm305TotalLength_BiallelicHistogram",
+                         "Asm305TotalLength_Stdev"]
+        allele_size_values_text_by_locus = parse_asm305_allele_size_histograms_and_statistics_tsv(self.write_tsv([
+            self.HEADER, self.build_row("Y-2781479-2781500-AT", dict.fromkeys(empty_columns, ""))]))
+        allele_size_columns = convert_asm305_allele_size_values(allele_size_values_text_by_locus["Y-2781479-2781500-AT"])
+        self.assertEqual({c: allele_size_columns[c] for c in empty_columns + ASM305_STDEV_RANK_COLUMN_NAMES},
+                         dict.fromkeys(empty_columns + ASM305_STDEV_RANK_COLUMN_NAMES))
+        self.assertEqual(allele_size_columns["Asm305_AlleleHistogram"], "4x:1,6x:1,7x:20")
+
+    def test_ranks_each_standard_deviation_among_the_loci_with_the_same_canonical_motif(self):
+        # (LocusId, Asm305_Stdev, Asm305TotalLength_Stdev). CAG, AGC and CTG have the same canonical motif (AGC), as do
+        # A and T (A). The last locus has no Asm305_Stdev, so it is left out of that ranking and its totals.
+        loci = [
+            ("1-100-115-CAG", "2.00", "0.00"),
+            ("1-200-215-AGC", "1.00", "3.00"),
+            ("2-300-315-CTG", "1.00", "3.00"),
+            ("3-400-415-CAG", "0.50", "1.00"),
+            ("1-500-510-A", "0.00", "0.00"),
+            ("X-600-610-T", "0.00", "2.00"),
+            ("X-700-710-A", "", "5.00"),
+        ]
+        path = self.write_tsv([self.HEADER] + [
+            self.build_row(locus_id, {"Asm305_Stdev": lps_stdev, "Asm305TotalLength_Stdev": total_length_stdev})
+            for locus_id, lps_stdev, total_length_stdev in loci])
+        allele_size_values_text_by_locus = parse_asm305_allele_size_histograms_and_statistics_tsv(path)
+        rank_values_by_locus = {
+            locus_id: tuple(convert_asm305_allele_size_values(values_text)[c] for c in ASM305_STDEV_RANK_COLUMN_NAMES)
+            for locus_id, values_text in allele_size_values_text_by_locus.items()}
+        # (rank, total, percentile) of Asm305_Stdev, then of Asm305TotalLength_Stdev. Rank 1 is the highest standard
+        # deviation, tied loci share the better rank, and percentile = (total - rank + 1) / total.
+        self.assertEqual(rank_values_by_locus, {
+            "1-100-115-CAG": (1, 4, 1.0, 4, 4, 0.25),
+            "1-200-215-AGC": (2, 4, 0.75, 1, 4, 1.0),
+            "2-300-315-CTG": (2, 4, 0.75, 1, 4, 1.0),
+            "3-400-415-CAG": (4, 4, 0.25, 3, 4, 0.5),
+            "1-500-510-A": (1, 2, 1.0, 3, 3, 1 / 3),
+            "X-600-610-T": (1, 2, 1.0, 2, 3, 2 / 3),
+            "X-700-710-A": (None, None, None, 1, 3, 1.0),
+        })
+        # The text keeps each percentile exactly
+        self.assertEqual(allele_size_values_text_by_locus["X-600-610-T"].split("\t")[-1], repr(2 / 3))
+
+    def test_ranking_no_loci_gives_empty_arrays(self):
+        self.assertEqual([len(values) for values in rank_asm305_stdev_values_among_loci_with_the_same_motif([], [])],
+                         [0, 0, 0])
+
+    def test_rank_values_text_is_empty_for_a_locus_without_a_standard_deviation(self):
+        self.assertEqual(format_asm305_stdev_rank_values_text(float("nan"), float("nan"), float("nan")), "\t\t")
+        self.assertEqual(format_asm305_stdev_rank_values_text(2.0, 3.0, 2 / 3), f"2\t3\t{2 / 3!r}")
+
+    def test_rank_columns_are_named_after_the_standard_deviation_columns_they_rank(self):
+        self.assertEqual(ASM305_STDEV_RANK_COLUMN_NAMES, [
+            f"{stdev_column_name}{suffix}" for stdev_column_name in ASM305_STDEV_COLUMN_NAMES
+            for suffix in ("RankByMotif", "RankTotalNumberByMotif", "RankPercentile")])
+        self.assertTrue(set(ASM305_STDEV_COLUMN_NAMES) <= set(ASM305_ALLELE_SIZE_COLUMN_NAMES))
+
+    def test_exits_on_a_duplicate_locus_id(self):
+        path = self.write_tsv([self.HEADER, self.build_row("1-14665-14682-G"), self.build_row("1-14665-14682-G")])
+        with self.assertRaisesRegex(SystemExit, "more than one row for LocusId 1-14665-14682-G"):
+            parse_asm305_allele_size_histograms_and_statistics_tsv(path)
+
+    def test_exits_on_a_header_that_lacks_a_kept_column(self):
+        header_columns = [c for c in self.HEADER_COLUMNS if c != "Asm305TotalLength_ShortAlleleMedian"]
+        path = self.write_tsv(["\t".join(header_columns), self.build_row("1-14665-14682-G", header_columns=header_columns)])
+        with self.assertRaisesRegex(SystemExit, r"lacks \['Asm305TotalLength_ShortAlleleMedian'\]"):
+            parse_asm305_allele_size_histograms_and_statistics_tsv(path)
+
+    def test_exits_on_a_header_that_does_not_start_with_locus_id(self):
+        path = self.write_tsv(["\t".join(["interval"] + self.HEADER_COLUMNS),
+                               "1:14665-14682\t" + self.build_row("1-14665-14682-G")])
+        with self.assertRaisesRegex(SystemExit, "starts with interval"):
+            parse_asm305_allele_size_histograms_and_statistics_tsv(path)
+
+    def test_exits_on_a_row_with_too_few_columns(self):
+        path = self.write_tsv([self.HEADER, self.build_row("1-14665-14682-G").rsplit("\t", 1)[0]])
+        with self.assertRaisesRegex(SystemExit, "Line 2 .* has 49 columns instead of 50"):
+            parse_asm305_allele_size_histograms_and_statistics_tsv(path)
+
+
 class BuildStagingRowsTests(unittest.TestCase):
     def test_zhang_2025_rows_have_details_as_a_json_string(self):
         details = {"zhangLocusId": "Human_STR_7", "lengthEffectSourceLibrary": "hSTR2",
@@ -360,6 +504,28 @@ class GetCatalogColumnSchemaFieldsTests(unittest.TestCase):
             ("HPRC256_NumUniqueMotifs", "INTEGER"),
             ("HPRC256_NumHaplotypesCountedInMotifFrequencies", "INTEGER"),
         ])
+
+    def test_asm305_allele_size_columns_are_declared_in_global_constants_with_the_hprc256_types(self):
+        fields = get_catalog_column_schema_fields(ASM305_ALLELE_SIZE_COLUMN_NAMES)
+        self.assertEqual(len(fields), 48)
+        self.assertEqual([field.field_type for field in fields], [
+            field.field_type for field in get_catalog_column_schema_fields([
+                c.replace("Asm305", "HPRC256") for c in ASM305_ALLELE_SIZE_COLUMN_NAMES])])
+        self.assertEqual([(field.name, field.field_type) for field in fields[:5]], [
+            ("Asm305_AlleleHistogram", "STRING"),
+            ("Asm305_BiallelicHistogram", "STRING"),
+            ("Asm305_MinAllele", "INTEGER"),
+            ("Asm305_ModeAllele", "INTEGER"),
+            ("Asm305_Stdev", "FLOAT"),
+        ])
+
+    def test_asm305_stdev_rank_columns_have_the_types_of_the_hprc256_ones(self):
+        self.assertEqual(
+            [field.field_type for field in get_catalog_column_schema_fields(ASM305_STDEV_RANK_COLUMN_NAMES)],
+            [field.field_type for field in get_catalog_column_schema_fields([
+                c.replace("Asm305", "HPRC256") for c in ASM305_STDEV_RANK_COLUMN_NAMES])])
+        self.assertEqual([field.field_type for field in get_catalog_column_schema_fields(
+            ASM305_STDEV_RANK_COLUMN_NAMES)], ["INTEGER", "INTEGER", "FLOAT", "INTEGER", "INTEGER", "FLOAT"])
 
 
 class ReadStagingRowsFromAnnotatedCatalogFieldTests(unittest.TestCase):

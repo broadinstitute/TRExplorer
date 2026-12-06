@@ -1,0 +1,23 @@
+{
+ "locusId": "X-104461944-104461953-T",
+ "description": "The lookup service's earlier response to ?locusId=X-104461944-104461953-T&source=asm305, from before it listed the 305 genomes (no genome ids and empty per-sample entries), which production gives until it's promoted to the new answer. Written on 2026-12-04 by write_asm305_lookup_service_fixtures.py from the Asm305 files of data-prep/assemblies/Asm305_data_for_each_locus_page/2026_12_04_without_per_genome_entries/, with the locus's 3 Asm305 motif columns",
+ "serviceResponse": {
+  "locusId": "X-104461944-104461953-T",
+  "sampleIdsInCodeOrder": [],
+  "intervals": [
+   {
+    "interval": "X:104461944-104461953",
+    "vc": "",
+    "trid": "X-104461944-104461953-T",
+    "perSampleEntries": "",
+    "uniqueAlleles": "TTTTTTTTT|T,T,T,T,T,T,T,T,T|463|1;TTTTTTTTTT|T,T,T,T,T,T,T,T,T,T|4|0;TTTTTTTTGG|T,T,T,T,T,T,T,T,GG|1|0"
+   }
+  ],
+  "errors": []
+ },
+ "catalogColumns": {
+  "Asm305_MotifFrequencies": "T:4215,other:1",
+  "Asm305_NumUniqueMotifs": 1,
+  "Asm305_NumHaplotypesCountedInMotifFrequencies": 468
+ }
+}

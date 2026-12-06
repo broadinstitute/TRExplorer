@@ -1,9 +1,10 @@
 """How TRExplorer ranks the allele size standard deviation of a locus among the loci with the same motif.
 
 Shared by the scripts that make or load the population datasets: ../data-prep/combine_AoU_tables.py (AoU1),
-../data-prep/reformat_AoU_phase2_tables.py (AoU2Mid, AoU2High, ...) and load_bigquery_main_table.py (HPRC256,
-HPRC256TotalLength, TenK10K, and the AoU1 percentile). Each caller decides which loci and which standard deviation
-values (e.g. rounded) to rank.
+../data-prep/reformat_AoU_phase2_tables.py (AoU2Mid, AoU2High, ...), load_bigquery_main_table.py (HPRC256,
+HPRC256TotalLength, TenK10K, and the AoU1 percentile) and bigquery_loader_utils.py (Asm305 and Asm305TotalLength, for
+load_bigquery_main_table.py and add_or_update_asm305_columns_in_catalog_table.py). Each caller decides which loci and
+which standard deviation values (e.g. rounded) to rank.
 """
 
 

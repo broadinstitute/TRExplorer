@@ -17,25 +17,18 @@ Run only this file:
 
 import json
 import urllib.parse
-from pathlib import Path
 
 import pytest
 
 from browser_context_that_answers_requests_locally import open_browser_context_that_answers_requests_locally
 from record_hprc256_locus_page_fixtures import EXAMPLE_LOCUS_ID
 from test_locus_page_hprc256_sample_selection import (
-    EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE, LOCUS_FIXTURES_BY_LOCUS_ID, PAGE_TEST_HELPERS_JS,
-    answer_query_db_request_from_recordings, assert_no_unexpected_requests_and_no_errors,
-    click_allele_sequences_row, click_data_point, fail_with_unanswered_requests_when_waiting_times_out,
-    find_expected_highlighted_allele_sequence_row_ids, find_service_interval_data, find_service_intervals,
-    read_allele_sequences_table, read_highlighted_data_points, read_selection, select_interval_above_the_charts,
-    wait_for_locus_page_sample_selection)
-
-ASM305_FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures" / "asm305"
-ASM305_FIXTURES_BY_LOCUS_ID = {
-    fixture["locusId"]: fixture
-    for fixture in (json.loads(path.read_text()) for path in sorted(ASM305_FIXTURES_DIR.glob("*.json")))
-}
+    ASM305_FIXTURES_BY_LOCUS_ID, EXAMPLE_LOCUS_SAMPLE_WITH_THE_85_REPEAT_ALLELE, LOCUS_FIXTURES_BY_LOCUS_ID,
+    MAX_COUNT_OF_A_SELECTABLE_BIN, PAGE_TEST_HELPERS_JS, answer_query_db_request_from_recordings,
+    assert_no_unexpected_requests_and_no_errors, click_allele_sequences_row, click_data_point,
+    fail_with_unanswered_requests_when_waiting_times_out, find_expected_highlighted_allele_sequence_row_ids,
+    find_service_interval_data, find_service_intervals, read_allele_sequences_table, read_highlighted_data_points,
+    read_selection, select_interval_above_the_charts, wait_for_locus_page_sample_selection)
 
 # The values of the Source dropdown, which are those of the page state's allele_sequences_source
 HPRC256_SOURCE = ""
@@ -244,7 +237,7 @@ def test_switching_the_source_to_asm305_and_back(open_locus_page):
     """Choosing Asm305 shows the example locus's Asm305 allele sequences, under an "Asm305 Allele Sequences" heading,
     with a "Catalog locus" line instead of the TRGT interval line and no interval selector, and adds alleleSource=asm305
     to the URL. Choosing HPRC256 again shows the HPRC256 allele sequences of the same interval as before and removes it.
-    The Asm305 allele sequences are fetched once."""
+    The Asm305 data is fetched once, when the page opens, for the Asm305 charts, and the section reuses it."""
     page, events = open_locus_page(f"locus.html#locusId={EXAMPLE_LOCUS_ID}")
     fail_with_unanswered_requests_when_waiting_times_out(events, lambda: wait_for_locus_page_sample_selection(page))
     standalone_interval = find_service_intervals(EXAMPLE_LOCUS_ID)[0]
@@ -258,7 +251,8 @@ def test_switching_the_source_to_asm305_and_back(open_locus_page):
     assert section["intervalSelectorValue"] == standalone_interval
     assert section["uniqueAllelesSentence"].startswith("TRGT reported ")
     assert "alleleSource" not in read_url_hash(page)
-    assert count_lookup_service_requests(events, EXAMPLE_LOCUS_ID, ASM305_SOURCE) == 0
+    # The Asm305 charts' Population and Sex views and genome selection need the Asm305 data
+    assert count_lookup_service_requests(events, EXAMPLE_LOCUS_ID, ASM305_SOURCE) == 1
 
     choose_allele_sequences_source(page, ASM305_SOURCE)
     section = wait_for_allele_sequences_section(page, events, ASM305_SOURCE, EXAMPLE_LOCUS_ID)
@@ -473,10 +467,12 @@ def find_sample_with_a_highlighted_allele_sequence_row_on_the_first_page(locus_i
             for row_id in find_expected_highlighted_allele_sequence_row_ids(locus_id, interval, [sample_id])))
 
 
-def test_no_asm305_row_is_highlighted_while_hprc256_samples_are_selected(open_locus_page):
+def test_selected_hprc256_samples_never_highlight_asm305_rows(open_locus_page):
     """While Asm305 is shown, the selected HPRC256 samples stay selected, in the panel and highlighted in the charts, and
-    the charts still select samples, but no Asm305 row is selectable or highlighted, a click on one selects nothing, and
-    there is no selection note above the table. Switching back to HPRC256 highlights the same HPRC256 rows as before."""
+    the charts still select samples, but no Asm305 row is highlighted, since the rows hold Asm305 genomes, and there is
+    no selection note above the table. The Asm305 rows with a count from 1 to 5 can be clicked to select their genomes,
+    and a click on any other Asm305 row selects nothing. Switching back to HPRC256 highlights the same HPRC256 rows as
+    before."""
     standalone_interval = find_service_intervals(EXAMPLE_LOCUS_ID)[0]
     # The sample with the 85-repeat LPS allele, whose bar holds only it, and a sample with a highlighted row on the
     # table's first page
@@ -495,14 +491,21 @@ def test_no_asm305_row_is_highlighted_while_hprc256_samples_are_selected(open_lo
     choose_allele_sequences_source(page, ASM305_SOURCE)
     section = wait_for_allele_sequences_section(page, events, ASM305_SOURCE, EXAMPLE_LOCUS_ID)
     table = read_allele_sequences_table(page)
-    assert (table["selectableRowIds"], table["highlightedRowIds"], table["note"]) == ([], [], "")
+    asm305_allele_counts = [int(record.split("|")[2]) for record in parse_allele_records_of_asm305_fixture(EXAMPLE_LOCUS_ID)]
+    assert table["selectableRowIds"] == [
+        row_id for row_id in section["rowIds"] if 1 <= asm305_allele_counts[row_id] <= MAX_COUNT_OF_A_SELECTABLE_BIN]
+    assert table["selectableRowIds"]
+    assert (table["highlightedRowIds"], table["note"]) == ([], "")
     selection = read_selection(page)
     assert sorted(selection["selectedSampleIds"]) == sorted(sample_ids)
     assert sorted(row[0] for row in selection["panelRows"]) == sorted(sample_ids)
     assert (85, 1) in read_highlighted_data_points(page, "allele")
 
-    click_allele_sequences_row(page, section["rowIds"][-1])
+    # The most common Asm305 allele, which isn't selectable
+    assert asm305_allele_counts[section["rowIds"][0]] > MAX_COUNT_OF_A_SELECTABLE_BIN
+    click_allele_sequences_row(page, section["rowIds"][0])
     assert sorted(read_selection(page)["selectedSampleIds"]) == sorted(sample_ids)
+    assert page.evaluate("() => ASM305_SAMPLE_SELECTION_STATE.selectedSampleCodes.size") == 0
 
     choose_allele_sequences_source(page, HPRC256_SOURCE)
     wait_for_allele_sequences_section(page, events, HPRC256_SOURCE, EXAMPLE_LOCUS_ID)

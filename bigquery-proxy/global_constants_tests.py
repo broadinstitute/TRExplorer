@@ -2,7 +2,8 @@ import unittest
 
 from global_constants import MAIN_BIGQUERY_TABLE_COLUMNS, GROUP_ROWS_IN_COLUMN_DIALOGS, PLOT_AXIS_TYPE_CATEGORICAL, \
     PLOT_AXIS_TYPE_CATEGORICAL_OR_NUMERICAL, PLOT_AXIS_TYPE_NUMERICAL, find_problems_in_column_descriptions_shown_on_website, \
-    get_plot_columns
+    get_plot_columns, ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_STDEV_RANK_COLUMN_NAMES, GROUP_POLYMORPHISM_ASM305, \
+    GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH, GROUP_POLYMORPHISM_HPRC256, GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH
 
 
 def column(description):
@@ -36,6 +37,34 @@ class FindProblemsInColumnDescriptionsShownOnWebsiteTests(unittest.TestCase):
 
     def test_main_table_column_descriptions_have_no_problems(self):
         self.assertEqual(find_problems_in_column_descriptions_shown_on_website(MAIN_BIGQUERY_TABLE_COLUMNS), [])
+
+
+class Asm305AlleleSizeAndStdevRankColumnsTests(unittest.TestCase):
+
+    def test_they_have_the_type_and_flags_of_the_hprc256_columns_of_the_same_names(self):
+        columns_by_name = {c["name"]: c for c in MAIN_BIGQUERY_TABLE_COLUMNS}
+        keys_that_differ = {"name", "description", "displayName", "group"}
+        self.assertEqual(len(ASM305_ALLELE_SIZE_COLUMN_NAMES + ASM305_STDEV_RANK_COLUMN_NAMES), 54)
+        for column_name in ASM305_ALLELE_SIZE_COLUMN_NAMES + ASM305_STDEV_RANK_COLUMN_NAMES:
+            hprc256_column = columns_by_name[column_name.replace("Asm305", "HPRC256")]
+            self.assertEqual(
+                {key: value for key, value in columns_by_name[column_name].items() if key not in keys_that_differ},
+                {key: value for key, value in hprc256_column.items() if key not in keys_that_differ}, column_name)
+            self.assertEqual(columns_by_name[column_name]["group"],
+                             GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH if column_name.startswith("Asm305TotalLength_")
+                             else GROUP_POLYMORPHISM_ASM305, column_name)
+
+    def test_each_asm305_box_lists_the_columns_of_its_hprc256_box_in_the_same_order(self):
+        """Other than the HPRC256 columns about intervals, the reference allele and methylation, which Asm305 lacks."""
+        for asm305_group, hprc256_group in [(GROUP_POLYMORPHISM_ASM305, GROUP_POLYMORPHISM_HPRC256),
+                                            (GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH,
+                                             GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH)]:
+            asm305_suffixes = [c["name"].split("_", 1)[1] for c in MAIN_BIGQUERY_TABLE_COLUMNS
+                               if c.get("group") == asm305_group]
+            hprc256_suffixes = [c["name"].split("_", 1)[1] for c in MAIN_BIGQUERY_TABLE_COLUMNS
+                                if c.get("group") == hprc256_group and c["name"].split("_", 1)[1] in asm305_suffixes]
+            self.assertEqual(len(asm305_suffixes), 27)
+            self.assertEqual(asm305_suffixes, hprc256_suffixes)
 
 
 class GroupRowsInColumnDialogsTests(unittest.TestCase):

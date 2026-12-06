@@ -2,23 +2,18 @@
 combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py on Hail Batch.
 
 One job per genome of the manifest splits its genotype TSV by chromosome, then one job per chromosome combines every
-genome's split file of that chromosome, using the genome population and sex table and the chromosome's
-{chrom}.lps_of_distinct_alleles.tsv.gz file in --lps-of-distinct-alleles-dir. Those files are written locally by the
-combine script's compute-lps-of-distinct-alleles subcommand (trgt-lps isn't in the image) and uploaded first. Without
---lps-of-distinct-alleles-dir, the combine jobs leave the LPS values empty and write to {work_dir}/combined_without_lps/
-instead: the first pass, for when no earlier allele table has the allele lists of the current genotype TSVs (see the
-combine script's docstring). Outputs:
+genome's split file of that chromosome, using the genome population and sex table. The combine jobs compute each
+allele's longest pure segment (LPS) themselves, as the longest run of exact copies of the catalog motif (see the combine
+script's docstring). Outputs:
     {work_dir}/split/{chrom}/{sample_id}.{chrom}.tsv.gz
     {work_dir}/combined/{chrom}.allele_table_rows.gzip_members, {chrom}.allele_table_row_index.tsv,
-        {chrom}.allele_size_histograms_and_statistics.tsv, {chrom}.motif_frequencies.tsv and {chrom}.summary.json (or
-        the same files in {work_dir}/combined_without_lps/)
+        {chrom}.allele_size_histograms_and_statistics.tsv, {chrom}.motif_frequencies.tsv and {chrom}.summary.json
 step_pipeline skips a job whose outputs already exist, so an interrupted run can be launched again with the same
 --work-dir. A combine job reads its chromosome's split files with a wildcard rather than as declared inputs, so after
 any genotype TSV changes, or after genomes are added to or removed from the manifest (each genome's code is its position
 among the sample ids sorted in plain string order, so this changes the codes), use a new --work-dir. Reordering the
-manifest's rows changes no output. A combine job whose outputs exist is also skipped when its LPS file or the
-population and sex table changed, so after such a change delete the combined/ outputs (and, after a population and sex
-table change, the combined_without_lps/ outputs too) or use a new --work-dir.
+manifest's rows changes no output. A combine job whose outputs exist is also skipped when the population and sex table
+or the combine code changed, so after such a change delete the combined/ outputs or use a new --work-dir.
 
 The default manifest, Asm305_genotype_tsvs.tsv, lists the 305 genomes of str-truth-set-v2's
 filter_vcfs_v2/all_assemblies_v2.321_samples.tsv that aren't in samples_excluded_from_downstream_analyses.tsv, each with
@@ -33,24 +28,13 @@ split the HPRC256 alleles), pyarrow and pysam. Its convert_multisample_LPS_table
 whose compute_row the combine jobs call, is the one that computes every ShortAllele and HemiAllele statistic the
 HPRC256 catalog columns hold; the d32b0ee copy computes only their 99th percentile and maximum.
 
-Usage, first locally (when no earlier allele table has the allele lists of the current genotype TSVs, first run this
-script without --lps-of-distinct-alleles-dir, then concatenate-chromosomes on combined_without_lps/, and give that
-allele table as --allele-table):
-    python3 combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py \\
-        compute-lps-of-distinct-alleles \\
-        --allele-table Asm305_data_for_each_locus_page/Asm305_allele_sequences_by_locus.tsv.gz \\
-        --reference-fasta hg38.fa --output-dir lps_of_distinct_alleles --threads 8
-    gcloud storage cp "lps_of_distinct_alleles/*.lps_of_distinct_alleles.tsv.gz" \\
-        gs://bw2-delete-after-5-days/asm305_combine/lps_of_distinct_alleles/
-
-Then:
+Usage:
     python3 run_combine_assembly_genotypes_on_hail_batch.py --work-dir gs://bw2-delete-after-5-days/asm305_combine \\
-        --lps-of-distinct-alleles-dir gs://bw2-delete-after-5-days/asm305_combine/lps_of_distinct_alleles --dry-run
+        --dry-run
     python3 run_combine_assembly_genotypes_on_hail_batch.py --work-dir gs://bw2-delete-after-5-days/asm305_combine \\
-        --lps-of-distinct-alleles-dir gs://bw2-delete-after-5-days/asm305_combine/lps_of_distinct_alleles \\
         --chromosome 21 --no-wait      # a first test on one chromosome
     python3 run_combine_assembly_genotypes_on_hail_batch.py --work-dir gs://bw2-delete-after-5-days/asm305_combine \\
-        --lps-of-distinct-alleles-dir gs://bw2-delete-after-5-days/asm305_combine/lps_of_distinct_alleles --no-wait
+        --no-wait
 
 Then, locally:
     mkdir -p combined && gcloud storage cp "gs://bw2-delete-after-5-days/asm305_combine/combined/*" combined/
@@ -64,8 +48,8 @@ from pathlib import Path
 from step_pipeline import pipeline, Backend, Localize
 
 from combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus import (
-    CHROMOSOMES_IN_OUTPUT_ORDER, get_combined_output_paths, get_lps_of_distinct_alleles_file_name, get_split_file_path,
-    read_genome_population_and_sex_table, read_sample_ids_and_genotype_tsvs_from_manifest)
+    CHROMOSOMES_IN_OUTPUT_ORDER, get_combined_output_paths, get_split_file_path, read_genome_population_and_sex_table,
+    read_sample_ids_and_genotype_tsvs_from_manifest)
 
 # Built by str-analysis's CI from commit ba11a53 (2026-12-02), whose compute_row computes every ShortAllele and
 # HemiAllele statistic (see the module docstring)
@@ -75,10 +59,11 @@ REFERENCE_FASTA_PATH = "gs://str-truth-set/hg38/ref/hg38.fa"
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 COMBINE_SCRIPT_PATH = SCRIPT_DIR / "combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py"
-# The combine script imports these two; each job copies all three into one directory.
+# The combine script imports these three; each job copies all four into one directory.
 MODULE_PATHS_IMPORTED_BY_THE_COMBINE_SCRIPT = [
     SCRIPT_DIR.parent / "decompose_hprc_alleles.py",
     SCRIPT_DIR.parent / "hprc-lps" / "compute_HPRC256_motif_frequencies_by_locus_from_TRViz_decompositions.py",
+    SCRIPT_DIR.parent.parent / "bigquery-proxy" / "longest_pure_segment_utils.py",
 ]
 
 DEFAULT_GENOTYPE_TSVS_MANIFEST_PATH = SCRIPT_DIR / "Asm305_genotype_tsvs.tsv"
@@ -110,19 +95,12 @@ def main():
                         default=DEFAULT_GENOME_POPULATION_AND_SEX_TSV_PATH,
                         help="TSV with the columns sample_id, population and sex, one row per genome of the manifest")
     parser.add_argument("--work-dir", required=True, help="gs:// directory for the split and combined files")
-    parser.add_argument("--lps-of-distinct-alleles-dir",
-                        help="gs:// directory holding the {chrom}.lps_of_distinct_alleles.tsv.gz files written by "
-                             "compute-lps-of-distinct-alleles. Without it, the combine jobs leave the LPS values "
-                             "empty and write to {work_dir}/combined_without_lps/")
     parser.add_argument("--chromosome", action="append", choices=CHROMOSOMES_IN_OUTPUT_ORDER,
                         help="Combine only this chromosome. Can be given more than once. Default: every chromosome")
     parser.add_argument("--combine-cpu", type=float, default=1, help="CPUs of each combine job")
     args = bp.parse_known_args()
 
     work_dir = args.work_dir.rstrip("/")
-    lps_of_distinct_alleles_dir = args.lps_of_distinct_alleles_dir.rstrip("/") if args.lps_of_distinct_alleles_dir \
-        else None
-    combined_dir_name = "combined" if lps_of_distinct_alleles_dir else "combined_without_lps"
     chromosomes = args.chromosome or CHROMOSOMES_IN_OUTPUT_ORDER
     sample_ids_and_genotype_tsvs = read_sample_ids_and_genotype_tsvs_from_manifest(args.genotype_tsvs_manifest)
     # Checked here so a table that doesn't match the manifest stops the run before any job starts
@@ -160,11 +138,6 @@ def main():
         manifest_input = combine_step.input(str(args.genotype_tsvs_manifest.resolve()), localize_by=Localize.COPY)
         population_and_sex_input = combine_step.input(str(args.genome_population_and_sex_tsv.resolve()),
                                                       localize_by=Localize.COPY)
-        lps_of_distinct_alleles_arg = ""
-        if lps_of_distinct_alleles_dir:
-            lps_of_distinct_alleles_input = combine_step.input(
-                f"{lps_of_distinct_alleles_dir}/{get_lps_of_distinct_alleles_file_name(chrom)}")
-            lps_of_distinct_alleles_arg = f"--lps-of-distinct-alleles-tsv {lps_of_distinct_alleles_input} "
         reference_fasta_input, _ = combine_step.inputs(REFERENCE_FASTA_PATH, f"{REFERENCE_FASTA_PATH}.fai")
         combine_step.command("set -euxo pipefail")
         combine_step.gcloud_auth_activate_service_account()
@@ -172,11 +145,10 @@ def main():
         combine_step.command(f'gcloud storage cp "{work_dir}/split/{chrom}/*.tsv.gz" split/')
         combine_step.command(f"python3 -u {combine_script} combine-chromosome --chromosome {chrom} "
                              f"--genotype-tsvs-manifest {manifest_input} "
-                             f"--genome-population-and-sex-tsv {population_and_sex_input} "
-                             f"{lps_of_distinct_alleles_arg}--split-files-dir split "
+                             f"--genome-population-and-sex-tsv {population_and_sex_input} --split-files-dir split "
                              f"--reference-fasta {reference_fasta_input} --output-dir combined")
         for output_path in get_combined_output_paths("combined", chrom).values():
-            combine_step.output(str(output_path), output_dir=f"{work_dir}/{combined_dir_name}")
+            combine_step.output(str(output_path), output_dir=f"{work_dir}/combined")
 
     bp.run()
 

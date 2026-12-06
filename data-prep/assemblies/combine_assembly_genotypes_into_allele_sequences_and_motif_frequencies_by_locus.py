@@ -7,29 +7,23 @@ inside the genome's dipcall confident regions and outside CenSat regions other t
 the columns sample_id and genotype_tsv; and the genome population and sex table (Asm305_genome_population_and_sex.tsv,
 written by write_Asm305_genome_population_and_sex_table.py).
 
-Four subcommands, run in this order (run_combine_assembly_genotypes_on_hail_batch.py runs the second and third on Hail
+Three subcommands, run in this order (run_combine_assembly_genotypes_on_hail_batch.py runs the first two on Hail
 Batch):
 
-1. compute-lps-of-distinct-alleles (local): computes the longest pure segment (LPS) of every allele record of an
-   earlier run's allele table data file with trgt-lps 0.11.0, the tool that made HPRC256's LPS values, and writes one
-   {chrom}.lps_of_distinct_alleles.tsv.gz file per chromosome. trgt-lps is a Mac build that the Hail Batch image
-   doesn't have, so this step runs locally, before the others. The allele lists don't depend on the LPS values, so the
-   data file of any earlier run made from the same genotype TSVs gives the same lists; each output line carries a
-   checksum of its locus's allele sequences, and combine-chromosome stops when they differ. Upload the files to Cloud
-   Storage for step 3.
-2. split-sample-by-chromosome: writes one genome's rows to one gzipped file per chromosome, keeping only the columns
+1. split-sample-by-chromosome: writes one genome's rows to one gzipped file per chromosome, keeping only the columns
    used here: LocusId (without "chr"), Zygosity, NoCallReason, Allele1Sequence and Allele2Sequence.
-3. combine-chromosome: reads the split files of every genome in the manifest for one chromosome together, locus by
+2. combine-chromosome: reads the split files of every genome in the manifest for one chromosome together, locus by
    locus, and for each locus with at least one called haplotype writes a row of the allele table (as its own gzip
    member, plus a row index line giving its byte offset), a row of allele size histograms and statistics, and a motif
    frequencies row when any piece is counted.
-4. concatenate-chromosomes (local): joins the chromosomes' outputs into the allele table data file, its bgzipped and
+3. concatenate-chromosomes (local): joins the chromosomes' outputs into the allele table data file, its bgzipped and
    tabix-indexed row index, the allele size histograms and statistics TSV, and the motif frequencies TSV.
 
-When no earlier allele table has the allele lists of the current genotype TSVs (the first run, or after a genotype TSV
-or the manifest changes), run steps 2 to 4 once without --lps-of-distinct-alleles-tsv first. That pass leaves the lps
-fields and the LPS allele size histograms and statistics columns empty, and its allele table is the one step 1 reads;
-then run steps 3 and 4 again with step 1's files.
+LPS: an allele's longest pure segment is the longest run of exact copies of the LocusId's motif in it, starting at any
+position (compute_longest_pure_segment_repeat_count in bigquery-proxy/longest_pure_segment_utils.py), so it is what
+users see in the allele sequences. It differs from HPRC256's LPS values at complex loci: those come from trgt-lps
+0.11.0, which can join runs across interruptions (TRExplorer issue #28: at TYMS, 18-666891-667632-GATGGT, its median is
+20, though no allele has more than 11 exact GATGGT copies in a row).
 
 Haplotypes: a genome adds 2 haplotypes at a locus where its Zygosity is HOM or HET (Allele1Sequence and
 Allele2Sequence; an empty sequence there is a called allele with no bases), 1 where it is HEMI (the non-empty one of
@@ -51,8 +45,7 @@ data-prep/hprc-lps/write_HPRC256_per_sample_values_and_allele_sequences_by_locus
                 output; adding or removing a genome changes the codes of the genomes after it.
             population: AFR, AMR, EAS, EUR, SAS or MID, from the genome population and sex table
             sex: XX (female) or XY (male)
-            lps: the LPS of each called haplotype's allele, from compute-lps-of-distinct-alleles (empty for every
-                genome when combine-chromosome runs without its output)
+            lps: the LPS (see above) of each called haplotype's allele
             total_length: each called haplotype's allele length divided by the motif length, rounded down, as for
                 HPRC256 (data-prep/hprc-lps/convert_TRGT_vcf_to_multisample_total_allele_length_table.py)
             allele_sequence_row_ids: the 0-based position in unique_alleles of each called haplotype's allele
@@ -78,46 +71,22 @@ converter behind them, str-analysis's convert_multisample_LPS_table_to_allele_fr
 column names (AlleleHistogram from its AlleleSizeHistogram, MinAllele from Min, MaxAllele from Max, ModeAllele from
 Mode, and the other 20 from fields of the same name; see ALLELE_SIZE_STATISTICS_COLUMN_SUFFIXES_AND_COMPUTE_ROW_FIELDS).
 The values are those of the converter's compute_row, given the 1 or 2 sizes of each genome with a called haplotype and
-each genome's sex, written as the converter writes them. The 24 LPS columns are empty when combine-chromosome runs
-without --lps-of-distinct-alleles-tsv.
+each genome's sex, written as the converter writes them.
 
 The motif frequencies TSV has the columns LocusId, Asm305_MotifFrequencies, Asm305_NumUniqueMotifs and
 Asm305_NumHaplotypesCountedInMotifFrequencies, computed from unique_alleles by the HPRC256 counting functions in
 data-prep/hprc-lps/compute_HPRC256_motif_frequencies_by_locus_from_TRViz_decompositions.py (see its docstring for the
 rules), and one row per locus with at least one counted piece.
 
-LPS of the distinct alleles: compute-lps-of-distinct-alleles reads the data file's rows through its row index and, for
-each chromosome, splits them into chunks of consecutive loci with at most --max-allele-records-per-trgt-lps-run allele
-records (whole loci only), since trgt-lps's memory grows with the records it reads. For each chunk it writes a VCF with
-one record per allele record of each locus: POS start_0based (the 1-based position
-of the base before the locus), ID and INFO/TRID "{LocusId}#{the allele record's position in unique_alleles}", REF that
-base followed by the reference allele, ALT that base followed by the allele ("." for the reference allele), INFO/END
-end_1based, INFO/MOTIFS the LocusId's motif, INFO/STRUC "({motif})n", and one sample column whose GT is 1/1 (0/0 for
-the reference allele). trgt-lps gives the same LPS from a VCF with only GT as from TRGT's own VCF, and writes "n,n" for
-each record, n being the allele's LPS. trgt-lps 0.11.0 sometimes aborts with a double free on a large input, so each
-chunk gets up to TRGT_LPS_MAX_ATTEMPTS tries, as in data-prep/hprc-lps/run_trgt_lps_per_chromosome.sh. The chunks'
-results are joined into one file per chromosome, the same bytes however the loci are chunked. That file has a header
-line with the tab-separated columns #LocusId, lps_of_each_allele_record and crc32_of_allele_sequences, and one line per
-locus: the LPS of each allele record in unique_alleles order, joined by ",", and zlib.crc32 of the allele sequences in
-that order, joined by ";". With --region, the files cover only the loci of the regions, for checks; combine-chromosome
-stops on such a file, since it lacks the other loci.
-
 All gzip output has mtime 0, no file name and a fixed compression level, so the same inputs give the same bytes.
 
 Usage:
-    python3 combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py \\
-        compute-lps-of-distinct-alleles \\
-        --allele-table Asm305_data_for_each_locus_page/Asm305_allele_sequences_by_locus.tsv.gz \\
-        --reference-fasta hg38.fa --output-dir lps_of_distinct_alleles --threads 8
-    gcloud storage cp "lps_of_distinct_alleles/*.lps_of_distinct_alleles.tsv.gz" \\
-        gs://bw2-delete-after-5-days/asm305_combine/lps_of_distinct_alleles/
     python3 combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py \\
         split-sample-by-chromosome --genotype-tsv HG00438.tandem_repeat_genotypes.tsv.gz --sample-id HG00438 \\
         --output-dir split
     python3 combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py \\
         combine-chromosome --chromosome 21 --genotype-tsvs-manifest Asm305_genotype_tsvs.tsv \\
         --genome-population-and-sex-tsv Asm305_genome_population_and_sex.tsv \\
-        --lps-of-distinct-alleles-tsv lps_of_distinct_alleles/21.lps_of_distinct_alleles.tsv.gz \\
         --split-files-dir split --reference-fasta hg38.fa --output-dir combined
     python3 combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py \\
         concatenate-chromosomes --genotype-tsvs-manifest Asm305_genotype_tsvs.tsv --combined-dir combined \\
@@ -132,29 +101,29 @@ import gzip
 import heapq
 import json
 import os
-import re
 import resource
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
-import zlib
 from pathlib import Path
 
 import pysam
 from str_analysis.convert_multisample_LPS_table_to_allele_frequency_histograms import compute_row
 
-# The HPRC256 splitting and counting code is in data-prep/ and data-prep/hprc-lps/. On Hail Batch, the job puts those
-# files next to this one.
+# The HPRC256 splitting and counting code is in data-prep/ and data-prep/hprc-lps/, and the LPS count in
+# bigquery-proxy/. On Hail Batch, the job puts those files next to this one.
 SCRIPT_DIR = Path(__file__).resolve().parent
-for module_dir in [SCRIPT_DIR, SCRIPT_DIR.parent, SCRIPT_DIR.parent / "hprc-lps"]:
+for module_dir in [SCRIPT_DIR, SCRIPT_DIR.parent, SCRIPT_DIR.parent / "hprc-lps",
+                   SCRIPT_DIR.parent.parent / "bigquery-proxy"]:
     if str(module_dir) not in sys.path:
         sys.path.append(str(module_dir))
 
 from compute_HPRC256_motif_frequencies_by_locus_from_TRViz_decompositions import (  # noqa: E402
     count_motif_pieces_weighted_by_haplotype_count, count_motif_rows_without_other, format_motif_frequencies_string)
 from decompose_hprc_alleles import decompose_or_skip  # noqa: E402
+from longest_pure_segment_utils import compute_longest_pure_segment_repeat_count  # noqa: E402
 
 DATASET_NAME = "Asm305"
 
@@ -235,36 +204,6 @@ ALLELE_SIZE_HISTOGRAMS_AND_STATISTICS_COLUMNS = ["LocusId"] + [
 
 ALLELE_RECORD_FIELDS = ["sequence", "composition", "count", "is_ref", "skip_reason"]
 
-LPS_OF_DISTINCT_ALLELES_COLUMNS = ["LocusId", "lps_of_each_allele_record", "crc32_of_allele_sequences"]
-
-DEFAULT_EARLIER_ALLELE_TABLE_PATH = (
-    SCRIPT_DIR / f"{DATASET_NAME}_data_for_each_locus_page" / f"{DATASET_NAME}_allele_sequences_by_locus.tsv.gz")
-
-TRGT_LPS_COMMAND = "trgt-lps"
-
-# The version that made HPRC256's LPS values, as `trgt-lps --version` prints it
-EXPECTED_TRGT_LPS_VERSION_LINE = "TRGT-LPS 0.11.0"
-
-TRGT_LPS_MAX_ATTEMPTS = 4
-
-# trgt-lps's memory grows with the number of records it reads (about 3 GB for chromosome 21's 365,000 allele records at
-# 8 threads), so each run gets at most this many
-DEFAULT_MAX_ALLELE_RECORDS_PER_TRGT_LPS_RUN = 250_000
-
-TRGT_LPS_VCF_SAMPLE_NAME = "ALLELE"
-
-TRGT_LPS_VCF_META_LINES = [
-    "##fileformat=VCFv4.2",
-    '##INFO=<ID=TRID,Number=1,Type=String,Description="Tandem repeat ID">',
-    '##INFO=<ID=END,Number=1,Type=Integer,Description="End">',
-    '##INFO=<ID=MOTIFS,Number=.,Type=String,Description="Motifs">',
-    '##INFO=<ID=STRUC,Number=1,Type=String,Description="Structure">',
-    '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
-]
-
-# trgt-lps's value for a record whose GT is 1/1 or 0/0: the allele's LPS, twice
-TRGT_LPS_VALUE_OF_A_HOMOZYGOUS_RECORD_REGEX = re.compile(r"([0-9]+),\1")
-
 DIPLOID_ZYGOSITIES = {"HOM", "HET"}
 HEMIZYGOUS_ZYGOSITY = "HEMI"
 
@@ -307,11 +246,6 @@ def get_combined_output_paths(combined_dir, chrom):
         "motif_frequencies": combined_dir / f"{chrom}.motif_frequencies.tsv",
         "summary": combined_dir / f"{chrom}.summary.json",
     }
-
-
-def get_lps_of_distinct_alleles_file_name(chrom):
-    """Returns the name of one chromosome's compute-lps-of-distinct-alleles output file."""
-    return f"{chrom}.lps_of_distinct_alleles.tsv.gz"
 
 
 def open_gzip_file_for_deterministic_writing(path, exit_stack):
@@ -576,67 +510,21 @@ def get_allele_sequences_from_unique_alleles(unique_alleles):
     return [allele_record.split("|", 1)[0] for allele_record in unique_alleles.split(";")]
 
 
-def compute_checksum_of_allele_sequences(allele_sequences):
-    """Returns zlib.crc32 of the allele sequences joined by ";", which no sequence contains."""
-    return zlib.crc32(";".join(allele_sequences).encode())
-
-
-def read_lps_of_distinct_alleles_by_locus_id(lps_of_distinct_alleles_tsv_path):
-    """Reads one chromosome's compute-lps-of-distinct-alleles output.
-
-    Returns:
-        dict: LocusId -> (the LPS of each allele record joined by ",", the checksum of the allele sequences as int).
-
-    Raises:
-        ValueError: if the header line isn't the expected one, a line doesn't have 3 fields, or a LocusId is listed
-            twice.
-    """
-    lps_of_distinct_alleles_by_locus_id = {}
-    with gzip.open(lps_of_distinct_alleles_tsv_path, "rt") as lps_of_distinct_alleles_file:
-        header_line = lps_of_distinct_alleles_file.readline().rstrip("\n")
-        if header_line != "#" + "\t".join(LPS_OF_DISTINCT_ALLELES_COLUMNS):
-            raise ValueError(f"{lps_of_distinct_alleles_tsv_path} header line is {header_line[:200]!r}")
-        for line in lps_of_distinct_alleles_file:
-            fields = line.rstrip("\n").split("\t")
-            if len(fields) != len(LPS_OF_DISTINCT_ALLELES_COLUMNS):
-                raise ValueError(f"{lps_of_distinct_alleles_tsv_path} has a line with {len(fields)} fields: "
-                                 f"{line[:200]}")
-            locus_id, lps_of_each_allele_record, checksum = fields
-            if locus_id in lps_of_distinct_alleles_by_locus_id:
-                raise ValueError(f"{lps_of_distinct_alleles_tsv_path} lists {locus_id} more than once")
-            lps_of_distinct_alleles_by_locus_id[locus_id] = (lps_of_each_allele_record, int(checksum))
-    return lps_of_distinct_alleles_by_locus_id
-
-
-def pop_lps_of_each_allele_record(lps_of_distinct_alleles_by_locus_id, locus_id, allele_sequences):
-    """Removes a locus from read_lps_of_distinct_alleles_by_locus_id's dict and returns the LPS of its allele records,
-    after checking that they were computed for these allele sequences.
+def compute_lps_of_each_allele_record(allele_sequences, motif):
+    """Returns the longest pure segment (LPS) of each allele record of a locus: the longest run of exact copies of the
+    LocusId's motif in its sequence, starting at any position, which is what users see in the allele sequences. At
+    complex loci this can differ from the trgt-lps 0.11.0 values of HPRC256 in either direction: trgt-lps joins two
+    long runs across a small interruption (a larger value), but leaves out a copy followed by an extra base and counts
+    some short runs as 0 (a smaller value).
 
     Args:
-        lps_of_distinct_alleles_by_locus_id (dict): from read_lps_of_distinct_alleles_by_locus_id. The locus is removed.
-        locus_id (str): the locus.
         allele_sequences (list): the sequences of the locus's allele records, in unique_alleles order.
+        motif (str): the LocusId's motif.
 
     Returns:
-        list: the LPS (int) of each allele record, in unique_alleles order.
-
-    Raises:
-        ValueError: if the locus isn't in the dict, or its LPS values were computed for a different list of allele
-            sequences (a different number of them, or a different checksum).
+        list: the LPS (int) of each allele record, in the same order.
     """
-    if locus_id not in lps_of_distinct_alleles_by_locus_id:
-        raise ValueError(f"The LPS of distinct alleles file has no line for {locus_id}; it was made from a different "
-                         f"allele table, or from only some of its loci")
-    lps_of_each_allele_record, checksum = lps_of_distinct_alleles_by_locus_id.pop(locus_id)
-    lps_of_each_allele_record = [int(lps) for lps in lps_of_each_allele_record.split(",")]
-    if len(lps_of_each_allele_record) != len(allele_sequences):
-        raise ValueError(f"The LPS of distinct alleles file has {len(lps_of_each_allele_record)} LPS values for "
-                         f"{locus_id}, which has {len(allele_sequences)} allele records")
-    expected_checksum = compute_checksum_of_allele_sequences(allele_sequences)
-    if checksum != expected_checksum:
-        raise ValueError(f"The LPS of distinct alleles file's line for {locus_id} was computed for different allele "
-                         f"sequences (checksum {checksum} instead of {expected_checksum})")
-    return lps_of_each_allele_record
+    return [compute_longest_pure_segment_repeat_count(allele_sequence, motif) for allele_sequence in allele_sequences]
 
 
 def build_per_sample_entries_and_allele_sizes(genome_rows_by_sample_id, sample_ids, entry_prefixes_of_genomes,
@@ -652,15 +540,14 @@ def build_per_sample_entries_and_allele_sizes(genome_rows_by_sample_id, sample_i
             build_entry_prefixes_of_genomes).
         allele_sequences (list): the sequences of the locus's allele records, in unique_alleles order. Every called
             haplotype's allele must be one of them.
-        lps_of_each_allele_record (list): the LPS of each allele record, in the same order, or None to leave the lps
-            field empty.
+        lps_of_each_allele_record (list): the LPS of each allele record, in the same order (see
+            compute_lps_of_each_allele_record).
         motif (str): the LocusId's motif.
 
     Returns:
         tuple: (per_sample_entries string, lps_sizes_by_sample_id, total_length_sizes_by_sample_id). The two dicts
             give the 1 or 2 sizes of each genome with a called haplotype, in the order of
-            get_called_allele_sequences, and leave out the other genomes. lps_sizes_by_sample_id is empty when
-            lps_of_each_allele_record is None.
+            get_called_allele_sequences, and leave out the other genomes.
     """
     row_id_by_allele_sequence = {allele_sequence: row_id for row_id, allele_sequence in enumerate(allele_sequences)}
     entries = []
@@ -673,11 +560,9 @@ def build_per_sample_entries_and_allele_sizes(genome_rows_by_sample_id, sample_i
             entries.append(f"{entry_prefix}|{NO_CALLED_HAPLOTYPE_ENTRY_FIELDS}")
             continue
         row_ids = [row_id_by_allele_sequence[allele_sequence] for allele_sequence in called_allele_sequences]
-        lps_sizes = [] if lps_of_each_allele_record is None else [
-            lps_of_each_allele_record[row_id] for row_id in row_ids]
+        lps_sizes = [lps_of_each_allele_record[row_id] for row_id in row_ids]
         total_length_sizes = [len(allele_sequence) // len(motif) for allele_sequence in called_allele_sequences]
-        if lps_sizes:
-            lps_sizes_by_sample_id[sample_id] = lps_sizes
+        lps_sizes_by_sample_id[sample_id] = lps_sizes
         total_length_sizes_by_sample_id[sample_id] = total_length_sizes
         entries.append("|".join([
             entry_prefix,
@@ -731,7 +616,7 @@ def get_peak_memory_bytes():
 
 
 def combine_chromosome(chrom, sample_ids, population_and_sex_by_sample_id, split_files_dir, reference_fasta_path,
-                       lps_of_distinct_alleles_tsv_path, combined_dir):
+                       combined_dir):
     """Combines every genome's split file of one chromosome into allele table rows, allele size histograms and
     statistics rows, and motif frequencies rows.
 
@@ -751,9 +636,6 @@ def combine_chromosome(chrom, sample_ids, population_and_sex_by_sample_id, split
             manifest, from read_genome_population_and_sex_table.
         split_files_dir (Path): the directory of the split files.
         reference_fasta_path (Path): the indexed hg38 FASTA.
-        lps_of_distinct_alleles_tsv_path (Path): this chromosome's compute-lps-of-distinct-alleles output. It must
-            have a line for each locus that gets an allele table row, and no other line. None leaves the lps fields
-            and the LPS allele size histograms and statistics columns empty.
         combined_dir (Path): where to write the outputs.
 
     Returns:
@@ -761,8 +643,6 @@ def combine_chromosome(chrom, sample_ids, population_and_sex_by_sample_id, split
 
     Raises:
         FileNotFoundError: if a genome's split file is missing.
-        ValueError: if the LPS of distinct alleles file lacks a line for a locus that gets an allele table row, has a
-            line made from different allele sequences, or has lines for loci that get no row.
     """
     start_time = time.time()
     sample_ids = sort_sample_ids_into_code_order(sample_ids)
@@ -773,9 +653,6 @@ def combine_chromosome(chrom, sample_ids, population_and_sex_by_sample_id, split
         raise FileNotFoundError(f"{len(missing_split_files)} split files are missing, e.g. {missing_split_files[:3]}")
     entry_prefixes_of_genomes = build_entry_prefixes_of_genomes(sample_ids, population_and_sex_by_sample_id)
     sex_by_sample_id = {sample_id: population_and_sex_by_sample_id[sample_id][1] for sample_id in sample_ids}
-    lps_of_distinct_alleles_by_locus_id = (
-        None if lps_of_distinct_alleles_tsv_path is None
-        else read_lps_of_distinct_alleles_by_locus_id(lps_of_distinct_alleles_tsv_path))
 
     combined_dir = Path(combined_dir)
     combined_dir.mkdir(parents=True, exist_ok=True)
@@ -814,12 +691,10 @@ def combine_chromosome(chrom, sample_ids, population_and_sex_by_sample_id, split
             reference_sequence = reference_fasta.fetch(reference_contig, start_0based, end_1based).upper()
             unique_alleles = build_unique_alleles_string(haplotype_count_by_sequence, reference_sequence, motif)
             allele_sequences = get_allele_sequences_from_unique_alleles(unique_alleles)
-            lps_of_each_allele_record = None if lps_of_distinct_alleles_by_locus_id is None else \
-                pop_lps_of_each_allele_record(lps_of_distinct_alleles_by_locus_id, locus_id, allele_sequences)
             per_sample_entries, lps_sizes_by_sample_id, total_length_sizes_by_sample_id = \
                 build_per_sample_entries_and_allele_sizes(
                     {sample_id: genome_row for sample_id, *genome_row in rows}, sample_ids, entry_prefixes_of_genomes,
-                    allele_sequences, lps_of_each_allele_record, motif)
+                    allele_sequences, compute_lps_of_each_allele_record(allele_sequences, motif), motif)
             for sizes in total_length_sizes_by_sample_id.values():
                 summary[f"genome_entries_with_{len(sizes)}_called_haplotypes"] += 1
             summary["genome_entries_with_0_called_haplotypes"] += (
@@ -839,10 +714,8 @@ def combine_chromosome(chrom, sample_ids, population_and_sex_by_sample_id, split
 
             allele_size_histograms_and_statistics_file.write("\t".join([
                 locus_id,
-                *(compute_allele_size_histograms_and_statistics(locus_id, motif, lps_sizes_by_sample_id,
-                                                                sex_by_sample_id)
-                  if lps_of_each_allele_record is not None
-                  else [""] * len(ALLELE_SIZE_STATISTICS_COLUMN_SUFFIXES_AND_COMPUTE_ROW_FIELDS)),
+                *compute_allele_size_histograms_and_statistics(locus_id, motif, lps_sizes_by_sample_id,
+                                                               sex_by_sample_id),
                 *compute_allele_size_histograms_and_statistics(locus_id, motif, total_length_sizes_by_sample_id,
                                                                sex_by_sample_id),
             ]) + "\n")
@@ -858,11 +731,6 @@ def combine_chromosome(chrom, sample_ids, population_and_sex_by_sample_id, split
                 f"{locus_id}\t{format_motif_frequencies_string(weighted_piece_count_by_motif_row)}\t"
                 f"{count_motif_rows_without_other(weighted_piece_count_by_motif_row)}\t{counted_haplotype_count}\n")
             summary["motif_frequencies_rows_written"] += 1
-
-    if lps_of_distinct_alleles_by_locus_id:
-        raise ValueError(f"{lps_of_distinct_alleles_tsv_path} has lines for "
-                         f"{len(lps_of_distinct_alleles_by_locus_id):,d} loci that get no allele table row, e.g. "
-                         f"{list(lps_of_distinct_alleles_by_locus_id)[:3]}; it was made from a different allele table")
 
     summary_dict = dict(summary)
     summary_dict["haplotypes_left_out_of_motif_frequencies_by_reason"] = dict(skipped_haplotype_count_by_reason)
@@ -1020,405 +888,9 @@ def concatenate_chromosomes(sample_ids, combined_dir, output_dir):
     return total
 
 
-def iterate_allele_table_rows_of_chromosome(data_file_path, row_index_path, chrom, regions):
-    """Yields (LocusId, unique_alleles) for the rows of one chromosome of an allele table data file, in row order.
-
-    Each row is read through the row index, by decompressing its gzip member at its byte offset in the data file.
-
-    Args:
-        data_file_path (Path): the allele table data file.
-        row_index_path (Path): its bgzipped, tabix-indexed row index.
-        chrom (str): the chromosome, without "chr".
-        regions (list): (start, end) regions, 1-based and inclusive. Only the rows of loci that overlap one of them
-            are yielded. An empty list means every row of the chromosome.
-
-    Raises:
-        ValueError: if a row doesn't have the allele table's columns or its LocusId differs from its row index line's.
-    """
-    with pysam.TabixFile(str(row_index_path)) as row_index, open(data_file_path, "rb") as data_file:
-        if chrom not in row_index.contigs:
-            return
-        if regions:
-            # A locus can overlap more than one region, so the lines are deduplicated, then sorted by row_byte_offset
-            # (their 6th column) to put them back in row order
-            row_index_lines = sorted(
-                {line for start, end in regions for line in row_index.fetch(chrom, start - 1, end)},
-                key=lambda line: int(line.split("\t")[5]))
-        else:
-            row_index_lines = row_index.fetch(chrom)
-        for row_index_line in row_index_lines:
-            _, _, _, locus_id, _, row_byte_offset, row_compressed_byte_length = row_index_line.split("\t")
-            data_file.seek(int(row_byte_offset))
-            row_fields = gzip.decompress(data_file.read(int(row_compressed_byte_length))).decode().rstrip(
-                "\n").split("\t")
-            if len(row_fields) != len(ALLELE_TABLE_COLUMNS) or row_fields[ALLELE_TABLE_COLUMNS.index(
-                    "LocusId")] != locus_id:
-                raise ValueError(f"The row at byte {row_byte_offset} of {data_file_path} isn't the allele table row of "
-                                 f"{locus_id}: {'|'.join(row_fields)[:200]}")
-            yield locus_id, row_fields[ALLELE_TABLE_COLUMNS.index("unique_alleles")]
-
-
-def get_trgt_lps_trid(locus_id, allele_record_index):
-    """Returns the TRID of an allele record's VCF record for trgt-lps, e.g. "21-100-109-CAG#2"."""
-    return f"{locus_id}#{allele_record_index}"
-
-
-def build_trgt_lps_vcf_header_text(contig, contig_length):
-    """Returns the header lines of a VCF for trgt-lps, each ending with a newline."""
-    return "".join(line + "\n" for line in TRGT_LPS_VCF_META_LINES + [
-        f"##contig=<ID={contig},length={contig_length}>",
-        "#" + "\t".join(["CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT",
-                         TRGT_LPS_VCF_SAMPLE_NAME]),
-    ])
-
-
-def build_trgt_lps_vcf_lines_of_locus(contig, locus_id, allele_sequences, padding_base, reference_sequence):
-    """Returns the VCF records of one locus for trgt-lps: one per allele record, as described in the module docstring.
-
-    Args:
-        contig (str): the reference FASTA's name for the chromosome, e.g. "chr21".
-        locus_id (str): e.g. "21-100-109-CAG".
-        allele_sequences (list): the sequences of the locus's allele records, in unique_alleles order.
-        padding_base (str): the reference base right before the locus.
-        reference_sequence (str): the reference allele, from start_0based to end_1based.
-
-    Returns:
-        str: the record lines, each ending with a newline.
-    """
-    _, start_0based, end_1based, motif = parse_locus_id(locus_id)
-    vcf_lines = []
-    for allele_record_index, allele_sequence in enumerate(allele_sequences):
-        trid = get_trgt_lps_trid(locus_id, allele_record_index)
-        if allele_sequence == reference_sequence:
-            alt, genotype = ".", "0/0"
-        else:
-            alt, genotype = padding_base + allele_sequence, "1/1"
-        vcf_lines.append("\t".join([
-            contig, str(start_0based), trid, padding_base + reference_sequence, alt, ".", "PASS",
-            f"TRID={trid};END={end_1based};MOTIFS={motif};STRUC=({motif})n", "GT", genotype]) + "\n")
-    return "".join(vcf_lines)
-
-
-def group_allele_table_rows_into_chunks(allele_table_rows, max_allele_records_per_chunk):
-    """Yields lists of consecutive allele table rows, each with at most max_allele_records_per_chunk allele records in
-    all, keeping each locus's allele records in one list. A locus with more allele records than that gets a list of its
-    own.
-
-    Args:
-        allele_table_rows (iterable): (LocusId, unique_alleles) of each locus.
-        max_allele_records_per_chunk (int): the most allele records a list can have, unless it holds a single locus.
-
-    Yields:
-        list: (LocusId, unique_alleles) tuples, in the order of allele_table_rows.
-    """
-    chunk = []
-    allele_record_count_of_chunk = 0
-    for locus_id, unique_alleles in allele_table_rows:
-        allele_record_count = len(get_allele_sequences_from_unique_alleles(unique_alleles))
-        if chunk and allele_record_count_of_chunk + allele_record_count > max_allele_records_per_chunk:
-            yield chunk
-            chunk = []
-            allele_record_count_of_chunk = 0
-        chunk.append((locus_id, unique_alleles))
-        allele_record_count_of_chunk += allele_record_count
-    if chunk:
-        yield chunk
-
-
-def write_trgt_lps_vcf_of_allele_table_rows(chrom, allele_table_rows, reference_fasta, vcf_path):
-    """Writes an uncompressed VCF with one record per allele record of each locus, for trgt-lps.
-
-    Args:
-        chrom (str): the chromosome, without "chr".
-        allele_table_rows (iterable): (LocusId, unique_alleles) of each locus, all on this chromosome, sorted by start.
-        reference_fasta (pysam.FastaFile): the hg38 FASTA.
-        vcf_path (Path): where to write the VCF.
-
-    Returns:
-        list: (LocusId, number of allele records, checksum of the allele sequences) of each locus, in row order.
-
-    Raises:
-        ValueError: if a locus starts at the chromosome's first base, so has no base before it, or its reference
-            allele record isn't the reference FASTA's sequence.
-    """
-    loci = []
-    contig = None
-    with open(vcf_path, "wt") as vcf_file:
-        for locus_id, unique_alleles in allele_table_rows:
-            if contig is None:
-                contig = get_reference_contig_name(reference_fasta, chrom)
-                vcf_file.write(build_trgt_lps_vcf_header_text(contig, reference_fasta.get_reference_length(contig)))
-            _, start_0based, end_1based, _ = parse_locus_id(locus_id)
-            if start_0based < 1:
-                raise ValueError(f"{locus_id} starts at the chromosome's first base, so its VCF record has no base "
-                                 f"before it")
-            padding_base_and_reference_sequence = reference_fasta.fetch(contig, start_0based - 1, end_1based).upper()
-            padding_base, reference_sequence = padding_base_and_reference_sequence[0], \
-                padding_base_and_reference_sequence[1:]
-            reference_allele_sequences = [allele_record.split("|")[0] for allele_record in unique_alleles.split(";")
-                                          if allele_record.split("|")[ALLELE_RECORD_FIELDS.index("is_ref")] == "1"]
-            if reference_allele_sequences != [reference_sequence]:
-                raise ValueError(f"The reference allele records of {locus_id} ({len(reference_allele_sequences)} of "
-                                 f"them) aren't the reference FASTA's sequence {reference_sequence[:50]}")
-            allele_sequences = get_allele_sequences_from_unique_alleles(unique_alleles)
-            vcf_file.write(build_trgt_lps_vcf_lines_of_locus(
-                contig, locus_id, allele_sequences, padding_base, reference_sequence))
-            loci.append((locus_id, len(allele_sequences), compute_checksum_of_allele_sequences(allele_sequences)))
-    return loci
-
-
-def check_trgt_lps_version():
-    """Raises an error unless trgt-lps is on the PATH and is the version that made HPRC256's LPS values."""
-    if shutil.which(TRGT_LPS_COMMAND) is None:
-        raise FileNotFoundError(f"{TRGT_LPS_COMMAND} isn't on the PATH")
-    version_line = subprocess.run([TRGT_LPS_COMMAND, "--version"], check=True, capture_output=True,
-                                  text=True).stdout.strip()
-    if version_line != EXPECTED_TRGT_LPS_VERSION_LINE:
-        raise ValueError(f"{TRGT_LPS_COMMAND} --version printed {version_line!r} instead of "
-                         f"{EXPECTED_TRGT_LPS_VERSION_LINE!r}, the version that made HPRC256's LPS values")
-
-
-def run_trgt_lps_with_retries(vcf_path, threads, trgt_lps_output_path, max_attempts=TRGT_LPS_MAX_ATTEMPTS):
-    """Runs trgt-lps on a VCF, writing its output table to trgt_lps_output_path, and runs it again when it fails.
-
-    trgt-lps 0.11.0 sometimes aborts with a double free in one of its worker threads (see
-    data-prep/hprc-lps/run_trgt_lps_per_chromosome.sh); the same input then runs clean on another attempt.
-
-    Args:
-        vcf_path (Path): the input VCF.
-        threads (int): trgt-lps's --threads.
-        trgt_lps_output_path (Path): where to write trgt-lps's output.
-        max_attempts (int): how many times to run it before giving up.
-
-    Returns:
-        int: the number of attempts it took.
-
-    Raises:
-        RuntimeError: if every attempt fails.
-    """
-    command = [TRGT_LPS_COMMAND, "--vcf", str(vcf_path), "--threads", str(threads)]
-    for attempt in range(1, max_attempts + 1):
-        with open(trgt_lps_output_path, "wb") as trgt_lps_output_file:
-            return_code = subprocess.run(command, stdout=trgt_lps_output_file).returncode
-        if return_code == 0:
-            return attempt
-        print(f"WARNING: attempt {attempt} of {max_attempts} of {' '.join(command)} failed with exit code "
-              f"{return_code}", flush=True)
-    raise RuntimeError(f"{' '.join(command)} failed {max_attempts} times")
-
-
-def read_lps_by_trid_from_trgt_lps_output(trgt_lps_output_path):
-    """Returns {TRID: LPS} from trgt-lps's output for a VCF of build_trgt_lps_vcf_lines_of_locus records.
-
-    Each record's GT is 1/1 or 0/0, so its value is "n,n", n being the LPS of the record's allele.
-
-    Raises:
-        ValueError: if the header line isn't the expected one, a line doesn't have 3 fields, a TRID is listed twice,
-            or a value isn't two equal whole numbers.
-    """
-    lps_by_trid = {}
-    with open(trgt_lps_output_path) as trgt_lps_output_file:
-        header_line = trgt_lps_output_file.readline().rstrip("\n")
-        if header_line != "\t".join(["trid", "motif", TRGT_LPS_VCF_SAMPLE_NAME]):
-            raise ValueError(f"{trgt_lps_output_path} header line is {header_line[:200]!r}")
-        for line in trgt_lps_output_file:
-            fields = line.rstrip("\n").split("\t")
-            if len(fields) != 3:
-                raise ValueError(f"{trgt_lps_output_path} has a line with {len(fields)} fields: {line[:200]}")
-            trid, _, value = fields
-            value_match = TRGT_LPS_VALUE_OF_A_HOMOZYGOUS_RECORD_REGEX.fullmatch(value)
-            if not value_match:
-                raise ValueError(f"{trgt_lps_output_path} has the value {value!r} for {trid}, not two equal whole "
-                                 f"numbers")
-            if trid in lps_by_trid:
-                raise ValueError(f"{trgt_lps_output_path} lists {trid} more than once")
-            lps_by_trid[trid] = int(value_match.group(1))
-    return lps_by_trid
-
-
-def build_lps_of_distinct_alleles_lines(loci, lps_by_trid):
-    """Returns the lines of a compute-lps-of-distinct-alleles output file, without its header line.
-
-    Args:
-        loci (list): (LocusId, number of allele records, checksum of the allele sequences) of each locus, from
-            write_trgt_lps_vcf_of_allele_table_rows.
-        lps_by_trid (dict): TRID -> LPS, from read_lps_by_trid_from_trgt_lps_output.
-
-    Returns:
-        list: one line per locus, each ending with a newline: LocusId, the LPS of each allele record joined by ",",
-            and the checksum, tab-separated.
-
-    Raises:
-        ValueError: if an allele record has no LPS, or lps_by_trid has an LPS for a TRID that no allele record has.
-    """
-    lps_lines = []
-    lps_by_trid_not_yet_used = dict(lps_by_trid)
-    for locus_id, allele_record_count, checksum in loci:
-        trids = [get_trgt_lps_trid(locus_id, allele_record_index) for allele_record_index in range(allele_record_count)]
-        trids_without_lps = [trid for trid in trids if trid not in lps_by_trid_not_yet_used]
-        if trids_without_lps:
-            raise ValueError(f"trgt-lps wrote no LPS for {trids_without_lps[:3]}")
-        lps_lines.append(f"{locus_id}\t{','.join(str(lps_by_trid_not_yet_used.pop(trid)) for trid in trids)}\t"
-                         f"{checksum}\n")
-    if lps_by_trid_not_yet_used:
-        raise ValueError(f"trgt-lps wrote an LPS for {len(lps_by_trid_not_yet_used):,d} TRIDs that no allele record "
-                         f"has, e.g. {list(lps_by_trid_not_yet_used)[:3]}")
-    return lps_lines
-
-
-def compute_lps_of_distinct_alleles_of_chromosome(chrom, data_file_path, row_index_path, reference_fasta_path,
-                                                  regions, threads, output_dir, temp_dir=None,
-                                                  max_allele_records_per_trgt_lps_run=(
-                                                      DEFAULT_MAX_ALLELE_RECORDS_PER_TRGT_LPS_RUN)):
-    """Writes {output_dir}/{chrom}.lps_of_distinct_alleles.tsv.gz: the LPS of each allele record of each locus of a
-    chromosome in an allele table data file, computed by trgt-lps (see the module docstring).
-
-    trgt-lps runs once per chunk of consecutive loci with at most max_allele_records_per_trgt_lps_run allele records
-    (see group_allele_table_rows_into_chunks), to bound its memory, and each chunk gets up to TRGT_LPS_MAX_ATTEMPTS
-    tries. The output lines are the same however the loci are chunked. The output is written next to its final path
-    and renamed when complete. A chromosome without rows gets a file with only the header line, since
-    combine-chromosome needs a file for each chromosome.
-
-    Args:
-        chrom (str): the chromosome, without "chr".
-        data_file_path (Path): the allele table data file.
-        row_index_path (Path): its bgzipped, tabix-indexed row index.
-        reference_fasta_path (Path): the indexed hg38 FASTA.
-        regions (list): (start, end) regions, 1-based and inclusive, to limit the loci to those that overlap one, or
-            an empty list for every locus of the chromosome.
-        threads (int): trgt-lps's --threads.
-        output_dir (Path): where to write the output.
-        temp_dir (Path): where to create the temporary directory for each chunk's VCF and trgt-lps's output, or None
-            for the system's default.
-        max_allele_records_per_trgt_lps_run (int): the most allele records a trgt-lps run gets, unless one locus has
-            more.
-
-    Returns:
-        dict: counts of loci and allele records, of trgt-lps runs and attempts, and the seconds taken.
-    """
-    start_time = time.time()
-    output_path = Path(output_dir) / get_lps_of_distinct_alleles_file_name(chrom)
-    reference_fasta = pysam.FastaFile(str(reference_fasta_path))
-    counts = {"loci": 0, "allele_records": 0, "trgt_lps_runs": 0, "trgt_lps_attempts": 0}
-    lps_lines = []
-    with tempfile.TemporaryDirectory(dir=temp_dir, prefix=f"{DATASET_NAME}_lps_of_distinct_alleles_{chrom}_") as \
-            temp_dir_name:
-        # Each chunk overwrites the previous chunk's files, so only one chunk is on disk at a time
-        vcf_path = Path(temp_dir_name) / f"{chrom}.distinct_alleles.vcf"
-        trgt_lps_output_path = Path(temp_dir_name) / f"{chrom}.trgt_lps_output.tsv"
-        for allele_table_rows_of_chunk in group_allele_table_rows_into_chunks(
-                iterate_allele_table_rows_of_chromosome(data_file_path, row_index_path, chrom, regions),
-                max_allele_records_per_trgt_lps_run):
-            loci = write_trgt_lps_vcf_of_allele_table_rows(chrom, allele_table_rows_of_chunk, reference_fasta,
-                                                           vcf_path)
-            counts["trgt_lps_attempts"] += run_trgt_lps_with_retries(vcf_path, threads, trgt_lps_output_path)
-            lps_lines += build_lps_of_distinct_alleles_lines(
-                loci, read_lps_by_trid_from_trgt_lps_output(trgt_lps_output_path))
-            counts["trgt_lps_runs"] += 1
-            counts["loci"] += len(loci)
-            counts["allele_records"] += sum(allele_record_count for _, allele_record_count, _ in loci)
-
-    partial_output_path = output_path.with_name(f"{output_path.name}.partial")
-    with contextlib.ExitStack() as exit_stack:
-        output_file = open_gzip_file_for_deterministic_writing(partial_output_path, exit_stack)
-        output_file.write(("#" + "\t".join(LPS_OF_DISTINCT_ALLELES_COLUMNS) + "\n").encode())
-        for lps_line in lps_lines:
-            output_file.write(lps_line.encode())
-    partial_output_path.replace(output_path)
-
-    counts["seconds"] = round(time.time() - start_time)
-    print(f"Chromosome {chrom}: wrote the LPS of {counts['allele_records']:,d} allele records of {counts['loci']:,d} "
-          f"loci to {output_path} in {counts['seconds']:,d} seconds ({counts['trgt_lps_runs']} trgt-lps runs, "
-          f"{counts['trgt_lps_attempts']} attempts)", flush=True)
-    return counts
-
-
-def compute_lps_of_distinct_alleles(data_file_path, reference_fasta_path, output_dir, chromosomes=None, regions=(),
-                                    threads=1, temp_dir=None,
-                                    max_allele_records_per_trgt_lps_run=DEFAULT_MAX_ALLELE_RECORDS_PER_TRGT_LPS_RUN):
-    """Runs compute_lps_of_distinct_alleles_of_chromosome for each chromosome, or for each chromosome of the regions.
-
-    Args:
-        data_file_path (Path): the allele table data file. Its row index must be next to it.
-        reference_fasta_path (Path): the indexed hg38 FASTA.
-        output_dir (Path): where to write the {chrom}.lps_of_distinct_alleles.tsv.gz files.
-        chromosomes (list): the chromosomes to process, without "chr", or None for every chromosome of
-            CHROMOSOMES_IN_OUTPUT_ORDER.
-        regions (list): "chrom:start-end" strings (1-based, inclusive). When given, only their chromosomes are
-            processed, and only the loci that overlap one of them.
-        threads (int): trgt-lps's --threads.
-        temp_dir (Path): where to create temporary directories, or None for the system's default.
-        max_allele_records_per_trgt_lps_run (int): the most allele records a trgt-lps run gets, unless one locus has
-            more.
-
-    Returns:
-        dict: chrom -> counts.
-
-    Raises:
-        ValueError: if both chromosomes and regions are given, a region's chromosome isn't one of
-            CHROMOSOMES_IN_OUTPUT_ORDER, or max_allele_records_per_trgt_lps_run is less than 1.
-    """
-    # The HPRC256 writer imports modules that only the local data-prep directory has, so it is imported here.
-    from write_HPRC256_per_sample_values_and_allele_sequences_by_locus import get_row_index_path, parse_regions
-    if chromosomes and regions:
-        raise ValueError("Give either chromosomes or regions, not both")
-    if max_allele_records_per_trgt_lps_run < 1:
-        raise ValueError(f"max_allele_records_per_trgt_lps_run is {max_allele_records_per_trgt_lps_run}; it must be "
-                         f"at least 1")
-    regions_by_chrom = parse_regions(regions)
-    unknown_chromosomes = sorted(set(regions_by_chrom) - set(CHROMOSOMES_IN_OUTPUT_ORDER))
-    if unknown_chromosomes:
-        raise ValueError(f"The regions' chromosomes {unknown_chromosomes} aren't among {CHROMOSOMES_IN_OUTPUT_ORDER}")
-    if regions_by_chrom:
-        chromosomes_to_process = [chrom for chrom in CHROMOSOMES_IN_OUTPUT_ORDER if chrom in regions_by_chrom]
-    else:
-        chromosomes_to_process = [chrom for chrom in CHROMOSOMES_IN_OUTPUT_ORDER
-                                  if not chromosomes or chrom in chromosomes]
-    check_trgt_lps_version()
-
-    output_dir = Path(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    counts_by_chrom = {}
-    for chrom in chromosomes_to_process:
-        counts_by_chrom[chrom] = compute_lps_of_distinct_alleles_of_chromosome(
-            chrom, data_file_path, get_row_index_path(data_file_path), reference_fasta_path,
-            regions_by_chrom.get(chrom, []), threads, output_dir, temp_dir=temp_dir,
-            max_allele_records_per_trgt_lps_run=max_allele_records_per_trgt_lps_run)
-    print(f"Wrote the LPS of {sum(counts['allele_records'] for counts in counts_by_chrom.values()):,d} allele records "
-          f"of {sum(counts['loci'] for counts in counts_by_chrom.values()):,d} loci on {len(counts_by_chrom)} "
-          f"chromosomes to {output_dir}")
-    return counts_by_chrom
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
-
-    lps_parser = subparsers.add_parser(
-        "compute-lps-of-distinct-alleles",
-        help="Compute the LPS of each allele record of an earlier run's allele table with trgt-lps (run locally)")
-    lps_parser.add_argument("--allele-table", type=Path, default=DEFAULT_EARLIER_ALLELE_TABLE_PATH,
-                            help="An earlier run's allele table data file. Its row index (.row_offsets.tsv.gz and "
-                                 ".tbi) must be next to it")
-    lps_parser.add_argument("--reference-fasta", type=Path, required=True, help="The indexed hg38 FASTA")
-    lps_parser.add_argument("--output-dir", type=Path, required=True)
-    lps_loci_group = lps_parser.add_mutually_exclusive_group()
-    lps_loci_group.add_argument("--chromosome", action="append", choices=CHROMOSOMES_IN_OUTPUT_ORDER,
-                                help="Process only this chromosome. Can be given more than once. Default: every "
-                                     "chromosome")
-    lps_loci_group.add_argument("--region", action="append", default=[],
-                                help="Process only the loci that overlap this chrom:start-end region (1-based, "
-                                     "inclusive), for checks. Can be given more than once. combine-chromosome stops "
-                                     "on the files this writes, since they lack the other loci")
-    lps_parser.add_argument("--threads", type=int, default=4, help="trgt-lps's --threads")
-    lps_parser.add_argument("--max-allele-records-per-trgt-lps-run", type=int,
-                            default=DEFAULT_MAX_ALLELE_RECORDS_PER_TRGT_LPS_RUN,
-                            help="Run trgt-lps on chunks of consecutive loci with at most this many allele records "
-                                 "each (a locus with more gets a chunk of its own), to bound its memory. The output is "
-                                 "the same for any value")
-    lps_parser.add_argument("--temp-dir", type=Path,
-                            help="Where to write each chunk's temporary VCF. Default: the system's temporary "
-                                 "directory")
 
     split_parser = subparsers.add_parser("split-sample-by-chromosome",
                                          help="Write one genome's genotype rows to one file per chromosome")
@@ -1434,11 +906,6 @@ def main():
     combine_parser.add_argument("--genome-population-and-sex-tsv", type=Path, required=True,
                                 help="TSV with the columns sample_id, population and sex, one row per genome of the "
                                      "manifest (Asm305_genome_population_and_sex.tsv)")
-    combine_parser.add_argument("--lps-of-distinct-alleles-tsv", type=Path,
-                                help="This chromosome's compute-lps-of-distinct-alleles output, "
-                                     "{chrom}.lps_of_distinct_alleles.tsv.gz. Without it, the lps fields and the LPS "
-                                     "allele size histograms and statistics columns are left empty: a first pass, "
-                                     "whose allele table compute-lps-of-distinct-alleles then reads")
     combine_parser.add_argument("--split-files-dir", type=Path, required=True)
     combine_parser.add_argument("--reference-fasta", type=Path, required=True, help="The indexed hg38 FASTA")
     combine_parser.add_argument("--output-dir", type=Path, required=True)
@@ -1452,12 +919,6 @@ def main():
     concatenate_parser.add_argument("--output-dir", type=Path, required=True)
 
     args = parser.parse_args()
-    if args.subcommand == "compute-lps-of-distinct-alleles":
-        compute_lps_of_distinct_alleles(args.allele_table, args.reference_fasta, args.output_dir,
-                                        chromosomes=args.chromosome, regions=args.region, threads=args.threads,
-                                        temp_dir=args.temp_dir,
-                                        max_allele_records_per_trgt_lps_run=args.max_allele_records_per_trgt_lps_run)
-        return
     if args.subcommand == "split-sample-by-chromosome":
         rows_written_by_chrom = split_genotype_tsv_by_chromosome(args.genotype_tsv, args.sample_id, args.output_dir)
         print(f"Split {sum(rows_written_by_chrom.values()):,d} rows of {args.genotype_tsv} into "
@@ -1469,8 +930,7 @@ def main():
     if args.subcommand == "combine-chromosome":
         combine_chromosome(args.chromosome, sample_ids,
                            read_genome_population_and_sex_table(args.genome_population_and_sex_tsv, sample_ids),
-                           args.split_files_dir, args.reference_fasta, args.lps_of_distinct_alleles_tsv,
-                           args.output_dir)
+                           args.split_files_dir, args.reference_fasta, args.output_dir)
     else:
         concatenate_chromosomes(sample_ids, args.combined_dir, args.output_dir)
 

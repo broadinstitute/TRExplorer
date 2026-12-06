@@ -4,9 +4,10 @@ The tests open the generated locus.html and index.html. Every query_db request t
 the recordings in fixtures/hprc256/main_catalog_responses/ (written once by record_hprc256_locus_page_fixtures.py),
 matched on the request's SQL with whitespace collapsed and with any main catalog table's timestamp ignored (see
 build_replay_key_of_sql), and every request to the HPRC256 locus lookup service from the per-locus fixtures in
-fixtures/hprc256/. Any other request to cloudfunctions.net or run.app is aborted and fails the test. The page's own
-files and its CDN libraries and fonts are fetched; the site's analytics get an empty answer. Nothing reaches the live
-site.
+fixtures/hprc256/ (or, for the requests with source=asm305 that the locus page sends for its Asm305 charts, from the
+fixtures in fixtures/asm305/). Any other request to cloudfunctions.net or run.app is aborted and fails the test. The
+page's own files and its CDN libraries and fonts are fetched; the site's analytics get an empty answer. Nothing reaches
+the live site.
 
 The expected chart values come from the per-locus fixtures' expectedRowsByTable: the rows the live HPRC256 tables hold
 for each interval, with one column per population and sex filter.
@@ -51,6 +52,14 @@ def build_replay_key_of_sql(sql):
 LOCUS_FIXTURES_BY_LOCUS_ID = {
     fixture["locusId"]: fixture
     for fixture in (json.loads(path.read_text()) for path in sorted(HPRC256_FIXTURES_DIR.glob("*.json")))
+}
+
+# The lookup service's answers with source=asm305 (written by write_asm305_lookup_service_fixtures.py), which the locus
+# page asks for to draw its Asm305 charts' Population and Sex views and select their genomes
+ASM305_FIXTURES_DIR = HPRC256_FIXTURES_DIR.parent / "asm305"
+ASM305_FIXTURES_BY_LOCUS_ID = {
+    fixture["locusId"]: fixture
+    for fixture in (json.loads(path.read_text()) for path in sorted(ASM305_FIXTURES_DIR.glob("*.json")))
 }
 
 RECORDED_RESPONSE_BODY_BY_REPLAY_KEY = {
@@ -218,21 +227,26 @@ window.hprc256PageTestHelpers = {
         return chart.tooltip.opacity > 0 ? chart.tooltip.afterBody : []
     },
 
-    // The selection: its state, the page state and URL that keep it, and the selected samples panel
-    readSelection: () => {
-        const state = HPRC256_SAMPLE_SELECTION_STATE
+    // The selection of a dataset (one of PER_SAMPLE_DATASETS, HPRC256 by default): its state, the page state and URL
+    // that keep it, and its selected samples panel
+    readSelection: (dataset = HPRC256_PER_SAMPLE_DATASET) => {
+        const state = dataset.selectionState
         const samples = state.locusData ? state.locusData.intervals[0].samples : []
+        const idPrefix = dataset.elementIdPrefix
+        const panelTitle = document.querySelector(`#locus-page-${idPrefix}-selected-samples b`)
         return {
+            isInitialized: state.isInitialized,
             selectedSampleIds: samples.filter(sample => state.selectedSampleCodes.has(sample.code)).map(sample => sample.sampleId),
             chartKindsTurnedOff: [...state.chartKindsTurnedOff],
-            pageStateValue: GLOBAL_PAGE_STATE['hprc256_selected_sample_ids'],
+            pageStateValue: GLOBAL_PAGE_STATE[dataset.selectedSampleIdsPageStateKey],
             urlHash: decodeURIComponent(window.location.hash),
-            panelHeaders: [...document.querySelectorAll('#hprc256-selected-samples-table thead th')].map(th => th.innerText.trim()),
-            panelRows: [...document.querySelectorAll('#hprc256-selected-samples-table tbody tr')].map(
+            panelTitleAndInstructions: panelTitle ? panelTitle.parentElement.innerText.trim().split('\\n') : [],
+            panelHeaders: [...document.querySelectorAll(`#${idPrefix}-selected-samples-table thead th`)].map(th => th.innerText.trim()),
+            panelRows: [...document.querySelectorAll(`#${idPrefix}-selected-samples-table tbody tr`)].map(
                 tr => [...tr.children].map(td => td.innerText.trim())),
-            alleleSequencesPanelHeaders: [...document.querySelectorAll('#hprc256-selected-samples-allele-sequences-table thead th')]
+            alleleSequencesPanelHeaders: [...document.querySelectorAll(`#${idPrefix}-selected-samples-allele-sequences-table thead th`)]
                 .map(th => th.innerText.trim()),
-            alleleSequencesPanelRows: [...document.querySelectorAll('#hprc256-selected-samples-allele-sequences-table tbody tr')].map(
+            alleleSequencesPanelRows: [...document.querySelectorAll(`#${idPrefix}-selected-samples-allele-sequences-table tbody tr`)].map(
                 tr => [...tr.children].map(td => td.innerText.trim())),
         }
     },
@@ -305,15 +319,18 @@ def build_stratum_label(population, sex):
     return "_".join(value for value in (population, sex) if value)
 
 
-def find_service_intervals(locus_id):
+# The helpers below read the lookup service's HPRC256 answers by default. Given fixtures_by_locus_id=
+# ASM305_FIXTURES_BY_LOCUS_ID, they read its Asm305 answers instead, whose one interval is the locus itself.
+
+def find_service_intervals(locus_id, fixtures_by_locus_id=LOCUS_FIXTURES_BY_LOCUS_ID):
     """Returns the intervals the lookup service sends for a LocusId, narrowest first."""
     return [interval_data["interval"] for interval_data in
-            LOCUS_FIXTURES_BY_LOCUS_ID[locus_id]["serviceResponse"]["intervals"]]
+            fixtures_by_locus_id[locus_id]["serviceResponse"]["intervals"]]
 
 
-def find_service_interval_data(locus_id, interval):
+def find_service_interval_data(locus_id, interval, fixtures_by_locus_id=LOCUS_FIXTURES_BY_LOCUS_ID):
     """Returns the lookup service's data for one interval of a LocusId."""
-    return next(interval_data for interval_data in LOCUS_FIXTURES_BY_LOCUS_ID[locus_id]["serviceResponse"]["intervals"]
+    return next(interval_data for interval_data in fixtures_by_locus_id[locus_id]["serviceResponse"]["intervals"]
                 if interval_data["interval"] == interval)
 
 
@@ -330,12 +347,13 @@ def parse_size_and_value_cells(value):
     return [(int(cell.split("/")[0]), round(float(cell.split("/")[1]), 2)) for cell in value.split(",") if cell]
 
 
-def parse_samples_of_interval(locus_id, interval):
+def parse_samples_of_interval(locus_id, interval, fixtures_by_locus_id=LOCUS_FIXTURES_BY_LOCUS_ID):
     """Returns the samples of one interval of a LocusId, in code order, from the lookup service's response."""
-    service_response = LOCUS_FIXTURES_BY_LOCUS_ID[locus_id]["serviceResponse"]
+    service_response = fixtures_by_locus_id[locus_id]["serviceResponse"]
     samples = []
-    for sample_id, entry in zip(service_response["sampleIdsInCodeOrder"],
-                                find_service_interval_data(locus_id, interval)["perSampleEntries"].split(";")):
+    for sample_id, entry in zip(
+            service_response["sampleIdsInCodeOrder"],
+            find_service_interval_data(locus_id, interval, fixtures_by_locus_id)["perSampleEntries"].split(";")):
         _, population, karyotype, lps, total_length, row_ids, purity, methylation = entry.split("|")
         samples.append({
             "sampleId": sample_id, "population": population,
@@ -347,9 +365,10 @@ def parse_samples_of_interval(locus_id, interval):
     return samples
 
 
-def find_sample(locus_id, interval, sample_id):
+def find_sample(locus_id, interval, sample_id, fixtures_by_locus_id=LOCUS_FIXTURES_BY_LOCUS_ID):
     """Returns one sample of one interval of a LocusId."""
-    return next(sample for sample in parse_samples_of_interval(locus_id, interval) if sample["sampleId"] == sample_id)
+    return next(sample for sample in parse_samples_of_interval(locus_id, interval, fixtures_by_locus_id)
+                if sample["sampleId"] == sample_id)
 
 
 def list_lps_alleles_in_panel_order(locus_id, interval, sample):
@@ -361,10 +380,10 @@ def list_lps_alleles_in_panel_order(locus_id, interval, sample):
         zip([sequence_lengths[row_id] for row_id in sample["alleleSequenceRowIds"]], sample["lps"][0]))]
 
 
-def parse_allele_sequence_counts(locus_id, interval):
+def parse_allele_sequence_counts(locus_id, interval, fixtures_by_locus_id=LOCUS_FIXTURES_BY_LOCUS_ID):
     """Returns the count of each allele sequence record of an interval, by allele sequence row id."""
-    return [int(record.split("|")[2])
-            for record in find_service_interval_data(locus_id, interval)["uniqueAlleles"].split(";")]
+    return [int(record.split("|")[2]) for record in
+            find_service_interval_data(locus_id, interval, fixtures_by_locus_id)["uniqueAlleles"].split(";")]
 
 
 def read_recorded_row(recording_path):
@@ -606,11 +625,12 @@ def find_highlighting_differences(page, locus_id, catalog_row, selected_sample_i
     return differences
 
 
-def find_expected_highlighted_allele_sequence_row_ids(locus_id, interval, selected_sample_ids):
+def find_expected_highlighted_allele_sequence_row_ids(locus_id, interval, selected_sample_ids,
+                                                     fixtures_by_locus_id=LOCUS_FIXTURES_BY_LOCUS_ID):
     """Returns the Allele Sequences table rows that hold a selected sample and show a count from 1 to
     MAX_COUNT_OF_A_SELECTABLE_BIN, sorted."""
-    counts = parse_allele_sequence_counts(locus_id, interval)
-    return sorted({row_id for sample in parse_samples_of_interval(locus_id, interval)
+    counts = parse_allele_sequence_counts(locus_id, interval, fixtures_by_locus_id)
+    return sorted({row_id for sample in parse_samples_of_interval(locus_id, interval, fixtures_by_locus_id)
                    if sample["sampleId"] in selected_sample_ids for row_id in sample["alleleSequenceRowIds"]
                    if 1 <= counts[row_id] <= MAX_COUNT_OF_A_SELECTABLE_BIN})
 
@@ -683,15 +703,19 @@ def open_site_page(browser, base_url):
             elif host.endswith("run.app"):
                 query_parameters = urllib.parse.parse_qs(urllib.parse.urlparse(request.url).query)
                 locus_id = query_parameters.get("locusId", [""])[0]
-                # The fixtures hold the HPRC256 answers, to requests without a source parameter (e.g. not the Asm305
-                # allele sequences, which these pages don't show)
-                if locus_id not in LOCUS_FIXTURES_BY_LOCUS_ID or "source" in query_parameters:
+                # Requests without a source parameter get the HPRC256 answers, and those with source=asm305 (for the
+                # Asm305 charts) the Asm305 answers. The Asm305 requests aren't added to lookupServiceLocusIds.
+                source_values = query_parameters.get("source", [])
+                fixtures_by_locus_id = {(): LOCUS_FIXTURES_BY_LOCUS_ID, ("asm305",): ASM305_FIXTURES_BY_LOCUS_ID}.get(
+                    tuple(source_values), {})
+                if locus_id not in fixtures_by_locus_id:
                     events["unexpectedRequests"].append(request.url)
                     route.abort()
                     return
-                events["lookupServiceLocusIds"].append(locus_id)
+                if not source_values:
+                    events["lookupServiceLocusIds"].append(locus_id)
                 route.fulfill(status=200, content_type="application/json",
-                              body=json.dumps(LOCUS_FIXTURES_BY_LOCUS_ID[locus_id]["serviceResponse"]))
+                              body=json.dumps(fixtures_by_locus_id[locus_id]["serviceResponse"]))
             elif host.endswith("cloudfunctions.net"):
                 answer_query_db_request_from_recordings(route, events, change_catalog_row)
             else:

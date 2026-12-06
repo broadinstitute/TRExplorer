@@ -102,6 +102,7 @@
         <div class="ten wide column">
             <div id="locus-page-polymorphism-data" style="position: relative; z-index: 100;"></div>
             <div id="locus-page-hprc256-selected-samples"></div>
+            <div id="locus-page-asm305-selected-samples"></div>
         </div>
         <div class="three wide column"></div>
     </div>
@@ -175,7 +176,6 @@
         "ManeTranscriptId",
 
         "AlleleFrequenciesFromIllumina174k",
-        "AlleleFrequenciesFromT2TAssemblies",
 
         "HPRC256_AlleleHistogram",
         "HPRC256_BiallelicHistogram",
@@ -203,6 +203,12 @@
         "HPRC256TotalLength_MaxAllele",
         "HPRC256TotalLength_NumCalledAlleles",
         "HPRC256TotalLength_Interval",
+
+        // The Asm305 allele histograms and genotype heatmaps, and the summary statistics, of each allele size measure
+        // (LPS and total length)
+        ...["Asm305_", "Asm305TotalLength_"].flatMap(prefix =>
+            ["AlleleHistogram", "BiallelicHistogram", "MinAllele", "ModeAllele", "Stdev", "Median", "99thPercentile",
+             "MaxAllele", "NumCalledAlleles"].map(suffix => `${prefix}${suffix}`)),
 
         "TenK10K_AlleleHistogram",
         "TenK10K_BiallelicHistogram",
@@ -284,8 +290,10 @@
     // Empty string = default sort order (no column sort, ranked by haplotype count).
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_decomposed_alleles_sort_column'] = ''
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_decomposed_alleles_sort_direction'] = ''
-    // The ids of the selected HPRC256 samples, comma-separated (see setHprc256SelectedSampleCodes)
+    // The ids of the selected HPRC256 samples and of the selected Asm305 genomes, comma-separated (see
+    // setSelectedSampleCodes)
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_selected_sample_ids'] = ''
+    DEFAULT_GLOBAL_PAGE_STATE['asm305_selected_sample_ids'] = ''
     // The search page's column selection and uploaded panel id, which this page doesn't use. They are kept in the URL so
     // that the 'Back to search page' link reopens the search page with the same columns, and so that the search page can
     // tell when the panel the search used is no longer available.
@@ -516,8 +524,9 @@
         if (!isInMultipleHprc256Intervals) {
             GLOBAL_PAGE_STATE['hprc256_interval'] = ''
         }
-        // The HPRC256 sample selection is set up again for this locus once its per-sample data arrives (below)
-        resetHprc256SampleSelection()
+        // The HPRC256 and Asm305 sample selections are set up again for this locus once its per-sample data arrives
+        // (below)
+        resetSampleSelectionsOfLocusPage()
 
         const getHelpIcon = (columnName) => {
             return TABLE_COLUMNS[columnName]?.helpText ? `<i class="question circle outline icon" style="margin-left:10px" data-html="${escapeHtmlText(TABLE_COLUMNS[columnName].helpText)}"></i>` : ''
@@ -611,6 +620,11 @@
         $('#locus-page-polymorphism-data').html(generatePolymorphismDialogContent(row, { showSigmaSummary: false }))
 
         renderChartsInPolymorphismDialog(row);
+
+        // The Asm305 charts have one interval, the locus itself, so their sample selection starts right away
+        if (row['Asm305_AlleleHistogram'] || row['Asm305TotalLength_AlleleHistogram']) {
+            initializeSampleSelection(ASM305_PER_SAMPLE_DATASET, row)
+        }
 
         renderLocusPageSection('#locus-page-literature-review', 'Literature Review', generateLiteratureReviewSubsections(row))
         renderLocusPageSection('#locus-page-splicing-and-expression-effects', 'Splicing and Expression Effects',
@@ -742,7 +756,7 @@
         })().then(() => {
             // The sample selection starts once the interval selection above is settled, since the charts it redraws
             // follow it
-            if (row['HPRC256_NarrowestInterval']) initializeHprc256SampleSelection(row)
+            if (row['HPRC256_NarrowestInterval']) initializeSampleSelection(HPRC256_PER_SAMPLE_DATASET, row)
         })
 
         $('.question').popup({ on: 'click' })

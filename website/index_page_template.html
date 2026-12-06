@@ -566,6 +566,12 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
                         <span>Loading...</span>
                     </div>
                 </div>
+                <!-- Says that a polymorphism filter or custom filter in the link was removed, since the page no longer
+                     offers its standard deviation (see removeFiltersOnRemovedStandardDeviations) -->
+                <div id="removed-standard-deviation-filter-message" class="ui info message" style="display: none">
+                    <i class="close icon"></i>
+                    <p>This link's σ<sub>T2T</sub> filter was removed, since the 78-assembly T2T data is no longer on the site.</p>
+                </div>
                 <!-- Lists the search's gene and transcript names that no locus has, which were left out of the search -->
                 <div id="search-warning-message" class="ui warning message" style="display: none">
                     <i class="close icon"></i>
@@ -639,7 +645,6 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         'HPRC256TotalLength_AlleleHistogram',
         'TenK10K_AlleleHistogram',
         'AlleleFrequenciesFromIllumina174k',
-        'AlleleFrequenciesFromT2TAssemblies',
 
         ...ALL_STDEV_COLUMNS,
 
@@ -743,7 +748,6 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
             'HPRC256TotalLength_AlleleHistogram',
             'TenK10K_AlleleHistogram',
             'AlleleFrequenciesFromIllumina174k',
-            'AlleleFrequenciesFromT2TAssemblies',
 
             ...ALL_STDEV_COLUMNS,
         ],
@@ -861,6 +865,9 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         for (const key of ['customFilters', 'extraPolymorphismFilters', 'plots']) {
             GLOBAL_PAGE_STATE[key] = `${GLOBAL_PAGE_STATE[key]}` // convert to string
         }
+        // A link's filter on a σ the page no longer offers (σT2T) is removed, with a note, since the filter dropdowns
+        // couldn't show it and the search would otherwise stop at the incomplete filter
+        $('#removed-standard-deviation-filter-message').toggle(removeFiltersOnRemovedStandardDeviations(GLOBAL_PAGE_STATE))
         // The page number and page size go into the pagination controls' HTML and the query's row range, so a value
         // from the URL that isn't one of them is replaced
         GLOBAL_PAGE_STATE['currentPage'] = Math.max(1, parseInt(GLOBAL_PAGE_STATE['currentPage']) || 1)
@@ -1275,13 +1282,16 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
             // Get currently visible columns in the results table
             const visibleColumnNames = GLOBAL_PAGE_STATE['showColumns'].split(SHOW_COLUMNS_VALUE_DELIMITER)
 
-            // Load saved export column selections from localStorage, or fall back to visible table columns. Selections
-            // saved before December 2026 can name AoU1 columns by their old AoU1027 names.
+            // Load saved export column selections from localStorage, or fall back to the columns the visible table columns
+            // need. Selections saved before December 2026 can name AoU1 columns by their old AoU1027 names. The fallback
+            // checks an Asm305 column only when a visible Asm305 column needs it, since no Asm305 column is checked by
+            // default, while the polymorphism columns need every standard deviation (Asm305's too) for their popups.
             const savedSelections = localStorage.getItem('exportColumnSelections')
             const preSelectedExportColumns = savedSelections
                 ? new Set(JSON.parse(savedSelections).map(renameAoU1027ToAoU1))
                 : new Set(visibleColumnNames.flatMap(columnName =>
-                    TABLE_COLUMNS[columnName] ? TABLE_COLUMNS[columnName].getRequiredColumns() : []))
+                    (TABLE_COLUMNS[columnName] ? TABLE_COLUMNS[columnName].getRequiredColumns() : []).filter(
+                        requiredColumn => !requiredColumn.startsWith('Asm305') || columnName.startsWith('Asm305'))))
 
             buildGroupedColumnCheckboxes($('#export-column-checkboxes'), groupColumnsByGroup(EXPORT_COLUMN_OPTIONS),
                 BIGQUERY_COLUMN_GROUP_ROWS, (columnName) => preSelectedExportColumns.has(columnName))
@@ -1800,6 +1810,8 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
     const POLYMORPHISM_FILTER_CHOICES = [
         {section: 'Stdev rank percentile', value: 'pctile_HPRC256', labelHtml: 'σ rank % <sub>HPRC256:LPS</sub>', column: 'HPRC256_StdevRankPercentile'},
         {value: 'pctile_HPRC256TotalLength', labelHtml: 'σ rank % <sub>HPRC256:Length</sub>', column: 'HPRC256TotalLength_StdevRankPercentile'},
+        {value: 'pctile_Asm305', labelHtml: 'σ rank % <sub>Asm305:LPS</sub>', column: 'Asm305_StdevRankPercentile'},
+        {value: 'pctile_Asm305TotalLength', labelHtml: 'σ rank % <sub>Asm305:Length</sub>', column: 'Asm305TotalLength_StdevRankPercentile'},
         {value: 'pctile_AoU1', labelHtml: 'σ rank % <sub>AoU1:LPS</sub>', column: 'AoU1_StdevRankPercentile'},
         {value: 'pctile_AoU2Mid', labelHtml: 'σ rank % <sub>AoU2Mid:LPS</sub>', column: 'AoU2Mid_StdevRankPercentile'},
         {value: 'pctile_AoU2MidTotalLength', labelHtml: 'σ rank % <sub>AoU2Mid:Length</sub>', column: 'AoU2MidTotalLength_StdevRankPercentile'},
@@ -1808,6 +1820,8 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         {value: 'pctile_TenK10K', labelHtml: 'σ rank % <sub>10k10k</sub>', column: 'TenK10K_StdevRankPercentile'},
         {section: 'Stdev', value: 'sigma_HPRC256', labelHtml: 'σ<sub>HPRC256:LPS</sub>', column: 'HPRC256_Stdev'},
         {value: 'sigma_HPRC256TotalLength', labelHtml: 'σ<sub>HPRC256:Length</sub>', column: 'HPRC256TotalLength_Stdev'},
+        {value: 'sigma_Asm305', labelHtml: 'σ<sub>Asm305:LPS</sub>', column: 'Asm305_Stdev'},
+        {value: 'sigma_Asm305TotalLength', labelHtml: 'σ<sub>Asm305:Length</sub>', column: 'Asm305TotalLength_Stdev'},
         {value: 'sigma_AoU1', labelHtml: 'σ<sub>AoU1:LPS</sub>', column: 'AoU1_Stdev'},
         {value: 'sigma_AoU2Mid', labelHtml: 'σ<sub>AoU2Mid:LPS</sub>', column: 'AoU2Mid_Stdev'},
         {value: 'sigma_AoU2MidTotalLength', labelHtml: 'σ<sub>AoU2Mid:Length</sub>', column: 'AoU2MidTotalLength_Stdev'},
@@ -1815,9 +1829,47 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
         {value: 'sigma_AoU2HighTotalLength', labelHtml: 'σ<sub>AoU2High:Length</sub>', column: 'AoU2HighTotalLength_Stdev'},
         {value: 'sigma_TenK10K', labelHtml: 'σ<sub>10k10k</sub>', column: 'TenK10K_Stdev'},
         {value: 'sigma_1kGP', labelHtml: 'σ<sub>1kGP</sub>', column: 'StdevFromIllumina174k'},
-        {value: 'sigma_T2T', labelHtml: 'σ<sub>T2T</sub>', column: 'StdevFromT2TAssemblies'},
     ]
     const POLYMORPHISM_SIGMA_COLUMNS = Object.fromEntries(POLYMORPHISM_FILTER_CHOICES.map(choice => [choice.value, choice.column]))
+
+    // The standard deviations that the search page no longer offers, which links from before their removal may still
+    // name in a polymorphism filter (by its choice) or in a custom filter (by its column): σT2T, the standard deviation
+    // of the 78 diploid T2T assemblies, removed in December 2026
+    const REMOVED_POLYMORPHISM_FILTER_CHOICES = ['sigma_T2T']
+    const REMOVED_CUSTOM_FILTER_COLUMNS = ['StdevFromT2TAssemblies']
+
+    // Removes the filters on a removed standard deviation (see REMOVED_POLYMORPHISM_FILTER_CHOICES) from a page state
+    // read from the URL, changing it in place: the main polymorphism filter is unchecked and emptied, and such extra
+    // polymorphism filter rows and custom filters are left out, along with a custom filter group that has no filters
+    // left. Returns whether any filter was removed.
+    const removeFiltersOnRemovedStandardDeviations = (pageState) => {
+        let wasAnyFilterRemoved = false
+        if (REMOVED_POLYMORPHISM_FILTER_CHOICES.includes(pageState['polymorphismFilterType'])) {
+            pageState['polymorphismFilter'] = 0
+            pageState['polymorphismFilterType'] = ''
+            pageState['polymorphismThreshold'] = ''
+            wasAnyFilterRemoved = true
+        }
+        // Each extra filter is "[!]conjunction|choice|threshold" (see serializeExtraPolymorphismFilters)
+        const extraFilters = `${pageState['extraPolymorphismFilters']}`.split(';').filter(extraFilter => extraFilter)
+        const keptExtraFilters = extraFilters.filter(
+            extraFilter => !REMOVED_POLYMORPHISM_FILTER_CHOICES.includes(extraFilter.split('|')[1]))
+        if (keptExtraFilters.length < extraFilters.length) {
+            pageState['extraPolymorphismFilters'] = keptExtraFilters.join(';')
+            wasAnyFilterRemoved = true
+        }
+        const customFilterGroupsInLink = parseCustomFilterGroups(pageState['customFilters'])
+        const keptCustomFilterGroups = customFilterGroupsInLink
+            .map(group => ({...group, filters: group.filters.filter(
+                filter => !REMOVED_CUSTOM_FILTER_COLUMNS.includes(filter.column))}))
+            .filter(group => group.filters.length > 0)
+        const countCustomFilters = (groups) => groups.reduce((total, group) => total + group.filters.length, 0)
+        if (countCustomFilters(keptCustomFilterGroups) < countCustomFilters(customFilterGroupsInLink)) {
+            pageState['customFilters'] = serializeCustomFilterGroups(keptCustomFilterGroups)
+            wasAnyFilterRemoved = true
+        }
+        return wasAnyFilterRemoved
+    }
 
     // The menu of the main polymorphism filter dropdown, which addPolymorphismFilterRow also gives each extra row
     const POLYMORPHISM_FILTER_MENU_HTML = `<div class="menu">
@@ -3377,6 +3429,7 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
     initHeaderDialogLinks()
     // Semantic UI messages don't close by themselves
     $('#search-warning-message .close').click(() => $('#search-warning-message').hide())
+    $('#removed-standard-deviation-filter-message .close').click(() => $('#removed-standard-deviation-filter-message').hide())
     $('#export-progress-banner-close-button').click(() => $('#export-progress-banner').hide())
 
 

@@ -90,6 +90,7 @@ load:
 	    --hprc256-methylation-stratified-tsv ../data-prep/hprc-lps/trgt-hprc.methylation.stratified.by_population.by_sex.256_samples.tsv.gz \
 	    --hprc256-motif-frequencies-tsv ../data-prep/hprc-lps_2026-05-19/HPRC256_motif_frequencies_by_locus_and_interval.tsv.gz \
 	    --asm305-motif-frequencies-tsv ../data-prep/assemblies/Asm305_data_for_each_locus_page/Asm305_motif_frequencies_by_locus.tsv.gz \
+	    --asm305-allele-size-histograms-and-statistics-tsv ../data-prep/assemblies/Asm305_data_for_each_locus_page/Asm305_allele_size_histograms_and_statistics_by_locus.tsv.gz \
 	    --repeat-masker-lookup-json ../data-prep/hg38.RepeatMasker.lookup.json.gz \
 	    --non-coding-annotations-bed ../data-prep/ncAnnot.v0.14.jul2024.filtered.bed.gz \
 	    --tanudisastro-2024-lookup-json ../data-prep/literature_review/Tanudisastro_2024/Tanudisastro_2024_lookup.json.gz \

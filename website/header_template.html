@@ -228,6 +228,8 @@ gtag('config', 'G-6R8FPBQRFH');
     const AOU_LPS_STDEV_DESCRIPTION = `Allele sizes were computed using the longest pure segment (LPS) as described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>]. It summarizes the alleles whose LPS has the catalog motif.`
     const AOU2_TOTAL_LENGTH_STDEV_DESCRIPTION = 'using the total length of each allele (the TRGT allele length) rather than its longest pure segment: the standard deviation of the total lengths in base pairs, divided by the motif length. For a locus in a variation cluster, it uses the total length of the whole cluster divided by the length of the catalog motif.'
     const AOU_LPS_SUMMARY_NOTE = "The allele size statistics use only the alleles whose LPS has the catalog motif"
+    // How the AoU datasets' LPS values were computed, for the summary statistics table descriptions
+    const AOU_LPS_COMPUTATION_DESCRIPTION = `with each allele's LPS computed by the Zuchner lab's <a href="https://github.com/ZuchnerLab/AoU_TRs_PLVI_Manuscript/blob/main/scripts/calculateLPS.py" target="_blank">calculateLPS.py</a> script (not TRGT-LPS)`
     // The start of the summary statistics table descriptions of the total length datasets (HPRC256:Length and the AoU2
     // Length datasets)
     const TOTAL_LENGTH_SUMMARY_DESCRIPTION = 'The total length of each TRGT allele (or variation cluster) divided by motif size'
@@ -235,7 +237,7 @@ gtag('config', 'G-6R8FPBQRFH');
         {
             prefix: 'AoU2Mid_', label: 'AoU2Mid:LPS', isLps: true,
             stdevHelpText: `This is the standard deviation of the allele frequency distribution ${AOU2_MID_SAMPLES_DESCRIPTION}. ${AOU_LPS_STDEV_DESCRIPTION} <br />`,
-            summaryDescription: `11,150 mid-coverage long-read PacBio samples (depth ~11-23x) from AoU phase 2 genotyped using TRGT followed by TRGT-LPS. ${AOU_LPS_SUMMARY_NOTE}`,
+            summaryDescription: `11,150 mid-coverage long-read PacBio samples (depth ~11-23x) from AoU phase 2 genotyped using TRGT, ${AOU_LPS_COMPUTATION_DESCRIPTION}. ${AOU_LPS_SUMMARY_NOTE}`,
         },
         {
             prefix: 'AoU2MidTotalLength_', label: 'AoU2Mid:Length', isLps: false,
@@ -245,7 +247,7 @@ gtag('config', 'G-6R8FPBQRFH');
         {
             prefix: 'AoU2High_', label: 'AoU2High:LPS', isLps: true,
             stdevHelpText: `This is the standard deviation of the allele frequency distribution ${AOU2_HIGH_SAMPLES_DESCRIPTION}. ${AOU_LPS_STDEV_DESCRIPTION} <br />`,
-            summaryDescription: `1,145 high-coverage long-read PacBio samples (depth ~28-40x) from AoU phase 2 genotyped using TRGT followed by TRGT-LPS. ${AOU_LPS_SUMMARY_NOTE}`,
+            summaryDescription: `1,145 high-coverage long-read PacBio samples (depth ~28-40x) from AoU phase 2 genotyped using TRGT, ${AOU_LPS_COMPUTATION_DESCRIPTION}. ${AOU_LPS_SUMMARY_NOTE}`,
         },
         {
             prefix: 'AoU2HighTotalLength_', label: 'AoU2High:Length', isLps: false,
@@ -258,43 +260,61 @@ gtag('config', 'G-6R8FPBQRFH');
     const ALL_STDEV_COLUMNS = [
         'HPRC256_Stdev',
         'HPRC256TotalLength_Stdev',
+        'Asm305_Stdev',
+        'Asm305TotalLength_Stdev',
         'AoU1_Stdev',
         ...AOU2_STDEV_COLUMNS,
         'TenK10K_Stdev',
         'StdevFromIllumina174k',
-        'StdevFromT2TAssemblies',
     ]
 
-    // The allele histogram column of each dataset that has one, and that dataset's standard deviation column
+    // The allele histogram column of each dataset that has a search results "Allele Distribution" column, and that
+    // dataset's standard deviation column
     const STDEV_COLUMN_BY_ALLELE_HISTOGRAM_COLUMN = {
         'HPRC256_AlleleHistogram': 'HPRC256_Stdev',
         'HPRC256TotalLength_AlleleHistogram': 'HPRC256TotalLength_Stdev',
         'TenK10K_AlleleHistogram': 'TenK10K_Stdev',
         'AlleleFrequenciesFromIllumina174k': 'StdevFromIllumina174k',
-        'AlleleFrequenciesFromT2TAssemblies': 'StdevFromT2TAssemblies',
     }
 
-    // The genotype (biallelic) histogram column of each dataset that has one
-    const BIALLELIC_HISTOGRAM_COLUMNS = ['HPRC256_BiallelicHistogram', 'HPRC256TotalLength_BiallelicHistogram', 'TenK10K_BiallelicHistogram']
+    // The allele histogram charts of the locus page and the polymorphism dialog, in page order: each Asm305 chart right
+    // after the HPRC256 chart that measures alleles the same way. Only those with data in the catalog row are drawn, so
+    // the search page's polymorphism dialog draws no Asm305 charts: REQUIRED_DATA_COLUMNS_FOR_POLYMORPHISM_COLUMN leaves
+    // out their histogram columns, so that each search scans less data.
+    const ALLELE_HISTOGRAM_CHART_COLUMNS = ['HPRC256_AlleleHistogram', 'Asm305_AlleleHistogram',
+        'HPRC256TotalLength_AlleleHistogram', 'Asm305TotalLength_AlleleHistogram', 'TenK10K_AlleleHistogram',
+        'AlleleFrequenciesFromIllumina174k']
+
+    // The genotype (biallelic) histogram column of each dataset that has one, in page order like
+    // ALLELE_HISTOGRAM_CHART_COLUMNS
+    const BIALLELIC_HISTOGRAM_COLUMNS = ['HPRC256_BiallelicHistogram', 'Asm305_BiallelicHistogram',
+        'HPRC256TotalLength_BiallelicHistogram', 'Asm305TotalLength_BiallelicHistogram', 'TenK10K_BiallelicHistogram']
 
     const STDEV_SIGMA_SUBSCRIPTS = {
         'HPRC256_Stdev': 'Hprc256:LPS',
         'HPRC256TotalLength_Stdev': 'Hprc256:Length',
+        'Asm305_Stdev': 'Asm305:LPS',
+        'Asm305TotalLength_Stdev': 'Asm305:Length',
         'AoU1_Stdev': 'AoU1:LPS',
         ...Object.fromEntries(AOU2_DATASETS.map(dataset => [`${dataset.prefix}Stdev`, dataset.label])),
         'TenK10K_Stdev': '10k10k',
         'StdevFromIllumina174k': '1kGP',
-        'StdevFromT2TAssemblies': 'T2T',
     }
 
+    // The x axis titles of the allele size charts. The Asm305 LPS is a strict count of exact copies of the catalog motif.
+    const ASM305_LPS_AXIS_UNITS = 'Repeat Count in Longest Run of Exact Motif Copies (LPS)'
+    const ASM305_TOTAL_LENGTH_AXIS_UNITS = 'Total Repeat Count (Allele Length / Motif Size)'
     const AXIS_UNITS = {
         'HPRC256_AlleleHistogram': 'Repeat Count in Longest Pure Segment (LPS)',
         'HPRC256TotalLength_AlleleHistogram': 'Total Repeat Count (TRGT Allele Length / Motif Size)',
+        'Asm305_AlleleHistogram': ASM305_LPS_AXIS_UNITS,
+        'Asm305TotalLength_AlleleHistogram': ASM305_TOTAL_LENGTH_AXIS_UNITS,
         'TenK10K_AlleleHistogram': 'Repeat Count',
         'AlleleFrequenciesFromIllumina174k': 'Repeat Count',
-        'AlleleFrequenciesFromT2TAssemblies': 'Repeat Count',
         'HPRC256_BiallelicHistogram': 'Repeat Count in Longest Pure Segment (LPS)',
         'HPRC256TotalLength_BiallelicHistogram': 'Total Repeat Count (TRGT Allele Length / Motif Size)',
+        'Asm305_BiallelicHistogram': ASM305_LPS_AXIS_UNITS,
+        'Asm305TotalLength_BiallelicHistogram': ASM305_TOTAL_LENGTH_AXIS_UNITS,
         'TenK10K_BiallelicHistogram': 'Repeat Count',
     }
 
@@ -303,16 +323,18 @@ gtag('config', 'G-6R8FPBQRFH');
         'HPRC256TotalLength_AlleleHistogram': 'HPRC256:Length',
         'TenK10K_AlleleHistogram': 'TenK10K Phase 1',
         'AlleleFrequenciesFromIllumina174k': '1kGP',
-        'AlleleFrequenciesFromT2TAssemblies': 'T2T',
     }
     const ALLELE_FREQUENCY_CHART_TITLES = {
         'HPRC256_AlleleHistogram': 'Allele Frequencies (LPS) from HPRC 256 PacBio samples',
         'HPRC256TotalLength_AlleleHistogram': 'Allele Frequencies (total length) from HPRC 256 PacBio samples',
+        'Asm305_AlleleHistogram': 'Allele Frequencies (LPS) from 305 diploid haplotype-resolved assemblies (Asm305)',
+        'Asm305TotalLength_AlleleHistogram': 'Allele Frequencies (total length) from 305 diploid haplotype-resolved assemblies (Asm305)',
         'TenK10K_AlleleHistogram': 'Allele Frequencies from TenK10K Phase 1 short-read genomes',
         'AlleleFrequenciesFromIllumina174k': 'Allele Frequencies from 1kGP short-read genomes',
-        'AlleleFrequenciesFromT2TAssemblies': 'Allele Frequencies from 78 diploid T2T assemblies',
         'HPRC256_BiallelicHistogram': 'Genotype Heatmap (LPS) from HPRC 256 PacBio samples',
         'HPRC256TotalLength_BiallelicHistogram': 'Genotype Heatmap (total length) from HPRC 256 PacBio samples',
+        'Asm305_BiallelicHistogram': 'Genotype Heatmap (LPS) from 305 diploid haplotype-resolved assemblies (Asm305)',
+        'Asm305TotalLength_BiallelicHistogram': 'Genotype Heatmap (total length) from 305 diploid haplotype-resolved assemblies (Asm305)',
         'TenK10K_BiallelicHistogram': 'Genotype Heatmap from TenK10K Phase 1 short-read genomes',
         'HPRC256_AlleleSizeAndPurityDistribution': 'Allele Purity Heatmap from HPRC 256 PacBio samples',
         'HPRC256_AlleleSizeAndMethylationDistribution': 'Allele Methylation Heatmap from HPRC 256 PacBio samples',
@@ -322,15 +344,23 @@ gtag('config', 'G-6R8FPBQRFH');
     const HPRC256_DATASET_DESCRIPTION = 'based on TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC)'
     const HPRC256_TOTAL_LENGTH_DATASET_DESCRIPTION = 'based on the total allele lengths from TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC)'
     const TENK10K_DATASET_DESCRIPTION ='based on ExpansionHunter calls in 1,925 short-read genomes from the <a href=https://doi.org/10.1038/s41586-026-10438-2 target=_blank>TenK10K Phase 1 dataset</a>'
+    const ASM305_DATASET_DESCRIPTION = 'based on the allele sequences between the catalog locus coordinates in 305 diploid haplotype-resolved assemblies'
+    const ASM305_LPS_DESCRIPTION = "each allele's LPS is the longest run of exact copies of the catalog motif"
+    const ASM305_TOTAL_LENGTH_DESCRIPTION = "using each allele's length divided by the motif length, rounded down"
+    // The Population dropdowns show population codes, and only Asm305 has the MID code
+    const ASM305_MID_POPULATION_NOTE = 'Population MID = Middle Eastern.'
 
     const ALLELE_FREQUENCY_CHART_SUBTITLES = {
         'HPRC256_AlleleHistogram': HPRC256_DATASET_DESCRIPTION,
         'HPRC256TotalLength_AlleleHistogram': HPRC256_TOTAL_LENGTH_DATASET_DESCRIPTION,
+        'Asm305_AlleleHistogram': `${ASM305_DATASET_DESCRIPTION}; ${ASM305_LPS_DESCRIPTION}. ${ASM305_MID_POPULATION_NOTE}`,
+        'Asm305TotalLength_AlleleHistogram': `${ASM305_DATASET_DESCRIPTION}, ${ASM305_TOTAL_LENGTH_DESCRIPTION}. ${ASM305_MID_POPULATION_NOTE}`,
         'TenK10K_AlleleHistogram': TENK10K_DATASET_DESCRIPTION,
         'AlleleFrequenciesFromIllumina174k': 'based on ExpansionHunter calls in <a href=https://github.com/Illumina/RepeatCatalogs/blob/master/docs/str_diversity_1kg.md target=_blank>2,504 short-read genomes from 1kGP</a>',
-        'AlleleFrequenciesFromT2TAssemblies': 'based on assembly-to-hg38 alignments of 78 diploid T2T assemblies as described in <a href=https://pubmed.ncbi.nlm.nih.gov/37214979 target=_blank>Weisburd et al. 2023</a>',
         'HPRC256_BiallelicHistogram': HPRC256_DATASET_DESCRIPTION,
         'HPRC256TotalLength_BiallelicHistogram': HPRC256_TOTAL_LENGTH_DATASET_DESCRIPTION,
+        'Asm305_BiallelicHistogram': `${ASM305_DATASET_DESCRIPTION}; ${ASM305_LPS_DESCRIPTION}. ${ASM305_MID_POPULATION_NOTE}`,
+        'Asm305TotalLength_BiallelicHistogram': `${ASM305_DATASET_DESCRIPTION}, ${ASM305_TOTAL_LENGTH_DESCRIPTION}. ${ASM305_MID_POPULATION_NOTE}`,
         'TenK10K_BiallelicHistogram': TENK10K_DATASET_DESCRIPTION,
         'HPRC256_AlleleSizeAndPurityDistribution': HPRC256_DATASET_DESCRIPTION,
         'HPRC256_AlleleSizeAndMethylationDistribution': HPRC256_DATASET_DESCRIPTION,
@@ -339,11 +369,12 @@ gtag('config', 'G-6R8FPBQRFH');
     const STDEV_HELP_TEXTS = {
         'HPRC256_Stdev': `This is the standard deviation of the allele frequency distribution ${ALLELE_FREQUENCY_CHART_SUBTITLES['HPRC256_AlleleHistogram']}. Allele sizes were computed using the longest pure segment (LPS) as described in [<a href="${DANZI_2025_PAPER_URL}" target="_blank">Danzi et al. 2025</a>]. <br />`,
         'HPRC256TotalLength_Stdev': `This is the standard deviation of the allele frequency distribution ${HPRC256_DATASET_DESCRIPTION}, using the total length of each allele (the TRGT allele length divided by the motif length, rounded down) rather than its longest pure segment. For a locus in a variation cluster, it is the total length of the whole cluster. <br />`,
+        'Asm305_Stdev': `This is the standard deviation of the allele frequency distribution ${ASM305_DATASET_DESCRIPTION} (Asm305), where ${ASM305_LPS_DESCRIPTION}. <br />`,
+        'Asm305TotalLength_Stdev': `This is the standard deviation of the allele frequency distribution ${ASM305_DATASET_DESCRIPTION} (Asm305), ${ASM305_TOTAL_LENGTH_DESCRIPTION}, rather than its longest pure segment. <br />`,
         'AoU1_Stdev': `This is the standard deviation of the allele frequency distribution based on TRGT calls in PacBio HiFi samples from 1,027 African American participants in phase 1 of the All of Us (AoU) project. ${AOU_LPS_STDEV_DESCRIPTION} <br />`,
         ...Object.fromEntries(AOU2_DATASETS.map(dataset => [`${dataset.prefix}Stdev`, dataset.stdevHelpText])),
         'TenK10K_Stdev': `This is the standard deviation of the allele frequency distribution ${ALLELE_FREQUENCY_CHART_SUBTITLES['TenK10K_AlleleHistogram']}. <br /><br />TenK10K Phase 1 primarily contains individuals of European ancestry.`,
         'StdevFromIllumina174k': `This is the standard deviation of the allele frequency distribution ${ALLELE_FREQUENCY_CHART_SUBTITLES['AlleleFrequenciesFromIllumina174k']}. <br />`,
-        'StdevFromT2TAssemblies': `This is the standard deviation of the allele frequency distribution ${ALLELE_FREQUENCY_CHART_SUBTITLES['AlleleFrequenciesFromT2TAssemblies']}. <br />`
     }
 
     const ALLELE_HISTOGRAM_HELP_TEXTS = {
@@ -351,10 +382,8 @@ gtag('config', 'G-6R8FPBQRFH');
         'HPRC256TotalLength_AlleleHistogram': `Allele frequencies ${ALLELE_FREQUENCY_CHART_SUBTITLES['HPRC256TotalLength_AlleleHistogram']}. For a locus in a variation cluster, the sizes are the total length of the whole cluster divided by the motif length of the locus.`,
         'TenK10K_AlleleHistogram': `Allele frequencies ${ALLELE_FREQUENCY_CHART_SUBTITLES['TenK10K_AlleleHistogram']}.`,
         'AlleleFrequenciesFromIllumina174k': `Allele frequencies ${ALLELE_FREQUENCY_CHART_SUBTITLES['AlleleFrequenciesFromIllumina174k']}.`,
-        'AlleleFrequenciesFromT2TAssemblies': `Allele frequencies ${ALLELE_FREQUENCY_CHART_SUBTITLES['AlleleFrequenciesFromT2TAssemblies']}.`,
     }
 
-    const HPRC256_POPULATIONS    = ['AFR', 'AMR', 'EAS', 'EUR', 'SAS']
     const HPRC256_STRATUM_FROM_SELECTION = (pop, sexData) => {
         if (!pop && !sexData) return ''
         if (pop && sexData)   return `${pop}_${sexData}`
@@ -377,10 +406,18 @@ gtag('config', 'G-6R8FPBQRFH');
     // The total allele length table has one interval per locus (its variation cluster's, or its own), so its charts
     // don't follow the interval selector
     const getHprc256TotalLengthInterval = (mainCatalogRow) => mainCatalogRow['HPRC256TotalLength_Interval'] || null
+    // The Asm305 allele sequences were cut to the catalog locus, so the Asm305 per-genome data has one interval, the
+    // locus itself, written like the HPRC256 intervals (e.g. 4:93448788-93448861)
+    const getAsm305Interval = (mainCatalogRow) => {
+        const {chrom, start_0based, end_1based} = parseAndNormalizeLocusId(mainCatalogRow['LocusId'])
+        return `${chrom}:${start_0based}-${end_1based}`
+    }
 
-    // Config for the HPRC256 stratified-chart kinds. Keys feed the dropdown HTML,
-    // the change handler, and the URL state.
+    // Config for the stratified-chart kinds: the HPRC256 charts, and the Asm305 charts that reuse their code. Keys feed
+    // the dropdown HTML, the change handler, and the URL state.
     //
+    // perSampleDataset:  the dataset (see PER_SAMPLE_DATASETS) whose per-sample data the chart's strata and sample
+    //                    selection come from.
     // mainColumn:        column on the main catalog row (catalog interval, "All" stratum).
     // unsuffixedColumn:  column of the stratified row (fetchHprc256StratifiedRow) that holds the "All" stratum value
     //                    for a given (LocusId, Interval) — used when the interval shown differs from
@@ -390,6 +427,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // getSelectedInterval, getCatalogInterval: the interval to show, and the one mainColumn describes.
     const HPRC256_STRATIFIED_CHARTS = {
         allele: {
+            perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256_AlleleHistogram',
             unsuffixedColumn:    'AlleleSizeHistogram',
             cacheKey:            '_hprc256LpsStratifiedRow',
@@ -400,6 +438,7 @@ gtag('config', 'G-6R8FPBQRFH');
             getCatalogInterval:  getHprc256CatalogInterval,
         },
         biallelic: {
+            perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256_BiallelicHistogram',
             unsuffixedColumn:    'BiallelicHistogram',
             cacheKey:            '_hprc256LpsStratifiedRow',
@@ -410,6 +449,7 @@ gtag('config', 'G-6R8FPBQRFH');
             getCatalogInterval:  getHprc256CatalogInterval,
         },
         totalLengthAllele: {
+            perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256TotalLength_AlleleHistogram',
             unsuffixedColumn:    'AlleleSizeHistogram',
             cacheKey:            '_hprc256TotalLengthStratifiedRow',
@@ -420,6 +460,7 @@ gtag('config', 'G-6R8FPBQRFH');
             getCatalogInterval:  getHprc256TotalLengthInterval,
         },
         totalLengthBiallelic: {
+            perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256TotalLength_BiallelicHistogram',
             unsuffixedColumn:    'BiallelicHistogram',
             cacheKey:            '_hprc256TotalLengthStratifiedRow',
@@ -430,6 +471,7 @@ gtag('config', 'G-6R8FPBQRFH');
             getCatalogInterval:  getHprc256TotalLengthInterval,
         },
         purity: {
+            perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256_AlleleSizeAndPurityDistribution',
             unsuffixedColumn:    'AlleleSizeAndPurityDistribution',
             cacheKey:            '_hprc256PurityStratifiedRow',
@@ -440,6 +482,7 @@ gtag('config', 'G-6R8FPBQRFH');
             getCatalogInterval:  getHprc256CatalogInterval,
         },
         methylation: {
+            perSampleDataset:    HPRC256_PER_SAMPLE_DATASET,
             mainColumn:          'HPRC256_AlleleSizeAndMethylationDistribution',
             unsuffixedColumn:    'AlleleSizeAndMethylationDistribution',
             cacheKey:            '_hprc256MethylationStratifiedRow',
@@ -448,6 +491,50 @@ gtag('config', 'G-6R8FPBQRFH');
             chartType:           'sizeAndValueHeatmap',
             getSelectedInterval: getSelectedHprc256MethylationInterval,
             getCatalogInterval:  getHprc256MethylationCatalogInterval,
+        },
+        asm305Allele: {
+            perSampleDataset:    ASM305_PER_SAMPLE_DATASET,
+            mainColumn:          'Asm305_AlleleHistogram',
+            unsuffixedColumn:    'AlleleSizeHistogram',
+            cacheKey:            '_asm305LpsStratifiedRow',
+            urlPopField:         'asm305_allele_pop',
+            urlSexField:         'asm305_allele_sex',
+            chartType:           'alleleHistogram',
+            getSelectedInterval: getAsm305Interval,
+            getCatalogInterval:  getAsm305Interval,
+        },
+        asm305Biallelic: {
+            perSampleDataset:    ASM305_PER_SAMPLE_DATASET,
+            mainColumn:          'Asm305_BiallelicHistogram',
+            unsuffixedColumn:    'BiallelicHistogram',
+            cacheKey:            '_asm305LpsStratifiedRow',
+            urlPopField:         'asm305_biallelic_pop',
+            urlSexField:         'asm305_biallelic_sex',
+            chartType:           'biallelicHistogram',
+            getSelectedInterval: getAsm305Interval,
+            getCatalogInterval:  getAsm305Interval,
+        },
+        asm305TotalLengthAllele: {
+            perSampleDataset:    ASM305_PER_SAMPLE_DATASET,
+            mainColumn:          'Asm305TotalLength_AlleleHistogram',
+            unsuffixedColumn:    'AlleleSizeHistogram',
+            cacheKey:            '_asm305TotalLengthStratifiedRow',
+            urlPopField:         'asm305_total_length_allele_pop',
+            urlSexField:         'asm305_total_length_allele_sex',
+            chartType:           'alleleHistogram',
+            getSelectedInterval: getAsm305Interval,
+            getCatalogInterval:  getAsm305Interval,
+        },
+        asm305TotalLengthBiallelic: {
+            perSampleDataset:    ASM305_PER_SAMPLE_DATASET,
+            mainColumn:          'Asm305TotalLength_BiallelicHistogram',
+            unsuffixedColumn:    'BiallelicHistogram',
+            cacheKey:            '_asm305TotalLengthStratifiedRow',
+            urlPopField:         'asm305_total_length_biallelic_pop',
+            urlSexField:         'asm305_total_length_biallelic_sex',
+            chartType:           'biallelicHistogram',
+            getSelectedInterval: getAsm305Interval,
+            getCatalogInterval:  getAsm305Interval,
         },
     }
 
@@ -463,7 +550,7 @@ gtag('config', 'G-6R8FPBQRFH');
         const cfg     = HPRC256_STRATIFIED_CHARTS[chartKind]
         const popState = GLOBAL_PAGE_STATE[cfg.urlPopField]
         const sexData  = GLOBAL_PAGE_STATE[cfg.urlSexField]
-        const popOpts  = ['All', ...HPRC256_POPULATIONS]
+        const popOpts  = ['All', ...cfg.perSampleDataset.populations]
             .map(v => {
                 const val = (v === 'All' ? '' : v)
                 return `<option value="${val}" ${val === popState ? 'selected' : ''}>${v}</option>`
@@ -475,7 +562,7 @@ gtag('config', 'G-6R8FPBQRFH');
                  style="margin-top: 0.5em; display: flex; justify-content: flex-start; align-items: center; gap: 1em; flex-wrap: wrap;">
                 <label style="display: inline-flex; align-items: center;"><b>Population:</b>&nbsp;&nbsp;<select class="hprc256-pop-select">${popOpts}</select></label>
                 <label style="display: inline-flex; align-items: center;"><b>Sex:</b>&nbsp;&nbsp;<select class="hprc256-sex-select">${sexOpts}</select></label>
-                <span class="hprc256-stratum-empty-note" style="display:none; color:#686868; font-style: italic;">No HPRC256 alleles for this stratum at this locus</span>
+                <span class="hprc256-stratum-empty-note" style="display:none; color:#686868; font-style: italic;">No ${cfg.perSampleDataset.name} alleles for this stratum at this locus</span>
                 <span class="hprc256-stratum-error-note" style="display:none; color:#9f3a38; font-style: italic;">Couldn't load the alleles for this stratum. Please try again.</span>
                 <span class="hprc256-selection-note" style="display:none; color:#686868; font-style: italic;"></span>
             </div>
@@ -646,6 +733,15 @@ gtag('config', 'G-6R8FPBQRFH');
         'hprc256_decomposed_alleles_sort_column': 'hprc256dasc',
         'hprc256_decomposed_alleles_sort_direction': 'hprc256dasd',
         'hprc256_selected_sample_ids': 'hprc256ssi',
+        'asm305_allele_pop':      'asm305ap',
+        'asm305_allele_sex':      'asm305as',
+        'asm305_biallelic_pop':   'asm305bp',
+        'asm305_biallelic_sex':   'asm305bs',
+        'asm305_total_length_allele_pop':    'asm305totallengthap',
+        'asm305_total_length_allele_sex':    'asm305totallengthas',
+        'asm305_total_length_biallelic_pop': 'asm305totallengthbp',
+        'asm305_total_length_biallelic_sex': 'asm305totallengthbs',
+        'asm305_selected_sample_ids': 'asm305ssi',
         // 'source' is the alias of sourceCatalog
         'allele_sequences_source': 'alleleSource',
     }
@@ -787,8 +883,8 @@ gtag('config', 'G-6R8FPBQRFH');
         cfg.cacheKey + '__' + locusId + (interval ? ('__' + interval) : '')
 
     // The stratified row of a chart kind for a locus and one of its intervals (the narrowest one that has a row when
-    // interval is falsy), computed from the locus's per-sample data from the HPRC256 locus lookup service, or null
-    // where there is none (see buildHprc256StratifiedRowFromLocusData)
+    // interval is falsy), computed from the locus's per-sample data of the chart kind's dataset from the HPRC256 locus
+    // lookup service, or null where there is none (see buildHprc256StratifiedRowFromLocusData)
     const fetchHprc256StratifiedRow = async (chartKind, locusId, interval) => {
         const cfg = HPRC256_STRATIFIED_CHARTS[chartKind]
         const cacheKey = buildHprc256StratifiedRowCacheKey(cfg, locusId, interval)
@@ -798,7 +894,7 @@ gtag('config', 'G-6R8FPBQRFH');
         // The row's promise is cached, so that a call made while the locus's data is being fetched (e.g. after a quick
         // second stratum change) waits for it rather than computing the row again. A failed fetch is removed from the
         // cache, so it can be retried.
-        const stratifiedRowPromise = fetchHprc256LocusDataFromLookupService(locusId).then(
+        const stratifiedRowPromise = fetchLocusDataFromLookupService(locusId, cfg.perSampleDataset.lookupServiceSource).then(
             locusData => buildHprc256StratifiedRowFromLocusData(chartKind, locusData, interval))
         const cache = window.searchResults
         if (cache) {
@@ -899,7 +995,7 @@ gtag('config', 'G-6R8FPBQRFH');
                     maxX: parseSavedRange(canvasEl.dataset.fixedMaxX),
                 }
         } catch (error) {
-            console.error(`Failed to load the HPRC256 ${chartKind} chart data:`, error)
+            console.error(`Failed to load the ${cfg.perSampleDataset.name} ${chartKind} chart data:`, error)
             // Clear the chart rather than leave the previous selection's data under the new selection
             if (controlsEl.__hprc256InFlightToken === myToken) {
                 destroyExistingChart(canvasEl)
@@ -973,7 +1069,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // and genotype heatmaps, {minX, maxX, maxCount} for the purity and methylation heatmaps, or {} if there is no data.
     const computeHprc256FixedRangesForInterval = async (chartKind, locusId, interval) => {
         if (HPRC256_STRATIFIED_CHARTS[chartKind].chartType === 'sizeAndValueHeatmap') {
-            // The purity and methylation heatmaps share one range, as in computeHprc256GlobalRanges
+            // The purity and methylation heatmaps share one range, as in computeStratifiedChartGlobalRanges
             const [purityRow, methylationRow] = await Promise.all([
                 fetchHprc256StratifiedRow('purity', locusId, interval),
                 fetchHprc256StratifiedRow('methylation', locusId, interval),
@@ -1154,7 +1250,8 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // The datasets that also have a row in the shorter-allele summary statistics table and in the table of the male
     // samples' alleles on chrX and chrY, from their ShortAllele* and HemiAllele* columns
-    const DATASET_PREFIXES_WITH_SHORT_AND_HEMIZYGOUS_ALLELE_ROWS = ['HPRC256_', 'HPRC256TotalLength_', 'AoU2High_', 'AoU2HighTotalLength_']
+    const DATASET_PREFIXES_WITH_SHORT_AND_HEMIZYGOUS_ALLELE_ROWS = ['HPRC256_', 'HPRC256TotalLength_', 'Asm305_',
+        'Asm305TotalLength_', 'AoU2High_', 'AoU2HighTotalLength_']
     // The statistics of the ShortAllele* and HemiAllele* columns, e.g. HPRC256_ShortAlleleMin, and the summary statistics
     // table column each one is shown in
     const SUMMARY_STATS_COLUMN_SUFFIX_BY_SHORT_AND_HEMIZYGOUS_ALLELE_STATISTIC = {
@@ -1172,10 +1269,14 @@ gtag('config', 'G-6R8FPBQRFH');
             Object.keys(SUMMARY_STATS_COLUMN_SUFFIX_BY_SHORT_AND_HEMIZYGOUS_ALLELE_STATISTIC).map(
                 statistic => `${prefix}${allele}${statistic}`)))
 
+    // The datasets of the summary statistics tables, in row order. A dataset's sampleNoun, if given, is what its
+    // shorter-allele and hemizygous rows call a sample (by default "sample").
     const SUMMARY_STATS_DATASETS = [
         { prefix: 'HPRC256_', name: 'HPRC256:LPS', measure: 'lps', description: '256 long-read PacBio samples (depth ~30x) from HPRC genotyped using TRGT followed by TRGT-LPS' },
+        { prefix: 'Asm305_', name: 'Asm305:LPS', measure: 'lps', sampleNoun: 'genome', description: '305 diploid haplotype-resolved assemblies; LPS = longest run of exact copies of the catalog motif' },
         { prefix: 'HPRC256TotalLength_', name: 'HPRC256:Length', measure: 'totalLength', description: `${TOTAL_LENGTH_SUMMARY_DESCRIPTION} in 256 HPRC PacBio samples` },
-        { prefix: 'AoU1_', name: 'AoU1:LPS', measure: 'lps', description: `1,027 long-read PacBio samples (depth ~7-10x) from AoU phase 1 genotyped using TRGT followed by TRGT-LPS. ${AOU_LPS_SUMMARY_NOTE}` },
+        { prefix: 'Asm305TotalLength_', name: 'Asm305:Length', measure: 'totalLength', sampleNoun: 'genome', description: 'The length of each assembly allele divided by motif size in 305 diploid haplotype-resolved assemblies' },
+        { prefix: 'AoU1_', name: 'AoU1:LPS', measure: 'lps', description: `1,027 long-read PacBio samples (depth ~7-10x) from AoU phase 1 genotyped using TRGT, ${AOU_LPS_COMPUTATION_DESCRIPTION}. ${AOU_LPS_SUMMARY_NOTE}` },
         ...AOU2_DATASETS.map(dataset => ({ prefix: dataset.prefix, name: dataset.label, measure: dataset.isLps ? 'lps' : 'totalLength', description: dataset.summaryDescription })),
         { prefix: 'TenK10K_', name: 'TenK10K Phase 1', measure: 'expansionHunter', description: '1,925 short-read genomes from TenK10K genotyped using ExpansionHunter' },
     ]
@@ -1208,17 +1309,18 @@ gtag('config', 'G-6R8FPBQRFH');
         const repeatsTheHemizygousRow = Object.keys(shortAlleleSourceRow).every(
             column => shortAlleleSourceRow[column] === hemizygousAlleleSourceRow[column])
         const note = SHORT_AND_HEMIZYGOUS_ALLELE_ROW_NOTE_BY_PREFIX[dataset.prefix] || ''
+        const sampleNoun = dataset.sampleNoun || 'sample'
         return [
             ...(hasValues(shortAlleleSourceRow) && !repeatsTheHemizygousRow ? [{
                 prefix: dataset.prefix, measure: dataset.measure, sourceRow: shortAlleleSourceRow,
                 alleleGroup: 'shorterAllele', name,
                 // The datasets with these rows measure alleles by total length or by longest pure segment (LPS)
-                description: `${dataset.measure === 'totalLength' ? 'The total length' : 'The longest pure segment'} of the shorter allele of each sample${note}`,
+                description: `${dataset.measure === 'totalLength' ? 'The total length' : 'The longest pure segment'} of the shorter allele of each ${sampleNoun}${note}`,
             }] : []),
             ...(hasValues(hemizygousAlleleSourceRow) ? [{
                 prefix: dataset.prefix, measure: dataset.measure, sourceRow: hemizygousAlleleSourceRow,
                 alleleGroup: 'maleAlleleOnChrXOrY', name,
-                description: `The one allele of each male sample on chrX or chrY${note}`,
+                description: `The one allele of each male ${sampleNoun} on chrX or chrY${note}`,
             }] : []),
         ]
     }
@@ -1408,6 +1510,26 @@ gtag('config', 'G-6R8FPBQRFH');
             : ''
     }
 
+    // The longest pure segment (LPS) of a motif in a sequence, counted the strict way the Asm305 LPS values are: the
+    // largest number of consecutive exact copies of the motif, starting at any position, ignoring case (a JavaScript
+    // copy of compute_longest_pure_segment_repeat_count in bigquery-proxy/longest_pure_segment_utils.py). 0 when the
+    // motif doesn't occur.
+    const computeLongestPureSegmentRepeatCount = (sequence, motif) => {
+        sequence = sequence.toUpperCase()
+        motif = motif.toUpperCase()
+        if (!motif) return 0
+        // Visits only the positions where the motif occurs: the run that ends with the copy at a position is one longer
+        // than the run that ends with the copy just before it
+        const runLengthEndingAtPosition = new Map()
+        let longestRun = 0
+        for (let position = sequence.indexOf(motif); position !== -1; position = sequence.indexOf(motif, position + 1)) {
+            const runLength = (runLengthEndingAtPosition.get(position - motif.length) || 0) + 1
+            runLengthEndingAtPosition.set(position, runLength)
+            longestRun = Math.max(longestRun, runLength)
+        }
+        return longestRun
+    }
+
     // The hg38 reference allele size, in repeats, that a chart of this column should mark: for the HPRC256 total allele
     // length charts, the reference length of HPRC256TotalLength_Interval (the whole variation cluster for a locus in
     // one) divided by the motif length, since that is what their sizes measure
@@ -1419,6 +1541,11 @@ gtag('config', 'G-6R8FPBQRFH');
         if (['HPRC256_AlleleHistogram', 'HPRC256_BiallelicHistogram'].includes(columnName)
                 && row['HPRC256_ReferenceLPSRepeatCount'] != null) {
             return row['HPRC256_ReferenceLPSRepeatCount']
+        }
+        // The Asm305 (LPS) alleles are cut to the catalog locus, like its reference sequence, and their LPS is the strict
+        // count, so the reference's is computed from its sequence the same way
+        if (['Asm305_AlleleHistogram', 'Asm305_BiallelicHistogram'].includes(columnName) && row['ReferenceRepeatSequence']) {
+            return computeLongestPureSegmentRepeatCount(row['ReferenceRepeatSequence'], row['ReferenceMotif'])
         }
         return row['NumRepeatsInReference']
     }
@@ -1512,7 +1639,7 @@ gtag('config', 'G-6R8FPBQRFH');
             `<canvas class="${canvasClass}" data-frequencies-column="${columnName}" data-ref-allele-size="${getReferenceAlleleSizeForColumn(row, columnName)}" data-axis-units="${AXIS_UNITS[columnName]}" data-chart-width="500px" data-chart-height="200px" style="width: 100%; height: 100px;"></canvas>`
 
         polymorphismDialogContent1 += renderChartSection(
-            Object.keys(STDEV_COLUMN_BY_ALLELE_HISTOGRAM_COLUMN), renderHistogramCanvas('allele-frequency-chart'))
+            ALLELE_HISTOGRAM_CHART_COLUMNS, renderHistogramCanvas('allele-frequency-chart'))
         polymorphismDialogContent1 += renderChartSection(
             BIALLELIC_HISTOGRAM_COLUMNS, renderHistogramCanvas('biallelic-histogram-chart'))
         polymorphismDialogContent1 += renderChartSection(
@@ -1561,32 +1688,39 @@ gtag('config', 'G-6R8FPBQRFH');
         return {xMin: Math.min(...xs), xMax: Math.max(...xs), maxCount: Math.max(...combined.map(d => d.v))}
     }
 
-    // Which of computeHprc256GlobalRanges's allele size ranges each HPRC256 allele histogram and genotype heatmap uses
-    const HPRC256_ALLELE_SIZE_RANGE_KEY_BY_COLUMN = {
+    // Which of computeStratifiedChartGlobalRanges's allele size ranges each HPRC256 and Asm305 allele histogram and
+    // genotype heatmap uses
+    const ALLELE_SIZE_RANGE_KEY_BY_STRATIFIED_CHART_COLUMN = {
         'HPRC256_AlleleHistogram': 'lps',
         'HPRC256_BiallelicHistogram': 'lps',
         'HPRC256TotalLength_AlleleHistogram': 'totalLength',
         'HPRC256TotalLength_BiallelicHistogram': 'totalLength',
+        'Asm305_AlleleHistogram': 'asm305Lps',
+        'Asm305_BiallelicHistogram': 'asm305Lps',
+        'Asm305TotalLength_AlleleHistogram': 'asm305TotalLength',
+        'Asm305TotalLength_BiallelicHistogram': 'asm305TotalLength',
     }
 
-    // Compute the global (unstratified) HPRC256 plot ranges so the LPS and total allele length charts
+    // Compute the global (unstratified) HPRC256 and Asm305 plot ranges so the LPS and total allele length charts
     // (Allele Frequencies + Genotype Heatmap) and the repeat-count-based heatmaps
     // (Allele Purity + Methylation) keep a fixed axis/color scale when users change
     // the Population/Sex stratum.
-    const computeHprc256GlobalRanges = (row) => ({
+    const computeStratifiedChartGlobalRanges = (row) => ({
         lps: computeAlleleSizeRange(row.HPRC256_BiallelicHistogram, row.HPRC256_AlleleHistogram),
         totalLength: computeAlleleSizeRange(row.HPRC256TotalLength_BiallelicHistogram, row.HPRC256TotalLength_AlleleHistogram),
+        asm305Lps: computeAlleleSizeRange(row.Asm305_BiallelicHistogram, row.Asm305_AlleleHistogram),
+        asm305TotalLength: computeAlleleSizeRange(row.Asm305TotalLength_BiallelicHistogram, row.Asm305TotalLength_AlleleHistogram),
         repeat: computeSizeAndValueRange(row.HPRC256_AlleleSizeAndPurityDistribution, row.HPRC256_AlleleSizeAndMethylationDistribution),
     })
 
     const renderChartsInPolymorphismDialog = (row) => {
 
-        const hprc256Globals = computeHprc256GlobalRanges(row)
+        const stratifiedChartGlobals = computeStratifiedChartGlobalRanges(row)
 
-        // Draws one kind of allele size chart (the allele histograms or the genotype heatmaps). Each HPRC256 chart uses its
-        // dataset's allele size range, from its genotype heatmap, so the allele histogram's axis matches the heatmap's.
-        // The range is saved on the canvas so it stays the same when the user picks another population or sex. The other
-        // charts share the range of all of them.
+        // Draws one kind of allele size chart (the allele histograms or the genotype heatmaps). Each HPRC256 and Asm305
+        // chart uses its dataset's allele size range, from its genotype heatmap, so the allele histogram's axis matches
+        // the heatmap's. The range is saved on the canvas so it stays the same when the user picks another population or
+        // sex. The other charts share the range of all of them.
         //
         // Args:
         //   canvasSelector: selector of the chart canvases
@@ -1611,11 +1745,12 @@ gtag('config', 'G-6R8FPBQRFH');
                     chartHeight: $(this).data('chart-height'),
                     minAlleleSize: Math.min(...alleleSizes),
                     maxAlleleSize: Math.max(...alleleSizes),
-                    fixedRange: hprc256Globals[HPRC256_ALLELE_SIZE_RANGE_KEY_BY_COLUMN[frequenciesColumn]],
+                    fixedRange: stratifiedChartGlobals[ALLELE_SIZE_RANGE_KEY_BY_STRATIFIED_CHART_COLUMN[frequenciesColumn]],
                 })
             })
 
-            const otherChartDataList = chartDataList.filter(d => !(d.frequenciesColumn in HPRC256_ALLELE_SIZE_RANGE_KEY_BY_COLUMN))
+            const otherChartDataList = chartDataList.filter(
+                d => !(d.frequenciesColumn in ALLELE_SIZE_RANGE_KEY_BY_STRATIFIED_CHART_COLUMN))
             const sharedMinAlleleSize = otherChartDataList.length > 0 ? Math.min(...otherChartDataList.map(d => d.minAlleleSize)) : 0
             const sharedMaxAlleleSize = otherChartDataList.length > 0 ? Math.max(...otherChartDataList.map(d => d.maxAlleleSize)) : 0
 
@@ -1644,8 +1779,8 @@ gtag('config', 'G-6R8FPBQRFH');
             (frequenciesString) => ({data: parseBiallelicHistogramString(frequenciesString)}),
             ({data}) => data.flatMap(d => [d.x, d.y]),
             (chartData) => {
-                // An HPRC256 heatmap's color scale is fixed too, at its largest binned count, so it stays the same when
-                // the user picks another population or sex
+                // An HPRC256 or Asm305 heatmap's color scale is fixed too, at its largest binned count, so it stays the
+                // same when the user picks another population or sex
                 if (chartData.fixedRange) {
                     chartData.fixedMaxCount = computeGenotypeHeatmapMaxCount(
                         row[chartData.frequenciesColumn], chartData.minAlleleSize, chartData.maxAlleleSize)
@@ -1666,13 +1801,13 @@ gtag('config', 'G-6R8FPBQRFH');
                 chartWidth: $(this).data('chart-width'),
                 yAxisLabel: $(this).data('y-axis-label'),
             }
-            if (hprc256Globals.repeat) {
-                chartArgs.fixedMinX = hprc256Globals.repeat.xMin
-                chartArgs.fixedMaxX = hprc256Globals.repeat.xMax
-                chartArgs.fixedMaxCount = hprc256Globals.repeat.maxCount
-                this.dataset.fixedMinX = hprc256Globals.repeat.xMin
-                this.dataset.fixedMaxX = hprc256Globals.repeat.xMax
-                this.dataset.fixedMaxCount = hprc256Globals.repeat.maxCount
+            if (stratifiedChartGlobals.repeat) {
+                chartArgs.fixedMinX = stratifiedChartGlobals.repeat.xMin
+                chartArgs.fixedMaxX = stratifiedChartGlobals.repeat.xMax
+                chartArgs.fixedMaxCount = stratifiedChartGlobals.repeat.maxCount
+                this.dataset.fixedMinX = stratifiedChartGlobals.repeat.xMin
+                this.dataset.fixedMaxX = stratifiedChartGlobals.repeat.xMax
+                this.dataset.fixedMaxCount = stratifiedChartGlobals.repeat.maxCount
             }
             createSizeAndValueHeatmapChart(chartArgs)
         })
@@ -3296,6 +3431,8 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
 
+    // The columns the search page asks for to fill the polymorphism columns and their dialog. They leave out the Asm305
+    // histograms, which only the locus page draws (see ALLELE_HISTOGRAM_CHART_COLUMNS).
     const REQUIRED_DATA_COLUMNS_FOR_POLYMORPHISM_COLUMN = [
         'LocusId',
         'ReferenceRegion',
@@ -3303,7 +3440,6 @@ gtag('config', 'G-6R8FPBQRFH');
         'ReferenceMotif',
         ...ALL_STDEV_COLUMNS,
         'AlleleFrequenciesFromIllumina174k',
-        'AlleleFrequenciesFromT2TAssemblies',
         'HPRC256_AlleleHistogram',
         'HPRC256_BiallelicHistogram',
         'HPRC256_AlleleSizeAndPurityDistribution',
@@ -3387,12 +3523,14 @@ gtag('config', 'G-6R8FPBQRFH');
     const ALLELE_SIZE_DESCRIPTION_BY_STDEV_COLUMN = {
         'HPRC256_Stdev': LPS_OF_EACH_ALLELE,
         'HPRC256TotalLength_Stdev': 'the total length of each allele (or of the whole variation cluster if the locus is inside one)',
+        'Asm305_Stdev': 'the longest pure segment (LPS) of each allele, counted as the longest run of exact copies of the catalog motif',
+        'Asm305TotalLength_Stdev': 'the length of each allele divided by the motif length, rounded down',
         'AoU1_Stdev': AOU_LPS_OF_MOTIF_MATCHING_ALLELES,
         ...Object.fromEntries(AOU2_DATASETS.map(dataset => [`${dataset.prefix}Stdev`,
             dataset.isLps ? AOU_LPS_OF_MOTIF_MATCHING_ALLELES : AOU2_TOTAL_LENGTH_OF_EACH_ALLELE])),
         'TenK10K_Stdev': 'the ExpansionHunter repeat count of each allele',
     }
-    const LPS_STDEV_COLUMNS = ['HPRC256_Stdev', 'AoU1_Stdev',
+    const LPS_STDEV_COLUMNS = ['HPRC256_Stdev', 'Asm305_Stdev', 'AoU1_Stdev',
                                ...AOU2_DATASETS.filter(dataset => dataset.isLps).map(dataset => `${dataset.prefix}Stdev`)]
 
     for (const [columnName, alleleLengthDescription] of Object.entries(ALLELE_SIZE_DESCRIPTION_BY_STDEV_COLUMN)) {
@@ -3449,7 +3587,7 @@ gtag('config', 'G-6R8FPBQRFH');
         }
     }
 
-    for (const columnName of ['StdevFromIllumina174k', 'StdevFromT2TAssemblies']) {
+    for (const columnName of ['StdevFromIllumina174k']) {
         TABLE_COLUMNS[columnName] = {
             displayName: `σ<sub>${STDEV_SIGMA_SUBSCRIPTS[columnName]}</sub>`,
             helpText: STDEV_HELP_TEXTS[columnName],
@@ -3516,10 +3654,6 @@ gtag('config', 'G-6R8FPBQRFH');
         compositionByPlaceholderId: new Map(),
         numCompositionPlaceholders: 0,  // the number of placeholders made so far, which gives each new one its id
     }
-
-    // Whether the section shows Asm305 allele sequences, whose rows hold no HPRC256 samples, so that the HPRC256 sample
-    // selection neither highlights them nor selects samples from them
-    const areAsm305AlleleSequencesShown = () => DECOMPOSED_ALLELES_STATE.source === ASM305_LOOKUP_SERVICE_SOURCE
 
     const DECOMPOSED_ALLELES_PAGE_SIZE = 100
     const MAX_BOXES_PER_ALLELE = 500  // hard cap on visible blocks per allele, applied only in 'collapsed' mode
@@ -3907,7 +4041,7 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     // Build the HTML for the cells of a single allele's row, one per ALLELE_TABLE_COLUMNS column. Also used by the
-    // selected HPRC256 samples' allele sequences table.
+    // allele sequences tables of the selected HPRC256 samples and Asm305 genomes.
     const renderAlleleTableCells = (allele, totalCalled, colorMap, mode) => {
         const freq = totalCalled > 0 ? (100 * allele.count / totalCalled).toFixed(1) : '0.0'
         const lengthBp = allele.skipReason === 'spanning_del' ? 0 : allele.seq.length
@@ -4072,8 +4206,8 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     // Helpers for getting the visible alleles and the load-more button HTML.
-    // The visible alleles are the first visibleCount alleles of the sort order. The selected HPRC256 samples' allele
-    // sequences past them are listed in the selected samples panel. Loading more raises visibleCount.
+    // The visible alleles are the first visibleCount alleles of the sort order. The selected samples' allele sequences
+    // past them are listed in the selected samples panels. Loading more raises visibleCount.
     const getVisibleAlleles = () => {
         const state = DECOMPOSED_ALLELES_STATE
         return sortAlleles(state.alleles, state.sortColumn, state.sortDirection).slice(0, state.visibleCount)
@@ -4252,7 +4386,7 @@ gtag('config', 'G-6R8FPBQRFH');
         initLegendPopup()
         wireDecomposedAllelesHandlers()
         observeCompositionPlaceholders()
-        applyHprc256SampleSelectionToAlleleSequencesTable()
+        applySampleSelectionsToAlleleSequencesTable()
     }
 
     // Cycle sort state for the clicked column (see getSortAfterColumnHeaderClick)

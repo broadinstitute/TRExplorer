@@ -1,6 +1,6 @@
 """Writes the Asm305 fixtures that the locus page tests replay: for each LocusId of the HPRC256 per-locus fixtures in
-fixtures/hprc256/, the response the lookup service gives with source=asm305, and the locus's three Asm305 catalog
-columns. Each goes to fixtures/asm305/<LocusId>.json.
+fixtures/hprc256/, the response the lookup service gives with source=asm305 (with each of the 305 genomes' entries),
+and the locus's three Asm305 motif frequency catalog columns. Each goes to fixtures/asm305/<LocusId>.json.
 
 Everything is read from the local copies of the Asm305 files, with no network request:
   - the allele sequences table, Asm305_allele_sequences_by_locus.tsv.gz, with its row index
@@ -8,9 +8,14 @@ Everything is read from the local copies of the Asm305 files, with no network re
     turned into the lookup service's response with the functions that write the HPRC256 fixtures
     (data-prep/hprc-lps/write_HPRC256_page_test_fixtures.py), which find them the way hprc256-locus-lookup/lookup.js
     does: the row index lines at the locus's first base that name its LocusId give the byte offset and length of each
-    row's gzip member in the data file.
-  - the motif frequencies TSV, Asm305_motif_frequencies_by_locus.tsv.gz, which the catalog's Asm305 columns are filled
-    from (a locus without a row there has NULLs).
+    row's gzip member in the data file. The genome ids, in code order, come from the row index's
+    ##Asm305_sample_ids_in_code_order= header line, as the lookup service reads them.
+  - the motif frequencies TSV, Asm305_motif_frequencies_by_locus.tsv.gz, which the catalog's Asm305 motif frequency
+    columns are filled from (a locus without a row there has NULLs). The tests read the other Asm305 catalog columns
+    from the recorded catalog responses in fixtures/hprc256/main_catalog_responses/.
+
+fixtures/asm305_answers_without_per_genome_entries/ keeps two of the service's earlier answers, from before it listed
+the genomes, which this script doesn't write.
 
 Run:
     python3 website/tests/write_asm305_lookup_service_fixtures.py
@@ -41,12 +46,31 @@ ASM305_ALLELE_SEQUENCES_FILE_NAME = "Asm305_allele_sequences_by_locus.tsv.gz"
 ASM305_ROW_INDEX_FILE_NAME = "Asm305_allele_sequences_by_locus.row_offsets.tsv.gz"
 ASM305_MOTIF_FREQUENCIES_FILE_NAME = "Asm305_motif_frequencies_by_locus.tsv.gz"
 
+# The row index header line that lists the genome ids in code order
+ASM305_SAMPLE_IDS_HEADER_PREFIX = "##Asm305_sample_ids_in_code_order="
+
 # The catalog columns filled from the motif frequencies TSV, and whether each holds an integer
 ASM305_CATALOG_COLUMN_IS_INTEGER = {
     "Asm305_MotifFrequencies": False,
     "Asm305_NumUniqueMotifs": True,
     "Asm305_NumHaplotypesCountedInMotifFrequencies": True,
 }
+
+
+def read_asm305_sample_ids_in_code_order(row_index_file):
+    """Returns the genome ids that the row index's ##Asm305_sample_ids_in_code_order= header line lists.
+
+    Args:
+        row_index_file: the row index, a pysam.TabixFile
+
+    Raises:
+        ValueError: if the row index has no such header line.
+    """
+    for header_line in row_index_file.header:
+        if header_line.startswith(ASM305_SAMPLE_IDS_HEADER_PREFIX):
+            return header_line[len(ASM305_SAMPLE_IDS_HEADER_PREFIX):].rstrip("\n").split(",")
+    raise ValueError(f"The row index has no {ASM305_SAMPLE_IDS_HEADER_PREFIX} header line")
+
 
 def read_asm305_rows_of_locus(row_index_file, data_file, locus_id):
     """Returns the Asm305 table rows of a locus, each as {column: value} with the columns of OUTPUT_COLUMNS.
@@ -100,16 +124,17 @@ def main():
     ASM305_FIXTURES_DIR.mkdir(exist_ok=True)
     with pysam.TabixFile(str(args.asm305_data_dir / ASM305_ROW_INDEX_FILE_NAME)) as row_index_file, \
             open(args.asm305_data_dir / ASM305_ALLELE_SEQUENCES_FILE_NAME, "rb") as data_file:
+        sample_ids = read_asm305_sample_ids_in_code_order(row_index_file)
         for locus_id in locus_ids:
             fixture_path = ASM305_FIXTURES_DIR / f"{locus_id}.json"
+            rows = read_asm305_rows_of_locus(row_index_file, data_file, locus_id)
             fixture_path.write_text(json.dumps({
                 "locusId": locus_id,
                 "description": f"The lookup service's response to ?locusId={locus_id}&source=asm305, and the locus's "
                                f"Asm305 catalog columns, read from the local {ASM305_ALLELE_SEQUENCES_FILE_NAME} and "
                                f"{ASM305_MOTIF_FREQUENCIES_FILE_NAME}",
-                # Asm305 rows have no per-sample entries
-                "serviceResponse": build_service_response(
-                    locus_id, [], read_asm305_rows_of_locus(row_index_file, data_file, locus_id)),
+                # As from the service, the genome ids come even for a locus with no rows
+                "serviceResponse": build_service_response(locus_id, sample_ids, rows),
                 "catalogColumns": catalog_columns_by_locus_id[locus_id],
             }, indent=1) + "\n")
             print(f"Wrote {fixture_path}")

@@ -1,18 +1,25 @@
 """Helpers shared by the scripts that load or fill tables in BigQuery."""
 
 import argparse
+from array import array
 import collections
 import datetime
 import gzip
+import itertools
 import json
+import math
 import os
 import re
 
 import ijson
 from google.cloud import bigquery
+import pandas as pd
+from str_analysis.utils.canonical_repeat_unit import compute_canonical_motif
 
-from global_constants import ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, \
-    MAIN_BIGQUERY_TABLE_COLUMNS
+from longest_pure_segment_utils import compute_longest_pure_segment_repeat_count
+from global_constants import ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, \
+    ASM305_STDEV_RANK_COLUMN_NAMES, HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS
+from stdev_rank_by_motif import rank_stdev_among_loci_with_the_same_motif
 
 PROJECT_ID = "cmg-analysis"
 DATASET_ID = "tandem_repeat_explorer"
@@ -648,35 +655,156 @@ def parse_asm305_motif_frequencies_tsv(tsv_path):
     return motif_frequencies_by_locus
 
 
-def compute_longest_pure_segment_repeat_count(sequence, motif):
-    """Returns the longest pure segment (LPS) of a motif in a sequence: the largest number of consecutive copies of the
-    motif, starting at any position. trgt-lps, which measured the HPRC256 alleles, gives this count for most alleles
-    but not all (see compute_hprc256_reference_lps_repeat_count). Case is ignored, since the reference genome writes
-    repeats in lowercase.
+# The Asm305 standard deviation columns that ASM305_STDEV_RANK_COLUMN_NAMES rank, in its order: each one's
+# RankByMotif, RankTotalNumberByMotif and RankPercentile columns
+ASM305_STDEV_COLUMN_NAMES = ["Asm305_Stdev", "Asm305TotalLength_Stdev"]
+
+
+def rank_asm305_stdev_values_among_loci_with_the_same_motif(stdev_values, canonical_motifs):
+    """Ranks each locus's Asm305 standard deviation among the loci with the same canonical motif, the way
+    load_bigquery_main_table.py ranks the HPRC256 ones: with
+    stdev_rank_by_motif.rank_stdev_among_loci_with_the_same_motif, over every locus that has a standard deviation.
 
     Args:
-        sequence (str): the sequence to search
-        motif (str): the repeat motif
+        stdev_values (sequence): each locus's standard deviation (float), or NaN for a locus without one, which is left
+            out of the ranking and of the totals
+        canonical_motifs (list): each locus's canonical motif (compute_canonical_motif of its LocusId's motif), in the
+            same order
 
     Returns:
-        int: the number of copies, 0 if the motif doesn't occur
+        tuple: (rank, total, percentile) numpy arrays of floats with one value per locus, in the same order: the values
+            of rank_stdev_among_loci_with_the_same_motif, or NaN for a locus without a standard deviation
     """
-    sequence = sequence.upper()
-    motif = motif.upper()
-    if not motif:
-        return 0
-    motif_size = len(motif)
-    # Visits only the positions where the motif occurs: the run that ends with the copy at a position is one longer
-    # than the run that ends with the copy just before it
-    run_length_ending_at_position = {}
-    longest_run = 0
-    position = sequence.find(motif)
-    while position != -1:
-        run_length = run_length_ending_at_position.get(position - motif_size, 0) + 1
-        run_length_ending_at_position[position] = run_length
-        longest_run = max(longest_run, run_length)
-        position = sequence.find(motif, position + 1)
-    return longest_run
+    stdev = pd.Series(stdev_values, dtype=float)
+    has_stdev = stdev.notna()
+    rank, total, percentile = rank_stdev_among_loci_with_the_same_motif(
+        stdev[has_stdev], pd.Series(canonical_motifs, dtype=object)[has_stdev])
+    return tuple(values.reindex(stdev.index).to_numpy(dtype=float) for values in (rank, total, percentile))
+
+
+def format_asm305_stdev_rank_values_text(rank, total, percentile):
+    """Returns a locus's rank, total and percentile from rank_asm305_stdev_values_among_loci_with_the_same_motif as
+    "{rank}\\t{total}\\t{percentile}", with the percentile written so that float() gives it back exactly, or "\\t\\t"
+    (3 empty values) for a locus without a standard deviation."""
+    if math.isnan(rank):
+        return "\t\t"
+    return f"{int(rank)}\t{int(total)}\t{float(percentile)!r}"
+
+
+def iterate_over_asm305_allele_size_histograms_and_statistics_tsv(tsv_path):
+    """Yields the header of the Asm305 allele size histograms and statistics TSV, then each row's fields.
+
+    Raises:
+        SystemExit: if the header doesn't start with LocusId or lacks a column of ASM305_ALLELE_SIZE_COLUMN_NAMES, or if
+            a row doesn't have as many columns as the header
+    """
+    with gzip.open(os.path.expanduser(tsv_path), "rt") as f:
+        header = f.readline().rstrip("\n").split("\t")
+        missing_columns = [c for c in ASM305_ALLELE_SIZE_COLUMN_NAMES if c not in header]
+        if header[0] != "LocusId" or missing_columns:
+            raise SystemExit(f"The header of {tsv_path} should start with LocusId and have the columns "
+                             f"{ASM305_ALLELE_SIZE_COLUMN_NAMES}, but it starts with {header[0]} and lacks "
+                             f"{missing_columns}")
+        yield header
+        for line_number, line in enumerate(f, start=2):
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) != len(header):
+                raise SystemExit(f"Line {line_number:,d} of {tsv_path} has {len(fields)} columns instead of "
+                                 f"{len(header)}")
+            yield fields
+
+
+def parse_asm305_allele_size_histograms_and_statistics_tsv(tsv_path):
+    """Returns each locus's Asm305 allele size columns: the 48 allele size statistics (24 of the longest pure segment
+    (LPS) sizes and 24 of the total length sizes) and the ranks of the two standard deviations among the loci with the
+    same motif.
+
+    The TSV, written by ../data-prep/assemblies/combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_locus.py
+    concatenate-chromosomes, has the columns LocusId and 48 allele size statistics named like the HPRC256_ and
+    HPRC256TotalLength_ catalog columns, with the prefixes Asm305_ and Asm305TotalLength_, and one row per locus with at
+    least one called haplotype. The columns in ASM305_ALLELE_SIZE_COLUMN_NAMES (all 48) are kept. The ranks
+    (ASM305_STDEV_RANK_COLUMN_NAMES) are computed here by rank_asm305_stdev_values_among_loci_with_the_same_motif over
+    every locus of the TSV that has the standard deviation, so that load_bigquery_main_table.py and
+    add_or_update_asm305_columns_in_catalog_table.py both get them from this one place.
+
+    The values are kept as text, which convert_asm305_allele_size_values converts, since dicts of the converted values
+    of the 5.6 million Asm305 loci would take more than twice the memory. The TSV is read twice: first to rank the
+    standard deviations, then to build each locus's text with its ranks. Appending the ranks to text built in one pass
+    would make every string again, and the replaced strings' memory mostly stays with the process (with 6 of the 48
+    statistics, that raised the peak from 2.0 to 3.6 GiB). For the 5.6 million loci, the returned dict holds 2.2 GiB
+    (0.3 GiB of it the ranks), and reading takes about 40 seconds (measured on 2026-12-05).
+
+    Args:
+        tsv_path (str): the gzipped TSV
+
+    Returns:
+        dict: LocusId -> the tab-separated values of the columns in ASM305_ALLELE_SIZE_COLUMN_NAMES and then
+            ASM305_STDEV_RANK_COLUMN_NAMES, in that order, with an empty value where the TSV's value is empty and for
+            the ranks of an empty standard deviation
+
+    Raises:
+        SystemExit: if the header doesn't start with LocusId or lacks a column of ASM305_ALLELE_SIZE_COLUMN_NAMES, if a
+            row doesn't have as many columns as the header, or if a LocusId appears more than once
+    """
+    print(f"Parsing Asm305 allele size histograms and statistics from {tsv_path}")
+
+    # First pass: each locus's canonical motif and standard deviations (NaN where empty), in the TSV's order. An array
+    # of floats takes 8 bytes per locus, where a list of Python floats would take 32.
+    canonical_motifs = []
+    canonical_motif_by_motif = {}
+    stdev_values_by_column = [array("d") for _ in ASM305_STDEV_COLUMN_NAMES]
+    rows = iterate_over_asm305_allele_size_histograms_and_statistics_tsv(tsv_path)
+    header = next(rows)
+    stdev_column_indices = [header.index(column_name) for column_name in ASM305_STDEV_COLUMN_NAMES]
+    for fields in rows:
+        # About 260,000 distinct motifs, so each one's canonical motif is computed once
+        motif = fields[0].rsplit("-", 1)[-1]
+        if motif not in canonical_motif_by_motif:
+            canonical_motif_by_motif[motif] = compute_canonical_motif(motif)
+        canonical_motifs.append(canonical_motif_by_motif[motif])
+        for stdev_values, column_index in zip(stdev_values_by_column, stdev_column_indices):
+            stdev_values.append(float(fields[column_index]) if fields[column_index] else math.nan)
+
+    rank_total_and_percentile_by_stdev_column = []
+    for stdev_column_name, stdev_values in zip(ASM305_STDEV_COLUMN_NAMES, stdev_values_by_column):
+        print(f"Ranking {stdev_column_name} among the loci with the same motif")
+        rank_total_and_percentile_by_stdev_column.append(
+            rank_asm305_stdev_values_among_loci_with_the_same_motif(stdev_values, canonical_motifs))
+
+    # Second pass: each locus's kept values and ranks, as one string. The rows are in the same order as in the first
+    # pass, so a row's position gives its ranks.
+    allele_size_values_text_by_locus = {}
+    rows = iterate_over_asm305_allele_size_histograms_and_statistics_tsv(tsv_path)
+    header = next(rows)
+    kept_column_indices = [header.index(column_name) for column_name in ASM305_ALLELE_SIZE_COLUMN_NAMES]
+    for position, fields in enumerate(rows):
+        locus_id = fields[0]
+        if locus_id in allele_size_values_text_by_locus:
+            raise SystemExit(f"{tsv_path} has more than one row for LocusId {locus_id}")
+        allele_size_values_text_by_locus[locus_id] = "\t".join(
+            [fields[i] for i in kept_column_indices] + [
+                format_asm305_stdev_rank_values_text(rank[position], total[position], percentile[position])
+                for rank, total, percentile in rank_total_and_percentile_by_stdev_column])
+    print(f"Read {len(allele_size_values_text_by_locus):,d} rows from {tsv_path}")
+    return allele_size_values_text_by_locus
+
+
+# Each Asm305 allele size and rank column, in the order of the values of a
+# parse_asm305_allele_size_histograms_and_statistics_tsv lookup, with the function that converts its text value to the
+# type declared in MAIN_BIGQUERY_TABLE_COLUMNS
+ASM305_ALLELE_SIZE_AND_STDEV_RANK_COLUMN_NAMES_AND_CONVERTERS = [
+    (field.name, {"STRING": str, "FLOAT": float, "INTEGER": int}[field.field_type])
+    for field in get_catalog_column_schema_fields(ASM305_ALLELE_SIZE_COLUMN_NAMES + ASM305_STDEV_RANK_COLUMN_NAMES)]
+
+
+def convert_asm305_allele_size_values(values_text):
+    """Returns {column name: value} for the columns in ASM305_ALLELE_SIZE_COLUMN_NAMES and ASM305_STDEV_RANK_COLUMN_NAMES
+    from a value of a parse_asm305_allele_size_histograms_and_statistics_tsv lookup, with the types declared in
+    MAIN_BIGQUERY_TABLE_COLUMNS (strings for the histograms, and ints or floats for the other statistics and the ranks),
+    and None for the empty values."""
+    return {column_name: convert(value) if value else None
+            for (column_name, convert), value in zip(ASM305_ALLELE_SIZE_AND_STDEV_RANK_COLUMN_NAMES_AND_CONVERTERS,
+                                                     values_text.split("\t"))}
 
 
 def compute_reference_lps_repeat_count_in_interval(chrom_sequence, interval, motif):
@@ -694,6 +822,39 @@ def compute_reference_lps_repeat_count_in_interval(chrom_sequence, interval, mot
     return compute_longest_pure_segment_repeat_count(chrom_sequence[start_0based:end_1based], motif)
 
 
+def describe_hprc256_per_sample_data_tsv(per_sample_data_tsv):
+    """Returns the lines at the top of a reference allele trgt-lps TSV that name the HPRC256 per-sample data file it
+    was built from, and that file's size in bytes, which changes whenever the file is written again from new data.
+    """
+    return [f"##source_per_sample_data_tsv_name={os.path.basename(per_sample_data_tsv)}",
+            f"##source_per_sample_data_tsv_size_in_bytes={os.path.getsize(os.path.expanduser(per_sample_data_tsv))}"]
+
+
+def check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data(tsv_path, per_sample_data_tsv):
+    """Exits with a message unless the reference allele trgt-lps TSV was built from this HPRC256 per-sample data file.
+
+    The TSV lists only the reference alleles whose trgt-lps value differs from the strict count, so a TSV built from
+    older HPRC256 data would apply stale values without any other error.
+
+    Args:
+        tsv_path (str): the TSV that read_hprc256_reference_allele_trgt_lps_values reads
+        per_sample_data_tsv (str): the HPRC256 per-sample data file of the HPRC256 data being loaded
+    """
+    with gzip.open(os.path.expanduser(tsv_path), "rt") as tsv_file:
+        source_lines = [line.rstrip("\n") for line in itertools.takewhile(lambda line: line.startswith("##"), tsv_file)]
+    expected_source_lines = describe_hprc256_per_sample_data_tsv(per_sample_data_tsv)
+    if source_lines != expected_source_lines:
+        comparison_script = os.path.abspath(os.path.join(
+            os.path.dirname(__file__), "..", "data-prep", "hprc-lps",
+            "compare_trgt_lps_values_to_lps_recomputed_from_HPRC256_allele_sequences.py"))
+        raise SystemExit(
+            f"ERROR: {tsv_path} was not built from {per_sample_data_tsv}: it names {source_lines or 'no source file'}, "
+            f"but the per-sample data file is {expected_source_lines}. Rebuild it (about 26 minutes) with\n"
+            f"  python3 {comparison_script} --per-sample-data-tsv {os.path.abspath(os.path.expanduser(per_sample_data_tsv))} "
+            f"--reference-allele-trgt-lps-values-tsv {os.path.abspath(os.path.expanduser(tsv_path))} "
+            f"--output-prefix <folder for its reports>/all_rows")
+
+
 def read_hprc256_reference_allele_trgt_lps_values(tsv_path):
     """Returns {(LocusId, interval): the trgt-lps value of the reference allele} from the TSV that
     data-prep/hprc-lps/compare_trgt_lps_values_to_lps_recomputed_from_HPRC256_allele_sequences.py writes, which lists
@@ -701,7 +862,9 @@ def read_hprc256_reference_allele_trgt_lps_values(tsv_path):
     """
     reference_allele_trgt_lps_values = {}
     with gzip.open(os.path.expanduser(tsv_path), "rt") as tsv_file:
-        header = next(tsv_file).rstrip("\n").split("\t")
+        # Skips the lines that name the per-sample data file it was built from (see
+        # check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data)
+        header = next(line for line in tsv_file if not line.startswith("##")).rstrip("\n").split("\t")
         if header != ["LocusId", "interval", "reference_allele_strict_lps", "reference_allele_trgt_lps"]:
             raise SystemExit(f"Unexpected header in {tsv_path}: {header}")
         for line in tsv_file:

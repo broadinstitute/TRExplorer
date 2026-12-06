@@ -8,7 +8,8 @@
  * npm start" tests run index.js in its own process, with small HPRC256 and Asm305 tables on disk, and
  * measure its memory. The "per-sample table" tests read a real copy of the HPRC256 table, and run only
  * when HPRC256_TABLE_PATH (a local data file, with its row index and .tbi next to it) or
- * HPRC256_TABLE_URL is set.
+ * HPRC256_TABLE_URL is set. The "Asm305 table" tests read a real copy of the Asm305 table the same
+ * way, when ASM305_TABLE_PATH or ASM305_TABLE_URL is set.
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
@@ -23,8 +24,8 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 
 import { acceptEncodingAllowsGzip, createLocusLookupServer } from './index.js'
 import {
-    ASM305_TABLE_SETTINGS, createLocusTable, lookupLocus, parseLocusIdParam, parseSampleIdsInCodeOrderFromHeader,
-    readSampleIdsInCodeOrder,
+    ASM305_TABLE_SETTINGS, HPRC256_TABLE_SETTINGS, createLocusTable, lookupLocus, parseLocusIdParam,
+    parseSampleIdsInCodeOrderFromHeader, readSampleIdsInCodeOrder,
 } from './lookup.js'
 
 const EXAMPLE_LOCUS_ID = '4-93448788-93448861-CCCTT'
@@ -43,10 +44,11 @@ const ROW_INDEX_HEADER_TEXT = [
     '#chrom\tlocus_start_0based\tlocus_end_1based\tLocusId\tinterval\trow_byte_offset\trow_compressed_byte_length',
     '',
 ].join('\n')
-// The Asm305 row index header lists its sample ids on a line that the HPRC256 header parser rejects,
-// so a lookup that parsed it would report an error.
+// The Asm305 row index header lists its 305 genome ids on a line of its own name, which a lookup in the
+// HPRC256 table would not find.
+const ASM305_SAMPLE_IDS = Array.from({ length: 305 }, (_, i) => `assembly${String(i).padStart(3, '0')}`)
 const ASM305_ROW_INDEX_HEADER_TEXT = [
-    `##Asm305_sample_ids=${Array.from({ length: 305 }, (_, i) => `assembly${String(i).padStart(3, '0')}`).join(',')}`,
+    `##Asm305_sample_ids_in_code_order=${ASM305_SAMPLE_IDS.join(',')}`,
     '##data_file=Asm305_test_table.tsv.gz',
     '#chrom\tlocus_start_0based\tlocus_end_1based\tLocusId\tinterval\trow_byte_offset\trow_compressed_byte_length',
     '',
@@ -77,18 +79,40 @@ describe('parseLocusIdParam', () => {
     })
 })
 
+/* parseSampleIdsInCodeOrderFromHeader with the sample ids header line settings of the HPRC256 table. */
+const parseHprc256SampleIdsFromHeader = (headerText) => parseSampleIdsInCodeOrderFromHeader(
+    headerText, HPRC256_TABLE_SETTINGS.sampleIdsInCodeOrderHeaderPrefix, HPRC256_TABLE_SETTINGS.sampleIdCount)
+
+/* parseSampleIdsInCodeOrderFromHeader with the sample ids header line settings of the Asm305 table. */
+const parseAsm305SampleIdsFromHeader = (headerText) => parseSampleIdsInCodeOrderFromHeader(
+    headerText, ASM305_TABLE_SETTINGS.sampleIdsInCodeOrderHeaderPrefix, ASM305_TABLE_SETTINGS.sampleIdCount)
+
 describe('parseSampleIdsInCodeOrderFromHeader', () => {
     test('returns the 256 sample ids in the order listed', () => {
-        assert.deepEqual(parseSampleIdsInCodeOrderFromHeader(ROW_INDEX_HEADER_TEXT), SAMPLE_IDS)
-        assert.deepEqual(parseSampleIdsInCodeOrderFromHeader(ROW_INDEX_HEADER_TEXT.replaceAll('\n', '\r\n')), SAMPLE_IDS)
+        assert.deepEqual(parseHprc256SampleIdsFromHeader(ROW_INDEX_HEADER_TEXT), SAMPLE_IDS)
+        assert.deepEqual(parseHprc256SampleIdsFromHeader(ROW_INDEX_HEADER_TEXT.replaceAll('\n', '\r\n')), SAMPLE_IDS)
     })
 
     test('throws when the line is missing or does not list 256 ids', () => {
         const headerListing = (sampleIds) => `##HPRC256_sample_ids_in_code_order=${sampleIds.join(',')}\n`
-        assert.throws(() => parseSampleIdsInCodeOrderFromHeader('##data_file=x\n#chrom\n'), /no ##HPRC256_sample_ids_in_code_order= line/)
-        assert.throws(() => parseSampleIdsInCodeOrderFromHeader(headerListing(SAMPLE_IDS.slice(1))), /255 sample ids/)
-        assert.throws(() => parseSampleIdsInCodeOrderFromHeader(headerListing(SAMPLE_IDS.concat('HG99999'))), /257 sample ids/)
-        assert.throws(() => parseSampleIdsInCodeOrderFromHeader(headerListing(SAMPLE_IDS.slice(1).concat(''))), /instead of 256/)
+        assert.throws(() => parseHprc256SampleIdsFromHeader('##data_file=x\n#chrom\n'), /no ##HPRC256_sample_ids_in_code_order= line/)
+        assert.throws(() => parseHprc256SampleIdsFromHeader(headerListing(SAMPLE_IDS.slice(1))), /255 sample ids/)
+        assert.throws(() => parseHprc256SampleIdsFromHeader(headerListing(SAMPLE_IDS.concat('HG99999'))), /257 sample ids/)
+        assert.throws(() => parseHprc256SampleIdsFromHeader(headerListing(SAMPLE_IDS.slice(1).concat(''))), /instead of 256/)
+    })
+
+    test('returns the 305 Asm305 genome ids from the Asm305 line, and throws when it does not list 305 ids', () => {
+        assert.deepEqual(parseAsm305SampleIdsFromHeader(ASM305_ROW_INDEX_HEADER_TEXT), ASM305_SAMPLE_IDS)
+        assert.throws(() => parseAsm305SampleIdsFromHeader(`##Asm305_sample_ids_in_code_order=${SAMPLE_IDS.join(',')}\n`),
+            /256 sample ids instead of 305/)
+    })
+
+    test('reads only the line of the table it is given the settings of', () => {
+        assert.throws(() => parseAsm305SampleIdsFromHeader(ROW_INDEX_HEADER_TEXT), /no ##Asm305_sample_ids_in_code_order= line/)
+        assert.throws(() => parseHprc256SampleIdsFromHeader(ASM305_ROW_INDEX_HEADER_TEXT), /no ##HPRC256_sample_ids_in_code_order= line/)
+        // The line that the Asm305 table had before its per-genome entries were added
+        assert.throws(() => parseAsm305SampleIdsFromHeader(`##Asm305_sample_ids=${ASM305_SAMPLE_IDS.join(',')}\n`),
+            /no ##Asm305_sample_ids_in_code_order= line/)
     })
 })
 
@@ -133,10 +157,11 @@ const byteRangeOfRow = (storage, row) => {
 /* A stand-in for the table that createLocusTable returns, holding the given data rows. Its row index
  * answers a query with the lines whose LocusId span overlaps it, as tabix does, and its data file reads
  * from the built bytes; both record each call. The header and row index reads throw the given errors.
- * hasSampleIdsInCodeOrderHeader is false for a stand-in for the Asm305 table. The returned storage can
- * be changed before a lookup to make the files disagree. */
+ * tableSettings (HPRC256_TABLE_SETTINGS, or ASM305_TABLE_SETTINGS for a stand-in for the Asm305 table)
+ * say which header line lists the sample ids, and how many. The returned storage can be changed before
+ * a lookup to make the files disagree. */
 const fakeTable = ({
-    dataRows = [], rowIndexHeaderText = ROW_INDEX_HEADER_TEXT, headerError, linesError, hasSampleIdsInCodeOrderHeader = true,
+    dataRows = [], rowIndexHeaderText = ROW_INDEX_HEADER_TEXT, headerError, linesError, tableSettings = HPRC256_TABLE_SETTINGS,
 } = {}) => {
     const storage = buildTwoFileStorage(dataRows)
     const calls = { getHeader: 0, getLines: [], rowIndexLinesRead: [], dataFileByteRangesRead: [] }
@@ -168,7 +193,8 @@ const fakeTable = ({
         assert.ok(signal instanceof AbortSignal)
         return storage.dataFileBytes.subarray(offset, offset + length)
     }
-    return { table: { rowIndexFile, readDataFileBytes, hasSampleIdsInCodeOrderHeader }, calls, storage }
+    const { sampleIdsInCodeOrderHeaderPrefix, sampleIdCount } = tableSettings
+    return { table: { rowIndexFile, readDataFileBytes, sampleIdsInCodeOrderHeaderPrefix, sampleIdCount }, calls, storage }
 }
 
 const EXAMPLE_LOCUS = parseLocusIdParam(EXAMPLE_LOCUS_ID).locus
@@ -196,26 +222,24 @@ const EXPECTED_EXAMPLE_RESPONSE_BODY = {
     errors: [],
 }
 
-/* An Asm305 data file row of the LocusId: its interval is the locus itself, and its vc and
- * per_sample_entries columns are empty. */
+/* An Asm305 data file row of the LocusId: its interval is the locus itself, and its vc column is empty. */
 const asm305DataRow = (locusId) => {
     const [chrom, start, end] = locusId.split('-')
-    const interval = `${chrom}:${start}-${end}`
-    return [chrom, start, end, locusId, interval, '', locusId, '', `alleles of ${locusId} in ${interval}`]
+    return dataRow(chrom, start, end, locusId)
 }
 // The example locus, a locus that overlaps its first base, and one on chromosome 1, in data file order.
 const EXAMPLE_ASM305_ROW = asm305DataRow(EXAMPLE_LOCUS_ID)
 const ASM305_ROWS = [asm305DataRow('1-1000-1030-CAG'), asm305DataRow('4-93448783-93448800-CCTCT'), EXAMPLE_ASM305_ROW]
 const EXPECTED_EXAMPLE_ASM305_RESPONSE_BODY = {
     locusId: EXAMPLE_LOCUS_ID,
-    sampleIdsInCodeOrder: [],
+    sampleIdsInCodeOrder: ASM305_SAMPLE_IDS,
     intervals: [intervalOfRow(EXAMPLE_ASM305_ROW)],
     errors: [],
 }
 
 /* A stand-in for the Asm305 table holding ASM305_ROWS, made by fakeTable. */
 const fakeAsm305Table = () => fakeTable({
-    dataRows: ASM305_ROWS, rowIndexHeaderText: ASM305_ROW_INDEX_HEADER_TEXT, hasSampleIdsInCodeOrderHeader: false,
+    dataRows: ASM305_ROWS, rowIndexHeaderText: ASM305_ROW_INDEX_HEADER_TEXT, tableSettings: ASM305_TABLE_SETTINGS,
 })
 
 describe('lookupLocus', () => {
@@ -346,11 +370,20 @@ describe('lookupLocus', () => {
         }
     })
 
-    test('returns the rows of a table without the sample ids header (Asm305) and no sample ids, without reading its header', async () => {
+    test('returns the Asm305 rows and the 305 genome ids from the Asm305 line of its header', async () => {
         const { table, calls, storage } = fakeAsm305Table()
         assert.deepEqual(await lookupLocus(table, EXAMPLE_LOCUS), EXPECTED_EXAMPLE_ASM305_RESPONSE_BODY)
-        assert.equal(calls.getHeader, 0)
+        assert.equal(calls.getHeader, 1)
         assert.deepEqual(calls.dataFileByteRangesRead, [byteRangeOfRow(storage, EXAMPLE_ASM305_ROW)])
+    })
+
+    test('reports an Asm305 header without the Asm305 line and keeps the rows', async () => {
+        const { table } = fakeTable({ dataRows: ASM305_ROWS, rowIndexHeaderText: ROW_INDEX_HEADER_TEXT, tableSettings: ASM305_TABLE_SETTINGS })
+        assert.deepEqual(await lookupLocus(table, EXAMPLE_LOCUS), {
+            ...EXPECTED_EXAMPLE_ASM305_RESPONSE_BODY,
+            sampleIdsInCodeOrder: [],
+            errors: ['Reading the sample ids from the row index header failed: The row index header has no ##Asm305_sample_ids_in_code_order= line'],
+        })
     })
 })
 
@@ -376,6 +409,10 @@ describe('readSampleIdsInCodeOrder', () => {
         const { table } = fakeTable({ rowIndexHeaderText: '##HPRC256_sample_ids_in_code_order=HG00096\n' })
         await assert.rejects(readSampleIdsInCodeOrder(table), /1 sample ids instead of 256/)
     })
+
+    test('returns the 305 genome ids of the Asm305 table', async () => {
+        assert.deepEqual(await readSampleIdsInCodeOrder(fakeAsm305Table().table), ASM305_SAMPLE_IDS)
+    })
 })
 
 describe('createLocusTable', () => {
@@ -399,7 +436,7 @@ describe('createLocusTable', () => {
         assert.throws(() => createLocusTable({ HPRC256_TABLE_URL: 'https://example.org/table.tsv' }), /must end with \.tsv\.gz/)
     })
 
-    test('opens the Asm305 table from ASM305_TABLE_PATH, ignoring the HPRC256 variables, and never reads its header', async () => {
+    test('opens the Asm305 table from ASM305_TABLE_PATH, ignoring the HPRC256 variables', async () => {
         const table = createLocusTable({
             ASM305_TABLE_PATH: '/nonexistent-directory/asm305.tsv.gz',
             HPRC256_TABLE_PATH: '/nonexistent-directory/hprc256.tsv.gz',
@@ -407,8 +444,9 @@ describe('createLocusTable', () => {
         }, ASM305_TABLE_SETTINGS)
         const { sampleIdsInCodeOrder, errors } = await lookupLocus(table, EXAMPLE_LOCUS)
         assert.deepEqual(sampleIdsInCodeOrder, [])
-        assert.equal(errors.length, 1)
-        assert.match(errors[0], /^Reading the table rows of .*ENOENT.*\/nonexistent-directory\/asm305\.row_offsets\.tsv\.gz/)
+        assert.equal(errors.length, 2)
+        assert.match(errors[0], /^Reading the sample ids from the row index header failed: .*ENOENT.*\/nonexistent-directory\/asm305\.row_offsets\.tsv\.gz/)
+        assert.match(errors[1], /^Reading the table rows of .*ENOENT.*\/nonexistent-directory\/asm305\.row_offsets\.tsv\.gz/)
     })
 
     test('rejects an ASM305_TABLE_URL that is not an http or https URL', () => {
@@ -774,7 +812,7 @@ describe('HTTP server with the HPRC256 and Asm305 tables', () => {
         assert.deepEqual(asm305Calls, NO_CALLS)
     })
 
-    test('answers source=asm305 with the Asm305 rows and no sample ids, without reading its header', async () => {
+    test('answers source=asm305 with the Asm305 rows and the 305 genome ids from the Asm305 header', async () => {
         const { tablesBySource, hprc256Calls, asm305Calls } = fakeHprc256AndAsm305Tables()
         await withLocusLookupServer(tablesBySource, async (baseUrl) => {
             for (const acceptEncoding of ['identity', 'gzip']) {
@@ -783,20 +821,20 @@ describe('HTTP server with the HPRC256 and Asm305 tables', () => {
                 assert.deepEqual(parseJsonBody(response), EXPECTED_EXAMPLE_ASM305_RESPONSE_BODY, acceptEncoding)
             }
         })
-        assert.equal(asm305Calls.getHeader, 0)
+        // One header read per request: the stand-in doesn't keep the header the way @gmod/tabix does.
+        assert.equal(asm305Calls.getHeader, 2)
         assert.deepEqual(hprc256Calls, NO_CALLS)
     })
 
-    test('answers source=asm305 for a locus the Asm305 table has no rows for with no intervals and no errors', async () => {
+    test('answers source=asm305 for a locus the Asm305 table has no rows for with the genome ids, no intervals and no errors', async () => {
         const { tablesBySource, hprc256Calls, asm305Calls } = fakeHprc256AndAsm305Tables()
         // The HPRC256 table has a row for this locus, the Asm305 table does not.
         const locusId = LATER_LOCUS_CLUSTER_ROW[3]
         await withLocusLookupServer(tablesBySource, async (baseUrl) => {
             const response = await sendHttpRequest(`${baseUrl}/?locusId=${locusId}&source=asm305`)
             assertSuccessfulLookupHeaders(response, false)
-            assert.deepEqual(parseJsonBody(response), { locusId, sampleIdsInCodeOrder: [], intervals: [], errors: [] })
+            assert.deepEqual(parseJsonBody(response), { locusId, sampleIdsInCodeOrder: ASM305_SAMPLE_IDS, intervals: [], errors: [] })
         })
-        assert.equal(asm305Calls.getHeader, 0)
         assert.deepEqual(asm305Calls.dataFileByteRangesRead, [])
         assert.deepEqual(hprc256Calls, NO_CALLS)
     })
@@ -911,8 +949,8 @@ describe('the program started by npm start', () => {
         assert.equal(preflight.headers['access-control-allow-methods'], 'GET')
     })
 
-    test('answers source=asm305 from the table in ASM305_TABLE_PATH, without parsing its header', { skip: !tabixToolsAreInstalled && 'needs the bgzip and tabix command line tools' }, async () => {
-        // Parsing the Asm305 row index header as the HPRC256 one would fail and put an error in the body.
+    test('answers source=asm305 from the table in ASM305_TABLE_PATH, with the genome ids from its header', { skip: !tabixToolsAreInstalled && 'needs the bgzip and tabix command line tools' }, async () => {
+        // Reading the Asm305 header with the HPRC256 settings would fail and put an error in the body.
         const hitResponse = await sendHttpRequest(`${baseUrl}${EXAMPLE_URL_PATH}&source=asm305`)
         assertSuccessfulLookupHeaders(hitResponse, false)
         assert.deepEqual(parseJsonBody(hitResponse), EXPECTED_EXAMPLE_ASM305_RESPONSE_BODY)
@@ -920,7 +958,9 @@ describe('the program started by npm start', () => {
         const missLocusId = LATER_LOCUS_CLUSTER_ROW[3]
         const missResponse = await sendHttpRequest(`${baseUrl}/?locusId=${missLocusId}&source=asm305`)
         assertSuccessfulLookupHeaders(missResponse, false)
-        assert.deepEqual(parseJsonBody(missResponse), { locusId: missLocusId, sampleIdsInCodeOrder: [], intervals: [], errors: [] })
+        assert.deepEqual(parseJsonBody(missResponse), {
+            locusId: missLocusId, sampleIdsInCodeOrder: ASM305_SAMPLE_IDS, intervals: [], errors: [],
+        })
     })
 })
 
@@ -943,5 +983,23 @@ describe('per-sample table', { skip: !realTableLocation && 'set HPRC256_TABLE_PA
     test('a LocusId the table does not have gets no intervals and no errors', async () => {
         const body = await lookupLocus(createLocusTable(), parseLocusIdParam('1-1-2-A').locus)
         assert.deepEqual({ intervals: body.intervals, errors: body.errors }, { intervals: [], errors: [] })
+    })
+})
+
+const realAsm305TableLocation = process.env.ASM305_TABLE_URL || process.env.ASM305_TABLE_PATH
+
+describe('Asm305 table', { skip: !realAsm305TableLocation && 'set ASM305_TABLE_PATH or ASM305_TABLE_URL to run' }, () => {
+    test('the example locus has one interval, the locus itself, with an entry for each of the 305 genomes in code order', async () => {
+        const body = await lookupLocus(createLocusTable(process.env, ASM305_TABLE_SETTINGS), EXAMPLE_LOCUS)
+        assert.deepEqual(body.errors, [])
+        assert.equal(body.sampleIdsInCodeOrder.length, 305)
+        assert.deepEqual(body.intervals.map(({ interval, vc, trid }) => ({ interval, vc, trid })), [
+            { interval: '4:93448788-93448861', vc: '', trid: EXAMPLE_LOCUS_ID },
+        ])
+        const entries = body.intervals[0].perSampleEntries.split(';')
+        // Each entry has 8 fields and starts with its genome's position in sampleIdsInCodeOrder, as 3 hexadecimal digits.
+        assert.deepEqual(entries.map((entry) => entry.split('|').length), Array(305).fill(8))
+        assert.deepEqual(entries.map((entry) => entry.split('|')[0]),
+            body.sampleIdsInCodeOrder.map((_, position) => position.toString(16).padStart(3, '0')))
     })
 })

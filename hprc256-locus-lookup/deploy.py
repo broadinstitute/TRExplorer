@@ -2,9 +2,11 @@
 
 The service serves the rows of one locus to TRExplorer locus pages from one of two tables in
 gs://tandem-repeat-explorer, chosen by the request's source parameter: the HPRC256 per-sample values
-and allele sequences (the default), or the allele sequences from 305 assembled genomes (source=asm305).
-Each table is a data file with one gzip member per row, and a tabix-indexed row index that gives each
-row's byte range. The service is a plain Node.js HTTP server: Google Cloud buildpacks build this
+and allele sequences (the default), or the per-genome allele sizes and allele sequences from 305
+assembled genomes (source=asm305). A response lists the table's sample ids in code order, and one
+entry per sample whose code is the sample's position in that list in hexadecimal: 2 digits for the
+256 HPRC256 samples, 3 digits (000 to 130) for the 305 Asm305 genomes. Each table is a data file with
+one gzip member per row, and a tabix-indexed row index that gives each row's byte range. The service is a plain Node.js HTTP server: Google Cloud buildpacks build this
 folder and start it with `npm start`.
 
     python3 deploy.py            # production: builds and deploys a revision that takes all traffic
@@ -14,6 +16,12 @@ folder and start it with `npm start`.
 
 A --dev deploy can be tried at its tagged URL before --promote puts that exact revision into
 production.
+
+Deploy order: the published locus pages accept an Asm305 response only when its sampleIdsInCodeOrder
+and perSampleEntries are empty, and they leave the Allele Sequences section empty when given the 305
+per-genome entries with 3-digit codes that this version returns. Until a website whose
+website/utils_for_hprc256_per_sample_data.html accepts those entries is published, deploy this
+version only with --dev, and don't run a production deploy or --promote.
 """
 
 import argparse
@@ -98,8 +106,13 @@ def main():
         # more instances.
         "--max-instances=20",
         # Memory and concurrency, from measurements on 2026-12-02 of the service running locally (Node 24,
-        # rows read with HTTP Range requests from a local server) on the whole-genome HPRC256 table. The
-        # Asm305 table has not been measured yet.
+        # rows read with HTTP Range requests from a local server) on the whole-genome HPRC256 table. For
+        # the Asm305 table (2026_12_04_v2, with its per-genome entries), only response sizes were measured,
+        # on 2026-12-04 and 2026-12-05: over its 5,576,810 LocusIds the median lookup reads 923 compressed
+        # bytes, the 99th percentile 2.8 KB, the largest 1.7 MB (1-144858553-144859417-AGCC, a 23.4 MB
+        # response before gzip). The largest response before gzip is 26.9 MB
+        # (7-100990920-101004942-GAAA...CAGC, whose lookup reads only 0.7 MB), a sixth larger than the largest
+        # HPRC256 one below.
         #   - Lookup sizes over 5,599,767 LocusIds: the median lookup reads 889 compressed bytes, the 99th
         #     percentile 21 KB, the largest 3.2 MB. The largest response is 22.9 MB before gzip
         #     (3-197384047-197392344-TATC...TTAC); 4-155957215-155957229-T gives 22.1 MB, which gzips to

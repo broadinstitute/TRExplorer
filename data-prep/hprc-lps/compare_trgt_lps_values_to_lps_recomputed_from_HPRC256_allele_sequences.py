@@ -3,8 +3,9 @@
 The HPRC256 per-sample data file (write_HPRC256_per_sample_values_and_allele_sequences_by_locus.py) holds, for each
 (LocusId, interval) row, every sample's trgt-lps cell (the LPS of each allele, in genotype order) and the row id of
 each allele's sequence among the row's unique allele sequences. This script recomputes each allele's LPS from its
-sequence as the largest number of consecutive copies of the LocusId's motif (the rule that
-bigquery_loader_utils.compute_longest_pure_segment_repeat_count uses for HPRC256_ReferenceLPSRepeatCount), both from
+sequence as the largest number of consecutive copies of the LocusId's motif (the rule of
+longest_pure_segment_utils.compute_longest_pure_segment_repeat_count, which HPRC256_ReferenceLPSRepeatCount falls back
+to), both from
 the sequence as stored (without the VCF record's padding base) and with the padding base from the reference genome put
 back in front, since trgt-lps reads the VCF alleles with that base. trgt-lps gives most alleles this count, but not all:
 it joins two long runs across a small interruption, leaves out a copy followed by an extra base, and counts some short
@@ -21,12 +22,12 @@ Outputs (with --output-prefix PREFIX):
 
 and --reference-allele-trgt-lps-values-tsv (by default the file the loaders read for a run over every row of the
 default input, else a file next to the other outputs): the (LocusId, interval) rows where the trgt-lps value of the
-samples that
-carry the reference allele differs from the LPS recomputed from the reference allele sequence (without the padding
-base), with both values. The catalog loader and
+samples that carry the reference allele differs from the LPS recomputed from the reference allele sequence (without
+the padding base), with both values, after lines naming the per-sample data file and its size. The catalog loader and
 add_or_update_hprc256_reference_lps_and_methylation_interval_columns_in_catalog_table.py use these values for
 HPRC256_ReferenceLPSRepeatCount (see bigquery_loader_utils.compute_hprc256_reference_lps_repeat_count), so that the
-LPS histograms mark the reference allele where its carriers' bar is.
+LPS histograms mark the reference allele where its carriers' bar is. They refuse to run when the file was built from
+another per-sample data file, so rerun this script whenever the HPRC256 data is regenerated.
 
 Usage:
     python3 compare_trgt_lps_values_to_lps_recomputed_from_HPRC256_allele_sequences.py \\
@@ -44,7 +45,8 @@ import zlib
 import pyfaidx
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "bigquery-proxy"))
-from bigquery_loader_utils import compute_longest_pure_segment_repeat_count  # noqa: E402
+from bigquery_loader_utils import describe_hprc256_per_sample_data_tsv  # noqa: E402
+from longest_pure_segment_utils import compute_longest_pure_segment_repeat_count  # noqa: E402
 
 DEFAULT_PER_SAMPLE_DATA_TSV = (pathlib.Path(__file__).resolve().parent.parent / "hprc-lps_2026-05-19" /
                                "HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz")
@@ -257,6 +259,9 @@ def main():
         for reference_allele_row in sorted(reference_allele_rows):
             reference_alleles_file.write("\t".join(map(str, reference_allele_row)) + "\n")
     with gzip.open(reference_allele_trgt_lps_values_tsv, "wt") as reference_allele_trgt_lps_values_file:
+        # The loaders check these lines against the per-sample data file of the HPRC256 data they load
+        reference_allele_trgt_lps_values_file.write(
+            "".join(f"{line}\n" for line in describe_hprc256_per_sample_data_tsv(args.per_sample_data_tsv)))
         reference_allele_trgt_lps_values_file.write(
             "LocusId\tinterval\treference_allele_strict_lps\treference_allele_trgt_lps\n")
         num_reference_alleles_written = 0

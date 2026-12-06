@@ -1,92 +1,164 @@
 <style>
-    /* An HPRC256 Allele Sequences table row that can be clicked to select its samples */
+    /* An Allele Sequences table row that can be clicked to select its HPRC256 samples or Asm305 genomes */
     .hprc256-selectable-allele-row {
         cursor: pointer;
     }
-    /* An HPRC256 Allele Sequences table row that holds a selected sample, outlined in the color of the highlighted bars
-       and heatmap cells */
+    /* An Allele Sequences table row that holds a selected HPRC256 sample or Asm305 genome, outlined in the color of the
+       highlighted bars and heatmap cells */
     .hprc256-highlighted-allele-row {
         outline: 3px solid rgb(255, 196, 0);
         outline-offset: -3px;
     }
 </style>
 <script>
-    /** --------- START of utils for HPRC256 sample selection  ---------- */
+    /** --------- START of utils for HPRC256 and Asm305 sample selection  ---------- */
 
-    // A bar, heatmap cell or Allele Sequences table row can be clicked to select the HPRC256 samples it holds, and is
+    // A bar, heatmap cell or Allele Sequences table row can be clicked to select the samples it holds, and is
     // highlighted when it holds a selected sample, only when the count it shows is from 1 to this number
     const HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN = 5
 
-    // The title of the Population and Sex dropdowns of a chart whose catalog values don't match the per-sample data
-    const HPRC256_TURNED_OFF_STRATUM_DROPDOWN_TITLE =
-        "The HPRC256 per-sample data does not match this locus's catalog values for this chart"
-
-    // The karyotype that the sample selection panel and tooltips show for each sex
+    // The karyotype that the sample selection panels and tooltips show for each sex
     const HPRC256_KARYOTYPE_BY_SEX = {female: 'XX', male: 'XY'}
 
-    // The locus page's selection of HPRC256 samples, as built by buildEmptyHprc256SampleSelectionState:
+    // A dataset's selection of samples on the locus page, as built by buildEmptySampleSelectionState:
     //   mainCatalogRow: the catalog row of the locus the selection is for
-    //   locusData: the locus's per-sample data (see fetchHprc256LocusDataFromLookupService)
+    //   locusData: the locus's per-sample data (see fetchLocusDataFromLookupService)
     //   selectedSampleCodes: the codes of the selected samples
     //   chartKindsTurnedOff: the stratified-chart kinds (keys of HPRC256_STRATIFIED_CHARTS) whose catalog values don't
     //       match the per-sample data, which get no sample selection and whose Population and Sex dropdowns are
     //       turned off
-    //   parsedAllelesByInterval: the allele sequences of each interval, parsed by parseAlleleData when first needed
-    //   motifColorMapByInterval: the motif colors of each interval's allele sequences, from buildMotifColorMap when first
-    //       needed
-    //   isInitialized: whether initializeHprc256SampleSelection has set up the selection for mainCatalogRow
-    const buildEmptyHprc256SampleSelectionState = () => ({
+    //   isInitialized: whether initializeSampleSelection has set up the selection for mainCatalogRow
+    const buildEmptySampleSelectionState = () => ({
         mainCatalogRow: null,
         locusData: null,
         selectedSampleCodes: new Set(),
         chartKindsTurnedOff: new Set(),
-        parsedAllelesByInterval: new Map(),
-        motifColorMapByInterval: new Map(),
         isInitialized: false,
     })
-    const HPRC256_SAMPLE_SELECTION_STATE = buildEmptyHprc256SampleSelectionState()
+    const HPRC256_SAMPLE_SELECTION_STATE = buildEmptySampleSelectionState()
+    const ASM305_SAMPLE_SELECTION_STATE = buildEmptySampleSelectionState()
 
-    // Empties the sample selection and its panel, before the locus page shows a locus. The selected sample ids in the
-    // page state stay, so that initializeHprc256SampleSelection can restore them.
-    const resetHprc256SampleSelection = () => {
-        Object.assign(HPRC256_SAMPLE_SELECTION_STATE, buildEmptyHprc256SampleSelectionState())
-        $('#locus-page-hprc256-selected-samples').html('')
+    // The datasets whose samples the locus page can select, from their per-sample data in the lookup service. Each
+    // stratified chart (see HPRC256_STRATIFIED_CHARTS) belongs to one of them, and gets its sample selection and the
+    // populations of its Population dropdown from it. The selection of each dataset is separate: it has its own panel,
+    // URL parameter and highlights. For each dataset:
+    //   name: its name in the panel title and the notes
+    //   lookupServiceSource: the lookup service's source parameter for its per-sample data ('' sends none)
+    //   populations: the populations of its samples, in the order the Population dropdowns list them
+    //   sampleNounPlural: what the panel and the notes call its samples
+    //   perSampleDataName: what the notes call its per-sample data
+    //   panelTitle: the title of its selected samples panel
+    //   sampleIdColumnHeader: the header of its panel tables' first column, which holds the sample ids
+    //   elementIdPrefix: the start of the ids of its panel's elements (#locus-page-<prefix>-selected-samples,
+    //       #<prefix>-selected-samples-table, #<prefix>-selected-samples-allele-sequences-table and
+    //       #<prefix>-clear-selected-samples-button)
+    //   selectedSampleIdsPageStateKey: the page state key that keeps the ids of its selected samples in the URL
+    //   alleleSequencesSource: the key in ALLELE_SEQUENCES_SOURCES of its allele sequences, whose rows its selection
+    //       marks while the Allele Sequences section shows them
+    //   getAlleleSequencesInterval: (mainCatalogRow) => the interval of its allele sequences that the Allele Sequences
+    //       table (and the panel's allele sequences table) shows
+    //   listPanelColumns: (mainCatalogRow) => the value columns of its selected samples table, each {header, interval,
+    //       format}, where format(sample, intervalData) gives a sample's value at the interval
+    //   selectionState: its selection (see buildEmptySampleSelectionState)
+    const HPRC256_PER_SAMPLE_DATASET = {
+        name: 'HPRC256',
+        lookupServiceSource: '',
+        populations: HPRC256_POPULATIONS,
+        sampleNounPlural: 'samples',
+        perSampleDataName: 'per-sample data',
+        panelTitle: 'Selected HPRC256 Samples',
+        sampleIdColumnHeader: 'Sample ID',
+        elementIdPrefix: 'hprc256',
+        selectedSampleIdsPageStateKey: 'hprc256_selected_sample_ids',
+        alleleSequencesSource: '',
+        getAlleleSequencesInterval: (mainCatalogRow) => getHprc256AlleleSequencesTableInterval(mainCatalogRow),
+        listPanelColumns: (mainCatalogRow) => [
+            {header: 'LPS alleles', interval: HPRC256_STRATIFIED_CHARTS.allele.getSelectedInterval(mainCatalogRow),
+             format: formatHprc256LpsAllelesForPanel},
+            {header: 'Total length alleles',
+             interval: HPRC256_STRATIFIED_CHARTS.totalLengthAllele.getSelectedInterval(mainCatalogRow),
+             format: formatHprc256TotalLengthAllelesForPanel},
+            {header: 'Allele lengths (bp)', interval: getHprc256AlleleSequencesTableInterval(mainCatalogRow),
+             format: formatHprc256AlleleSequenceLengthsForPanel},
+            {header: 'Purity', interval: HPRC256_STRATIFIED_CHARTS.purity.getSelectedInterval(mainCatalogRow),
+             format: (sample) => formatHprc256SizeAndValueCellsForPanel(sample.purityCells)},
+            {header: 'Methylation',
+             interval: HPRC256_STRATIFIED_CHARTS.methylation.getSelectedInterval(mainCatalogRow),
+             format: (sample) => formatHprc256SizeAndValueCellsForPanel(sample.methylationCells)},
+        ],
+        selectionState: HPRC256_SAMPLE_SELECTION_STATE,
+    }
+    // The Asm305 genomes have one interval, the catalog locus, and no purity or methylation values
+    const ASM305_PER_SAMPLE_DATASET = {
+        name: 'Asm305',
+        lookupServiceSource: ASM305_LOOKUP_SERVICE_SOURCE,
+        populations: ASM305_POPULATIONS,
+        sampleNounPlural: 'genomes',
+        perSampleDataName: 'per-genome data',
+        panelTitle: 'Selected Asm305 Genomes',
+        sampleIdColumnHeader: 'Genome ID',
+        elementIdPrefix: 'asm305',
+        selectedSampleIdsPageStateKey: 'asm305_selected_sample_ids',
+        alleleSequencesSource: ASM305_LOOKUP_SERVICE_SOURCE,
+        getAlleleSequencesInterval: (mainCatalogRow) => getAsm305Interval(mainCatalogRow),
+        listPanelColumns: (mainCatalogRow) => [
+            {header: 'LPS alleles', interval: getAsm305Interval(mainCatalogRow), format: formatHprc256LpsAllelesForPanel},
+            {header: 'Total length alleles', interval: getAsm305Interval(mainCatalogRow),
+             format: formatHprc256TotalLengthAllelesForPanel},
+            {header: 'Allele lengths (bp)', interval: getAsm305Interval(mainCatalogRow),
+             format: formatHprc256AlleleSequenceLengthsForPanel},
+        ],
+        selectionState: ASM305_SAMPLE_SELECTION_STATE,
+    }
+    const PER_SAMPLE_DATASETS = [HPRC256_PER_SAMPLE_DATASET, ASM305_PER_SAMPLE_DATASET]
+
+    // The allele sequences of each interval's per-sample data as the Allele Sequences table parses them, and the colors
+    // of their motifs, computed when first needed. They're kept by interval data object rather than by interval, since
+    // HPRC256 and Asm305 can have the same interval, and they go away with the locus's data.
+    const PARSED_ALLELES_BY_INTERVAL_DATA = new WeakMap()
+    const MOTIF_COLOR_MAP_BY_INTERVAL_DATA = new WeakMap()
+
+    // Empties the locus page's sample selections and their panels, before it shows a locus. The selected sample ids in
+    // the page state stay, so that initializeSampleSelection can restore them.
+    const resetSampleSelectionsOfLocusPage = () => {
+        for (const dataset of PER_SAMPLE_DATASETS) {
+            Object.assign(dataset.selectionState, buildEmptySampleSelectionState())
+            $(`#locus-page-${dataset.elementIdPrefix}-selected-samples`).html('')
+        }
     }
 
     // A count of alleles, samples or haplotypes that a bar, heatmap cell or table row shows, which makes it selectable
     const isHprc256CountSelectable = (count) => count > 0 && count <= HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN
 
-    // A sample as the tooltips and the panel name it, e.g. "HG01969 (AMR, XX)"
+    // A sample as the tooltips and the panels name it, e.g. "HG01969 (AMR, XX)"
     const describeHprc256Sample = (sample) =>
         `${sample.sampleId} (${sample.population}, ${HPRC256_KARYOTYPE_BY_SEX[sample.sex]})`
 
-    // The per-sample data of one of the locus's intervals, or undefined when the locus has none there
-    const findHprc256IntervalData = (interval) =>
-        HPRC256_SAMPLE_SELECTION_STATE.locusData.intervals.find(intervalData => intervalData.interval === interval)
+    // The per-sample data of one of the locus's intervals in a dataset, or undefined when the locus has none there
+    const findIntervalData = (dataset, interval) =>
+        dataset.selectionState.locusData.intervals.find(intervalData => intervalData.interval === interval)
 
-    // The interval whose allele sequences the Allele Sequences table shows: its own interval selector's, or else the
-    // charts' interval
+    // The interval whose HPRC256 allele sequences the Allele Sequences table shows: its own interval selector's, or else
+    // the charts' interval
     const getHprc256AlleleSequencesTableInterval = (mainCatalogRow) =>
         window.__HPRC256_DECOMP_INTERVAL || getSelectedHprc256Interval(mainCatalogRow)
 
     // The allele sequences of an interval as the Allele Sequences table parses them, indexed by allele sequence row id
     const getParsedHprc256AllelesOfInterval = (intervalData) => {
-        const parsedAllelesByInterval = HPRC256_SAMPLE_SELECTION_STATE.parsedAllelesByInterval
-        if (!parsedAllelesByInterval.has(intervalData.interval)) {
-            parsedAllelesByInterval.set(intervalData.interval, parseAlleleData(intervalData.uniqueAllelesString))
+        if (!PARSED_ALLELES_BY_INTERVAL_DATA.has(intervalData)) {
+            PARSED_ALLELES_BY_INTERVAL_DATA.set(intervalData, parseAlleleData(intervalData.uniqueAllelesString))
         }
-        return parsedAllelesByInterval.get(intervalData.interval)
+        return PARSED_ALLELES_BY_INTERVAL_DATA.get(intervalData)
     }
 
     // The colors of the motifs in an interval's allele sequences, as the Allele Sequences table colors them. Computed
-    // once per interval, since the selected samples' allele sequences table is drawn again after every chart change.
+    // once per interval, since the selected samples' allele sequences tables are drawn again after every chart change.
     const getHprc256MotifColorMapOfInterval = (intervalData) => {
-        const motifColorMapByInterval = HPRC256_SAMPLE_SELECTION_STATE.motifColorMapByInterval
-        if (!motifColorMapByInterval.has(intervalData.interval)) {
-            motifColorMapByInterval.set(intervalData.interval,
+        if (!MOTIF_COLOR_MAP_BY_INTERVAL_DATA.has(intervalData)) {
+            MOTIF_COLOR_MAP_BY_INTERVAL_DATA.set(intervalData,
                 buildMotifColorMap(getParsedHprc256AllelesOfInterval(intervalData)).colorMap)
         }
-        return motifColorMapByInterval.get(intervalData.interval)
+        return MOTIF_COLOR_MAP_BY_INTERVAL_DATA.get(intervalData)
     }
 
     // The allele sequence row ids of a sample's alleles, in allele order (an allele with no sequence has none)
@@ -121,7 +193,7 @@
     // the locus has no per-sample data at the chart's interval
     const listHprc256SampleValuesShownInChart = (chartKind, mainCatalogRow) => {
         const cfg = HPRC256_STRATIFIED_CHARTS[chartKind]
-        const intervalData = findHprc256IntervalData(cfg.getSelectedInterval(mainCatalogRow))
+        const intervalData = findIntervalData(cfg.perSampleDataset, cfg.getSelectedInterval(mainCatalogRow))
         if (!intervalData) return null
         const population = GLOBAL_PAGE_STATE[cfg.urlPopField]
         const sex = GLOBAL_PAGE_STATE[cfg.urlSexField]
@@ -181,13 +253,14 @@
 
     // The sampleSelection (see the chart builders in utils_for_polymorphism_charts.html) of a stratified chart of the
     // locus page, for the interval and the Population and Sex filter it shows now: a bar or cell with a count from 1 to
-    // HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN lists its samples in its tooltip, selects them when clicked (or clears the
-    // selection when they are exactly the selected samples), and is highlighted when it holds a selected sample.
-    // Returns undefined, for a chart without sample selection, before initializeHprc256SampleSelection has set up this
-    // catalog row's selection (e.g. on the search page), for a chart kind the safety check turned off, or when the
-    // locus has no per-sample data at the chart's interval.
+    // HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN lists its samples in its tooltip, selects them in the chart's dataset when
+    // clicked (or clears that dataset's selection when they are exactly its selected samples), and is highlighted when it
+    // holds a selected sample. Returns undefined, for a chart without sample selection, before initializeSampleSelection
+    // has set up this catalog row's selection in the chart's dataset (e.g. on the search page), for a chart kind the
+    // safety check turned off, or when the locus has no per-sample data at the chart's interval.
     const getHprc256SampleSelectionOptionsForChart = (chartKind, mainCatalogRow) => {
-        const state = HPRC256_SAMPLE_SELECTION_STATE
+        const dataset = HPRC256_STRATIFIED_CHARTS[chartKind].perSampleDataset
+        const state = dataset.selectionState
         if (!state.isInitialized || state.mainCatalogRow !== mainCatalogRow || state.chartKindsTurnedOff.has(chartKind)) {
             return undefined
         }
@@ -199,8 +272,8 @@
         const isDataPointClickable = (dataPoint) => isHprc256CountSelectable(dataPoint.count)
         return {
             isDataPointClickable,
-            onDataPointClick: (dataPoint) => selectClickedHprc256SamplesOrClearIfAlreadySelected(
-                listSamplesInDataPoint(dataPoint).map(sample => sample.code)),
+            onDataPointClick: (dataPoint) => selectClickedSamplesOrClearIfAlreadySelected(
+                dataset, listSamplesInDataPoint(dataPoint).map(sample => sample.code)),
             isDataPointHighlighted: (dataPoint) => isDataPointClickable(dataPoint) && shownSampleValues.some(
                 sampleValues => state.selectedSampleCodes.has(sampleValues.sample.code)
                     && countHprc256SampleContributionsToDataPoint(sampleValues, dataPoint) > 0),
@@ -210,26 +283,28 @@
         }
     }
 
-    // Joins the reasons why some selected samples aren't highlighted into a note, e.g. "Selected samples not
-    // highlighted: 1 hidden by the Population/Sex filter, 2 only in bars with a count above 5", or '' when there are
+    // Joins the reasons why some of a dataset's selected samples aren't highlighted into a note, e.g. "Selected samples
+    // not highlighted: 1 hidden by the Population/Sex filter, 2 only in bars with a count above 5", or '' when there are
     // none.
     //
     // Args:
+    //   dataset: one of PER_SAMPLE_DATASETS
     //   reasons: [number of samples, reason] pairs, e.g. [[1, 'hidden by the Population/Sex filter']]
-    const describeHprc256SelectedSamplesNotHighlighted = (reasons) => {
+    const describeSelectedSamplesNotHighlighted = (dataset, reasons) => {
         const notes = reasons.filter(([numSamples]) => numSamples > 0).map(([numSamples, reason]) => `${numSamples} ${reason}`)
-        return notes.length > 0 ? `Selected samples not highlighted: ${notes.join(', ')}` : ''
+        return notes.length > 0 ? `Selected ${dataset.sampleNounPlural} not highlighted: ${notes.join(', ')}` : ''
     }
 
-    // The note under a stratified chart about the selected samples it doesn't highlight: those its Population/Sex
-    // filter hides, those only in bars or cells with a count above HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN, and those with
-    // no value in it. '' when there is nothing to say.
+    // The note under a stratified chart about the selected samples of its dataset that it doesn't highlight: those its
+    // Population/Sex filter hides, those only in bars or cells with a count above HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN,
+    // and those with no value in it. '' when there is nothing to say.
     const describeHprc256SelectedSamplesNotHighlightedInChart = (controlsEl) => {
-        const state = HPRC256_SAMPLE_SELECTION_STATE
         const chartKind = controlsEl.dataset.chartKind
+        const dataset = HPRC256_STRATIFIED_CHARTS[chartKind].perSampleDataset
+        const state = dataset.selectionState
         if (state.selectedSampleCodes.size === 0) return ''
         if (state.chartKindsTurnedOff.has(chartKind)) {
-            return "Selected samples aren't highlighted in this chart, since its per-sample data doesn't match the catalog"
+            return `Selected ${dataset.sampleNounPlural} aren't highlighted in this chart, since its ${dataset.perSampleDataName} doesn't match the catalog`
         }
         const shownSampleValues = listHprc256SampleValuesShownInChart(chartKind, state.mainCatalogRow)
         if (!shownSampleValues) return ''
@@ -250,7 +325,7 @@
             }
         }
         const barsOrCells = chartType === 'alleleHistogram' ? 'bars' : 'cells'
-        return describeHprc256SelectedSamplesNotHighlighted([
+        return describeSelectedSamplesNotHighlighted(dataset, [
             [state.selectedSampleCodes.size - selectedShownSampleValues.length, 'hidden by the Population/Sex filter'],
             [numOnlyInCommonerDataPoints, `only in ${barsOrCells} with a count above ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN}`],
             [numWithoutValues, 'with no value in this chart'],
@@ -265,37 +340,41 @@
         noteEl.style.display = noteEl.textContent ? 'inline' : 'none'
     }
 
-    // The Population/Sex controls of each stratified chart on the locus page
-    const listHprc256StratumControlsOfLocusPage = () =>
-        [...document.querySelectorAll('#locus-page-polymorphism-data .hprc256-stratum-controls')]
+    // The Population/Sex controls of each stratified chart of a dataset on the locus page
+    const listStratumControlsOfLocusPage = (dataset) =>
+        [...document.querySelectorAll('#locus-page-polymorphism-data .hprc256-stratum-controls')].filter(
+            controlsEl => HPRC256_STRATIFIED_CHARTS[controlsEl.dataset.chartKind].perSampleDataset === dataset)
 
     // Called by handleHprc256DropdownChange after it draws (or clears) a stratified chart, whose interval, filter or
-    // binning may have changed: updates the chart's note and the selected samples table
+    // binning may have changed: updates the chart's note and its dataset's selected samples tables
     const updateHprc256SampleSelectionAfterChartChange = (controlsEl, mainCatalogRow) => {
-        const state = HPRC256_SAMPLE_SELECTION_STATE
+        const dataset = HPRC256_STRATIFIED_CHARTS[controlsEl.dataset.chartKind].perSampleDataset
+        const state = dataset.selectionState
         if (!state.isInitialized || state.mainCatalogRow !== mainCatalogRow) return
         renderHprc256SelectionNoteOfChart(controlsEl)
-        renderHprc256SelectedSamplesTables()
+        renderSelectedSamplesTables(dataset)
     }
 
-    // The per-sample data of the interval whose HPRC256 allele sequences the Allele Sequences table shows, or undefined
-    // when the locus has none there, or while the table shows Asm305 allele sequences, whose rows hold no HPRC256
-    // samples
-    const findHprc256IntervalDataOfAlleleSequencesTable = (mainCatalogRow) => areAsm305AlleleSequencesShown()
-        ? undefined
-        : findHprc256IntervalData(getHprc256AlleleSequencesTableInterval(mainCatalogRow))
+    // The dataset whose allele sequences the Allele Sequences section shows (or last showed), whose selection marks the
+    // table's rows, and the per-sample data of the table's interval in that dataset: {dataset, intervalData}, where
+    // intervalData is undefined when the dataset's selection isn't set up or the locus has no per-sample data there
+    const findShownDatasetAndIntervalDataOfAlleleSequencesTable = () => {
+        const dataset = PER_SAMPLE_DATASETS.find(
+            perSampleDataset => perSampleDataset.alleleSequencesSource === DECOMPOSED_ALLELES_STATE.source)
+        const state = dataset?.selectionState
+        const intervalData = state?.isInitialized
+            ? findIntervalData(dataset, dataset.getAlleleSequencesInterval(state.mainCatalogRow))
+            : undefined
+        return {dataset, intervalData}
+    }
 
-    // The Allele Sequences table rows, by allele sequence row id, that hold a selected sample and show a count from 1
-    // to HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN (none while the table shows Asm305 allele sequences)
-    const findHighlightedHprc256AlleleSequenceRowIds = () => {
-        const state = HPRC256_SAMPLE_SELECTION_STATE
+    // The Allele Sequences table rows, by allele sequence row id, that hold a selected sample of a dataset and show a
+    // count from 1 to HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN, given the per-sample data of the table's interval
+    const findHighlightedAlleleSequenceRowIds = (dataset, intervalData) => {
         const highlightedRowIds = new Set()
-        if (!state.isInitialized) return highlightedRowIds
-        const intervalData = findHprc256IntervalDataOfAlleleSequencesTable(state.mainCatalogRow)
-        if (!intervalData) return highlightedRowIds
         const parsedAlleles = getParsedHprc256AllelesOfInterval(intervalData)
         for (const sample of intervalData.samples) {
-            if (!state.selectedSampleCodes.has(sample.code)) continue
+            if (!dataset.selectionState.selectedSampleCodes.has(sample.code)) continue
             for (const rowId of listHprc256SampleAlleleSequenceRowIds(sample)) {
                 if (isHprc256CountSelectable(parsedAlleles[rowId].count)) highlightedRowIds.add(rowId)
             }
@@ -303,17 +382,18 @@
         return highlightedRowIds
     }
 
-    // The note above the Allele Sequences table about the selected samples it doesn't highlight: those only in rows
-    // with a count above HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN, those whose rows with a count from 1 to that number are
-    // all past the rows the table shows (see getVisibleAlleles), and those with no allele sequence at the table's interval
-    const describeHprc256SelectedSamplesNotHighlightedInAlleleSequencesTable = (intervalData) => {
+    // The note above the Allele Sequences table about the selected samples of a dataset that it doesn't highlight: those
+    // only in rows with a count above HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN, those whose rows with a count from 1 to that
+    // number are all past the rows the table shows (see getVisibleAlleles), and those with no allele sequence at the
+    // table's interval
+    const describeSelectedSamplesNotHighlightedInAlleleSequencesTable = (dataset, intervalData) => {
         const parsedAlleles = getParsedHprc256AllelesOfInterval(intervalData)
         const shownRowIds = new Set(getVisibleAlleles().map(allele => allele.alleleSequenceRowId))
         let numOnlyInCommonerRows = 0
         let numOnlyInRowsNotShown = 0
         let numWithoutAlleleSequences = 0
         for (const sample of intervalData.samples) {
-            if (!HPRC256_SAMPLE_SELECTION_STATE.selectedSampleCodes.has(sample.code)) continue
+            if (!dataset.selectionState.selectedSampleCodes.has(sample.code)) continue
             const rowIds = listHprc256SampleAlleleSequenceRowIds(sample)
             const selectableRowIds = rowIds.filter(rowId => isHprc256CountSelectable(parsedAlleles[rowId].count))
             if (rowIds.length === 0) {
@@ -324,73 +404,74 @@
                 numOnlyInRowsNotShown += 1
             }
         }
-        return describeHprc256SelectedSamplesNotHighlighted([
+        return describeSelectedSamplesNotHighlighted(dataset, [
             [numOnlyInCommonerRows, `only in rows with a count above ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN}`],
             [numOnlyInRowsNotShown, `whose rows with a count of ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN} or less are further `
-                + 'down this table (listed under Selected HPRC256 Samples)'],
+                + `down this table (listed under ${dataset.panelTitle})`],
             [numWithoutAlleleSequences, 'with no allele sequence in this table'],
         ])
     }
 
     // Marks the Allele Sequences table rows that can be clicked (a count from 1 to
-    // HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN) and those that hold a selected sample, updates the note above the table,
-    // and updates the selected samples tables, whose allele lengths and sequences follow the table's HPRC256 interval.
-    // Called after every render of the table and every change of the selection. While the table shows Asm305 allele
-    // sequences, no row is marked and there is no note.
-    const applyHprc256SampleSelectionToAlleleSequencesTable = () => {
-        const state = HPRC256_SAMPLE_SELECTION_STATE
-        if (!state.isInitialized) return
-        const intervalData = findHprc256IntervalDataOfAlleleSequencesTable(state.mainCatalogRow)
+    // HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN) and those that hold a selected sample, by the selection of the dataset whose
+    // allele sequences the table shows (HPRC256 samples or Asm305 genomes), updates the note above the table, and updates
+    // every dataset's selected samples tables, whose allele lengths and sequences follow the table's interval and display
+    // style. Called after every render of the table and every change of a selection. No row is marked while the shown
+    // dataset's selection isn't set up (e.g. for an Asm305 answer without per-genome data).
+    const applySampleSelectionsToAlleleSequencesTable = () => {
+        const {dataset, intervalData} = findShownDatasetAndIntervalDataOfAlleleSequencesTable()
         const parsedAlleles = intervalData ? getParsedHprc256AllelesOfInterval(intervalData) : []
-        const highlightedRowIds = findHighlightedHprc256AlleleSequenceRowIds()
+        const highlightedRowIds = intervalData ? findHighlightedAlleleSequenceRowIds(dataset, intervalData) : new Set()
         $('#decomposed-alleles-table-container tbody tr[data-allele-sequence-row-id]').each(function() {
             const rowId = parseInt(this.dataset.alleleSequenceRowId, 10)
             this.classList.toggle('hprc256-selectable-allele-row', isHprc256CountSelectable(parsedAlleles[rowId]?.count))
             this.classList.toggle('hprc256-highlighted-allele-row', highlightedRowIds.has(rowId))
         })
-        const noteText = intervalData ? describeHprc256SelectedSamplesNotHighlightedInAlleleSequencesTable(intervalData) : ''
+        const noteText = intervalData ? describeSelectedSamplesNotHighlightedInAlleleSequencesTable(dataset, intervalData) : ''
         $('#locus-page-allele-sequences .hprc256-selection-note').text(noteText).toggle(!!noteText)
-        renderHprc256SelectedSamplesTables()
+        for (const perSampleDataset of PER_SAMPLE_DATASETS) {
+            if (perSampleDataset.selectionState.isInitialized) renderSelectedSamplesTables(perSampleDataset)
+        }
     }
 
-    // Selects exactly these samples: writes their ids to the page state and the URL, and redraws the highlights, the
-    // notes and the selected samples table
-    const setHprc256SelectedSampleCodes = (sampleCodes) => {
-        const state = HPRC256_SAMPLE_SELECTION_STATE
+    // Selects exactly these samples of a dataset: writes their ids to the page state and the URL, and redraws the
+    // highlights, the notes and the dataset's selected samples tables
+    const setSelectedSampleCodes = (dataset, sampleCodes) => {
+        const state = dataset.selectionState
         if (!state.isInitialized) return
         state.selectedSampleCodes = new Set(sampleCodes)
-        GLOBAL_PAGE_STATE['hprc256_selected_sample_ids'] = state.locusData.intervals[0].samples
+        GLOBAL_PAGE_STATE[dataset.selectedSampleIdsPageStateKey] = state.locusData.intervals[0].samples
             .filter(sample => state.selectedSampleCodes.has(sample.code))
             .map(sample => sample.sampleId)
             .join(',')
         // No history entry, as for the Population and Sex dropdowns
         writePersistentPageStateToUrl(true)
-        for (const controlsEl of listHprc256StratumControlsOfLocusPage()) {
+        for (const controlsEl of listStratumControlsOfLocusPage(dataset)) {
             // The charts call the sampleSelection callbacks again on update, which redraws their highlights
             Chart.getChart(controlsEl.parentElement.querySelector('canvas'))?.update('none')
             renderHprc256SelectionNoteOfChart(controlsEl)
         }
-        applyHprc256SampleSelectionToAlleleSequencesTable()
+        applySampleSelectionsToAlleleSequencesTable()
     }
 
-    // Called with the codes of the samples that a clicked bar, heatmap cell or Allele Sequences table row holds: clears
-    // the selection when those samples are exactly the selected ones, so that clicking the same bar, cell or row again
-    // deselects them, and otherwise selects them in place of the current selection
-    const selectClickedHprc256SamplesOrClearIfAlreadySelected = (clickedSampleCodes) => {
-        const selectedSampleCodes = HPRC256_SAMPLE_SELECTION_STATE.selectedSampleCodes
+    // Called with the codes of the samples of a dataset that a clicked bar, heatmap cell or Allele Sequences table row
+    // holds: clears the dataset's selection when those samples are exactly the selected ones, so that clicking the same
+    // bar, cell or row again deselects them, and otherwise selects them in place of the current selection
+    const selectClickedSamplesOrClearIfAlreadySelected = (dataset, clickedSampleCodes) => {
+        const selectedSampleCodes = dataset.selectionState.selectedSampleCodes
         const clickedSampleCodeSet = new Set(clickedSampleCodes)
         const areClickedSamplesExactlyTheSelection = clickedSampleCodeSet.size === selectedSampleCodes.size
             && [...clickedSampleCodeSet].every(sampleCode => selectedSampleCodes.has(sampleCode))
-        setHprc256SelectedSampleCodes(areClickedSamplesExactlyTheSelection ? [] : clickedSampleCodeSet)
+        setSelectedSampleCodes(dataset, areClickedSamplesExactlyTheSelection ? [] : clickedSampleCodeSet)
     }
 
     // Splits the sample ids saved in the page state at commas and whitespace
     const splitHprc256SampleIdsText = (text) => String(text || '').split(/[\s,]+/).filter(sampleId => sampleId)
 
-    // The codes of the given sample ids that are HPRC256 samples, matched without regard to case. Ids that aren't
-    // HPRC256 samples are left out.
-    const findHprc256SampleCodesOfIds = (sampleIds) => {
-        const codeByUpperCaseSampleId = new Map(HPRC256_SAMPLE_SELECTION_STATE.locusData.intervals[0].samples.map(
+    // The codes of the given sample ids that are samples of a dataset, matched without regard to case. Ids that aren't
+    // its samples are left out.
+    const findSampleCodesOfIds = (dataset, sampleIds) => {
+        const codeByUpperCaseSampleId = new Map(dataset.selectionState.locusData.intervals[0].samples.map(
             sample => [sample.sampleId.toUpperCase(), sample.code]))
         return sampleIds.map(sampleId => codeByUpperCaseSampleId.get(sampleId.toUpperCase())).filter(code => code)
     }
@@ -464,14 +545,14 @@
     const formatHprc256IntervalUnderPanelColumnHeader = (interval) =>
         `<br /><span style="font-weight: normal; color: #686868; font-size: 0.9em;">${escapeHtmlText(interval)}</span>`
 
-    // The table of the selected samples' allele sequences, under the selected samples table: one row per allele of each
-    // selected sample, shortest first, at the Allele Sequences table's interval and with that table's cells, motif colors
-    // and sequence display style. An allele that wasn't called gets a row that says so. Returns '' when the interval has
-    // no allele sequences.
-    const buildHprc256SelectedSamplesAlleleSequencesTableHtml = () => {
-        const state = HPRC256_SAMPLE_SELECTION_STATE
-        const interval = getHprc256AlleleSequencesTableInterval(state.mainCatalogRow)
-        const intervalData = findHprc256IntervalData(interval)
+    // The table of a dataset's selected samples' allele sequences, under its selected samples table: one row per allele
+    // of each selected sample, shortest first, at the interval of the dataset's allele sequences that the Allele
+    // Sequences table shows (or would show), with that table's cells, motif colors and sequence display style. An allele
+    // that wasn't called gets a row that says so. Returns '' when the interval has no allele sequences.
+    const buildSelectedSamplesAlleleSequencesTableHtml = (dataset) => {
+        const state = dataset.selectionState
+        const interval = dataset.getAlleleSequencesInterval(state.mainCatalogRow)
+        const intervalData = findIntervalData(dataset, interval)
         if (!intervalData || !intervalData.uniqueAllelesString) return ''
         const parsedAlleles = getParsedHprc256AllelesOfInterval(intervalData)
         const totalCalledHaplotypes = parsedAlleles.reduce((sum, allele) => sum + allele.count, 0)
@@ -499,7 +580,7 @@
                 : `<tr>${renderSampleIdCell(sample)}${renderAlleleTableCells(parsedAlleles[parseInt(rowId, 10)],
                     totalCalledHaplotypes, colorMap, DECOMPOSED_ALLELES_STATE.sequenceMode)}</tr>`).join('')
         }).join('')
-        const headerCellsHtml = `<th style="width: 1%; white-space: nowrap;">Sample ID</th>`
+        const headerCellsHtml = `<th style="width: 1%; white-space: nowrap;">${dataset.sampleIdColumnHeader}</th>`
             + Object.entries(ALLELE_TABLE_COLUMNS).map(([key, column]) => `<th${column.width ? ` style="width: ${column.width};"` : ''}>`
                 + escapeHtmlText(column.displayName).replace(/\n/g, '<br />')
                 + `${key === 'sequence' && state.locusData.intervals.length > 1 ? formatHprc256IntervalUnderPanelColumnHeader(interval) : ''}</th>`).join('')
@@ -510,34 +591,22 @@
             </table>`
     }
 
-    // Shows the selected samples in the panel's two tables: each sample with its values at the intervals the charts and
-    // the Allele Sequences table show, and under it, each sample's allele sequences
-    const renderHprc256SelectedSamplesTables = () => {
-        const state = HPRC256_SAMPLE_SELECTION_STATE
-        const tableContainer = $('#hprc256-selected-samples-table')
-        const alleleSequencesTableContainer = $('#hprc256-selected-samples-allele-sequences-table')
+    // Shows a dataset's selected samples in its panel's two tables: each sample with its values at the intervals the
+    // charts and the Allele Sequences table show, and under it, each sample's allele sequences
+    const renderSelectedSamplesTables = (dataset) => {
+        const state = dataset.selectionState
+        const tableContainer = $(`#${dataset.elementIdPrefix}-selected-samples-table`)
+        const alleleSequencesTableContainer = $(`#${dataset.elementIdPrefix}-selected-samples-allele-sequences-table`)
         if (state.selectedSampleCodes.size === 0) {
             tableContainer.html('')
             alleleSequencesTableContainer.html('')
             return
         }
-        const columns = [
-            {header: 'LPS alleles', interval: HPRC256_STRATIFIED_CHARTS.allele.getSelectedInterval(state.mainCatalogRow),
-             format: formatHprc256LpsAllelesForPanel},
-            {header: 'Total length alleles',
-             interval: HPRC256_STRATIFIED_CHARTS.totalLengthAllele.getSelectedInterval(state.mainCatalogRow),
-             format: formatHprc256TotalLengthAllelesForPanel},
-            {header: 'Allele lengths (bp)', interval: getHprc256AlleleSequencesTableInterval(state.mainCatalogRow),
-             format: formatHprc256AlleleSequenceLengthsForPanel},
-            {header: 'Purity', interval: HPRC256_STRATIFIED_CHARTS.purity.getSelectedInterval(state.mainCatalogRow),
-             format: (sample) => formatHprc256SizeAndValueCellsForPanel(sample.purityCells)},
-            {header: 'Methylation',
-             interval: HPRC256_STRATIFIED_CHARTS.methylation.getSelectedInterval(state.mainCatalogRow),
-             format: (sample) => formatHprc256SizeAndValueCellsForPanel(sample.methylationCells)},
-        ].map(column => ({...column, intervalData: findHprc256IntervalData(column.interval)}))
+        const columns = dataset.listPanelColumns(state.mainCatalogRow).map(
+            column => ({...column, intervalData: findIntervalData(dataset, column.interval)}))
         // The columns can show different intervals only when the locus has more than one
         const showsIntervals = state.locusData.intervals.length > 1
-        const headerCellsHtml = ['Sample ID', 'Population', 'Sex'].map(header => `<th>${header}</th>`).join('')
+        const headerCellsHtml = [dataset.sampleIdColumnHeader, 'Population', 'Sex'].map(header => `<th>${header}</th>`).join('')
             + columns.map(column => `<th>${column.header}${showsIntervals && column.interval
                 ? formatHprc256IntervalUnderPanelColumnHeader(column.interval)
                 : ''}</th>`).join('')
@@ -555,34 +624,36 @@
                 <thead><tr>${headerCellsHtml}</tr></thead>
                 <tbody>${rowsHtml}</tbody>
             </table>`)
-        alleleSequencesTableContainer.html(buildHprc256SelectedSamplesAlleleSequencesTableHtml())
+        alleleSequencesTableContainer.html(buildSelectedSamplesAlleleSequencesTableHtml(dataset))
         // The allele sequences' boxes are drawn when they scroll into view
         observeCompositionPlaceholders()
     }
 
-    // Shows the sample selection panel below the locus page's last chart: its title and instructions with a Clear
+    // Shows a dataset's sample selection panel below the locus page's last chart: its title and instructions with a Clear
     // Selection button beside them, the selected samples table, and the table of their allele sequences
-    const renderHprc256SampleSelectionPanel = () => {
-        $('#locus-page-hprc256-selected-samples').html(`
+    const renderSampleSelectionPanel = (dataset) => {
+        const idPrefix = dataset.elementIdPrefix
+        $(`#locus-page-${idPrefix}-selected-samples`).html(`
             <div style="border-top: 1px dashed #ccc; margin-top: 10px; padding: 23px 20px 15px 15px;">
                 <div style="display: flex; align-items: center; gap: 20px; margin-bottom: 8px;">
                     <div>
-                        <b>Selected HPRC256 Samples</b><br />
-                        <span style="color: #686868;">Click a bar, cell or allele sequence with a count of ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN} or less to select its samples.</span>
+                        <b>${dataset.panelTitle}</b><br />
+                        <span style="color: #686868;">Click a bar, cell or allele sequence with a count of ${HPRC256_MAX_COUNT_OF_A_SELECTABLE_BIN} or less to select its ${dataset.sampleNounPlural}.</span>
                     </div>
-                    <button id="hprc256-clear-selected-samples-button" class="ui small button" style="flex-shrink: 0;">Clear Selection</button>
+                    <button id="${idPrefix}-clear-selected-samples-button" class="ui small button" style="flex-shrink: 0;">Clear Selection</button>
                 </div>
-                <div id="hprc256-selected-samples-table" style="margin-top: 10px;"></div>
-                <div id="hprc256-selected-samples-allele-sequences-table" style="margin-top: 10px;"></div>
+                <div id="${idPrefix}-selected-samples-table" style="margin-top: 10px;"></div>
+                <div id="${idPrefix}-selected-samples-allele-sequences-table" style="margin-top: 10px;"></div>
             </div>`)
-        $('#hprc256-clear-selected-samples-button').on('click', () => setHprc256SelectedSampleCodes([]))
+        $(`#${idPrefix}-clear-selected-samples-button`).on('click', () => setSelectedSampleCodes(dataset, []))
     }
 
-    // The stratified-chart kinds whose catalog value (mainColumn, which describes the interval getCatalogInterval
-    // returns) differs from the all-samples value computed from the locus's per-sample data at that interval, which
-    // means the two come from different data. A kind whose value can't be computed counts as different.
-    const findHprc256ChartKindsWhoseCatalogValuesDifferFromPerSampleData = (mainCatalogRow, locusData) => new Set(
+    // The stratified-chart kinds of a dataset whose catalog value (mainColumn, which describes the interval
+    // getCatalogInterval returns) differs from the all-samples value computed from the locus's per-sample data at that
+    // interval, which means the two come from different data. A kind whose value can't be computed counts as different.
+    const findChartKindsWhoseCatalogValuesDifferFromPerSampleData = (dataset, mainCatalogRow, locusData) => new Set(
         Object.entries(HPRC256_STRATIFIED_CHARTS).filter(([chartKind, cfg]) => {
+            if (cfg.perSampleDataset !== dataset) return false
             const catalogInterval = cfg.getCatalogInterval(mainCatalogRow)
             let perSampleValue
             try {
@@ -591,66 +662,80 @@
                     : null
                 perSampleValue = perSampleRow ? perSampleRow[cfg.unsuffixedColumn] : null
             } catch (error) {
-                console.warn(`Couldn't compute the HPRC256 ${chartKind} values of ${mainCatalogRow.LocusId} from its per-sample data, so its sample selection and Population/Sex dropdowns are turned off:`, error)
+                console.warn(`Couldn't compute the ${dataset.name} ${chartKind} values of ${mainCatalogRow.LocusId} from its ${dataset.perSampleDataName}, so its sample selection and Population/Sex dropdowns are turned off:`, error)
                 return true
             }
             // The catalog row has null where the per-sample row may have ''
             if ((perSampleValue || '') === (mainCatalogRow[cfg.mainColumn] || '')) return false
-            console.warn(`The HPRC256 per-sample data of ${mainCatalogRow.LocusId} doesn't match its catalog ${cfg.mainColumn} at ${catalogInterval}, so the ${chartKind} chart's sample selection and Population/Sex dropdowns are turned off`)
+            console.warn(`The ${dataset.name} ${dataset.perSampleDataName} of ${mainCatalogRow.LocusId} doesn't match its catalog ${cfg.mainColumn} at ${catalogInterval}, so the ${chartKind} chart's sample selection and Population/Sex dropdowns are turned off`)
             return true
         }).map(([chartKind]) => chartKind))
 
     // Turns off a stratified chart's Population and Sex dropdowns, set back to All, with a title that says why
-    const turnOffHprc256StratumDropdowns = (controlsEl) => {
+    const turnOffHprc256StratumDropdowns = (controlsEl, title) => {
         $(controlsEl).find('.hprc256-pop-select, .hprc256-sex-select')
             .val('')
             .prop('disabled', true)
-            .attr('title', HPRC256_TURNED_OFF_STRATUM_DROPDOWN_TITLE)
-            .parent('label').attr('title', HPRC256_TURNED_OFF_STRATUM_DROPDOWN_TITLE)
+            .attr('title', title)
+            .parent('label').attr('title', title)
     }
 
-    // Sets up the sample selection of the locus page once the locus's per-sample data arrives: runs the safety check
-    // (see findHprc256ChartKindsWhoseCatalogValuesDifferFromPerSampleData), restores the selected samples from the page
-    // state (ignoring ids that aren't HPRC256 samples), shows the panel, and redraws every stratified chart with its
-    // sampleSelection and the Allele Sequences table with the selection. Does nothing for a locus without per-sample
-    // data, or when the page has moved on to another locus by the time the data arrives.
-    const initializeHprc256SampleSelection = async (mainCatalogRow) => {
-        const state = HPRC256_SAMPLE_SELECTION_STATE
+    // Sets up a dataset's sample selection on the locus page once the locus's per-sample data of that dataset arrives:
+    // runs the safety check (see findChartKindsWhoseCatalogValuesDifferFromPerSampleData), restores the selected samples
+    // from the page state (ignoring ids that aren't the dataset's samples), shows the dataset's panel, and redraws each
+    // of its stratified charts with their sampleSelection and the Allele Sequences table with the selection. When the
+    // data has intervals but no samples (the Asm305 answer from before the service listed its genomes), the charts keep
+    // the catalog's all-samples view and their Population and Sex dropdowns are turned off. Does nothing more for a locus
+    // without per-sample data, or when the page has moved on to another locus by the time the data arrives.
+    const initializeSampleSelection = async (dataset, mainCatalogRow) => {
+        const state = dataset.selectionState
         state.mainCatalogRow = mainCatalogRow
         let locusData
         try {
-            locusData = await fetchHprc256LocusDataFromLookupService(mainCatalogRow.LocusId)
+            locusData = await fetchLocusDataFromLookupService(mainCatalogRow.LocusId, dataset.lookupServiceSource)
         } catch (error) {
-            console.warn(`Couldn't load the HPRC256 per-sample data of ${mainCatalogRow.LocusId}, so samples can't be selected:`, error)
+            console.warn(`Couldn't load the ${dataset.name} ${dataset.perSampleDataName} of ${mainCatalogRow.LocusId}, so samples can't be selected:`, error)
             return
         }
         if (state.mainCatalogRow !== mainCatalogRow || !locusData) return
+        if (locusData.intervals.every(intervalData => intervalData.samples.length === 0)) {
+            for (const controlsEl of listStratumControlsOfLocusPage(dataset)) {
+                turnOffHprc256StratumDropdowns(controlsEl,
+                    `The Population and Sex views need the ${dataset.name} ${dataset.perSampleDataName}, which is not available for this locus`)
+                // Draws the chart again with All, in case the page state asked for another population or sex
+                handleHprc256DropdownChange(controlsEl, mainCatalogRow)
+            }
+            return
+        }
         state.locusData = locusData
-        state.chartKindsTurnedOff = findHprc256ChartKindsWhoseCatalogValuesDifferFromPerSampleData(mainCatalogRow, locusData)
-        state.selectedSampleCodes = new Set(findHprc256SampleCodesOfIds(
-            splitHprc256SampleIdsText(GLOBAL_PAGE_STATE['hprc256_selected_sample_ids'])))
+        state.chartKindsTurnedOff = findChartKindsWhoseCatalogValuesDifferFromPerSampleData(dataset, mainCatalogRow, locusData)
+        state.selectedSampleCodes = new Set(findSampleCodesOfIds(
+            dataset, splitHprc256SampleIdsText(GLOBAL_PAGE_STATE[dataset.selectedSampleIdsPageStateKey])))
         state.isInitialized = true
 
-        renderHprc256SampleSelectionPanel()
-        // A click on a selectable Allele Sequences table row selects the samples that have that allele sequence, or
-        // clears the selection when they are exactly the selected samples. A click that ends a text selection (e.g. to
-        // copy a sequence) does nothing.
-        $(document).off('click.hprc256sampleselection').on('click.hprc256sampleselection',
+        renderSampleSelectionPanel(dataset)
+        // A click on a selectable Allele Sequences table row selects the samples that have that allele sequence, in the
+        // dataset whose allele sequences the table shows, or clears that selection when they are exactly its selected
+        // samples. A click that ends a text selection (e.g. to copy a sequence) does nothing.
+        $(document).off('click.sampleselection').on('click.sampleselection',
             '#decomposed-alleles-table-container tr.hprc256-selectable-allele-row', function() {
-                const intervalData = findHprc256IntervalDataOfAlleleSequencesTable(state.mainCatalogRow)
+                const {dataset: shownDataset, intervalData} = findShownDatasetAndIntervalDataOfAlleleSequencesTable()
                 if (window.getSelection().toString() || !intervalData) return
                 const rowId = parseInt(this.dataset.alleleSequenceRowId, 10)
-                selectClickedHprc256SamplesOrClearIfAlreadySelected(intervalData.samples
+                selectClickedSamplesOrClearIfAlreadySelected(shownDataset, intervalData.samples
                     .filter(sample => listHprc256SampleAlleleSequenceRowIds(sample).includes(rowId))
                     .map(sample => sample.code))
             })
-        for (const controlsEl of listHprc256StratumControlsOfLocusPage()) {
-            if (state.chartKindsTurnedOff.has(controlsEl.dataset.chartKind)) turnOffHprc256StratumDropdowns(controlsEl)
+        for (const controlsEl of listStratumControlsOfLocusPage(dataset)) {
+            if (state.chartKindsTurnedOff.has(controlsEl.dataset.chartKind)) {
+                turnOffHprc256StratumDropdowns(controlsEl,
+                    `The ${dataset.name} ${dataset.perSampleDataName} does not match this locus's catalog values for this chart`)
+            }
             // The chart was drawn before the per-sample data arrived, so it's drawn again with its sampleSelection
             handleHprc256DropdownChange(controlsEl, mainCatalogRow)
         }
-        applyHprc256SampleSelectionToAlleleSequencesTable()
+        applySampleSelectionsToAlleleSequencesTable()
     }
 
-    /** --------- END of utils for HPRC256 sample selection  ---------- */
+    /** --------- END of utils for HPRC256 and Asm305 sample selection  ---------- */
 </script>

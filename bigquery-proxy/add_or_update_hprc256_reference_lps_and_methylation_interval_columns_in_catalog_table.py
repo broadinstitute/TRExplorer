@@ -10,6 +10,8 @@ table.
 The regular way to get these columns is to rebuild the catalog table with `load_bigquery_main_table.py`, which computes
 them the same way. This script fills them in the live table instead, without a rebuild:
 
+  0. stops unless the file of HPRC256 reference allele trgt-lps values was built from the HPRC256 per-sample data file
+     (bigquery_loader_utils.check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data)
   1. reads every locus's HPRC256_NarrowestInterval and HPRC256_ModeAllele from the table
   2. computes HPRC256_ReferenceLPSRepeatCount from the reference genome and the trgt-lps values of the HPRC256
      reference alleles (bigquery_loader_utils.compute_hprc256_reference_lps_repeat_count)
@@ -37,7 +39,8 @@ import pyfaidx
 import tqdm
 from google.cloud import bigquery
 
-from bigquery_loader_utils import DATASET_ID, PROJECT_ID, compute_hprc256_reference_lps_repeat_count, \
+from bigquery_loader_utils import DATASET_ID, PROJECT_ID, \
+    check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data, compute_hprc256_reference_lps_repeat_count, \
     count_catalog_table_rows_with_a_value_in_each_column, count_staging_rows_with_a_value_in_each_column, \
     fill_catalog_table_columns, parse_all_samples_distribution_column, read_hprc256_reference_allele_trgt_lps_values, \
     read_website_table_id
@@ -47,6 +50,8 @@ DEFAULT_HPRC256_METHYLATION_STRATIFIED_TSV = \
     "../data-prep/hprc-lps/trgt-hprc.methylation.stratified.by_population.by_sex.256_samples.tsv.gz"
 DEFAULT_HPRC256_REFERENCE_ALLELE_TRGT_LPS_TSV = \
     "../data-prep/hprc-lps_2026-05-19/HPRC256_reference_allele_trgt_lps_values_that_differ_from_the_strict_lps.tsv.gz"
+DEFAULT_HPRC256_PER_SAMPLE_DATA_TSV = \
+    "../data-prep/hprc-lps_2026-05-19/HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz"
 
 
 def read_hprc256_loci_from_catalog_table(client, catalog_table):
@@ -82,11 +87,16 @@ def main():
                         help="the trgt-lps values of the HPRC256 reference alleles that differ from the largest number "
                              "of consecutive copies of the motif, from ../data-prep/hprc-lps/"
                              "compare_trgt_lps_values_to_lps_recomputed_from_HPRC256_allele_sequences.py")
+    parser.add_argument("--hprc256-per-sample-data-tsv", default=DEFAULT_HPRC256_PER_SAMPLE_DATA_TSV,
+                        help="the HPRC256 per-sample data file of the HPRC256 data in the catalog table. Not read: the "
+                             "script only checks that --hprc256-reference-allele-trgt-lps-tsv was built from it")
     parser.add_argument("--table-id", help="catalog table to fill (default: the one the website queries, i.e. the "
                                            "TABLE_ID in ../website/header_template.html)")
     parser.add_argument("--check-only", action="store_true",
                         help="Only report the counts that would be written and the reference LPS check")
     args = parser.parse_args()
+    check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data(
+        args.hprc256_reference_allele_trgt_lps_tsv, args.hprc256_per_sample_data_tsv)
 
     client = bigquery.Client(project=PROJECT_ID)
     table_id = args.table_id or read_website_table_id()

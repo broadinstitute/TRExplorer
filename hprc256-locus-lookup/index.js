@@ -4,17 +4,17 @@
  *
  * GET /?locusId=4-93448788-93448861-CCCTT
  * GET /?locusId=4-93448788-93448861-CCCTT&source=asm305
- *   200 {"locusId": "...", "sampleIdsInCodeOrder": [...256 ids], "intervals": [...], "errors": []}
+ *   200 {"locusId": "...", "sampleIdsInCodeOrder": [...256 or 305 ids], "intervals": [...], "errors": []}
  *   400 {"error": "..."} when locusId is missing or malformed, source is repeated or is neither
  *       hprc256 nor asm305, or the request has a body
  *   405 {"error": "..."} for any method other than GET and OPTIONS
  *
  * "source" chooses the table: hprc256 (the default when source is absent) is the HPRC256 per-sample
- * table, and asm305 is the table of allele sequences from 305 assembled genomes, whose responses
- * always have an empty "sampleIdsInCodeOrder". "intervals" holds the table rows of the locus,
- * narrowest interval first, and is empty when the table has none. "errors" lists any read of the
- * table that failed, in which case the response isn't cached. The body is gzipped when the request's
- * Accept-Encoding allows it.
+ * table, and asm305 is the table of allele sizes and allele sequences from 305 assembled genomes.
+ * "sampleIdsInCodeOrder" lists the table's 256 or 305 sample ids. "intervals" holds the table rows of
+ * the locus, narrowest interval first, and is empty when the table has none. "errors" lists any read
+ * of the table that failed, in which case the response isn't cached. The body is gzipped when the
+ * request's Accept-Encoding allows it.
  *
  * This is a plain node:http server, not a Functions Framework function, because the framework reads
  * and gunzips every request body before the function runs: a small gzipped POST could inflate to more
@@ -160,9 +160,8 @@ export const createLocusLookupServer = (tablesBySource) => createServer((req, re
 // Start the server only when this file is the program being run (`npm start`), not when the tests
 // import it.
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    // Created once per process, so each table's row index .tbi (and, for HPRC256, its header) is
-    // downloaded and parsed on the first request that reads that table and then reused by every later
-    // request.
+    // Created once per process, so each table's row index .tbi and header are downloaded and parsed on
+    // the first request that reads that table and then reused by every later request.
     const server = createLocusLookupServer({
         hprc256: createLocusTable(process.env, HPRC256_TABLE_SETTINGS),
         asm305: createLocusTable(process.env, ASM305_TABLE_SETTINGS),
