@@ -968,7 +968,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "HPRC256_AlleleHistogram",
-        "description": "Allele frequencies based on TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC). Allele sizes are each allele's longest pure segment (LPS): the largest number of consecutive exact copies of the catalog motif in the allele, counted with strict-lps.",
+        "description": "Allele frequencies based on TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC). Allele sizes are each allele's longest pure segment (LPS): the largest number of consecutive exact repeat copies of the catalog motif in the allele, counted using <a href='https://github.com/bw2/strict-lps' target='_blank'>strict-lps</a>.",
         "displayName": "HPRC256:LPS Allele Histogram",
         "allowExport": True,
         "group": GROUP_POLYMORPHISM_HPRC256,
