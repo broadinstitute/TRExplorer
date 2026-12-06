@@ -1339,7 +1339,8 @@ gtag('config', 'G-6R8FPBQRFH');
     const SUMMARY_STATS_COLUMNS = [
         { suffix: 'MinAllele', header: 'Min', format: formatIntOrDecimal, highlight: true },
         { suffix: 'Median', header: 'Median', format: formatIntOrDecimal, highlight: true },
-        { suffix: '99thPercentile', header: '99th %', format: formatIntOrDecimal, highlight: true },
+        // Rounded to a whole number of repeats
+        { suffix: '99thPercentile', header: '99th %', format: (v) => v == null ? '-' : Math.round(v).toLocaleString(), highlight: true },
         { suffix: 'MaxAllele', header: 'Max', format: formatIntOrDecimal, highlight: true },
         { suffix: 'ModeAllele', header: 'Mode', format: formatIntOrDecimal, highlight: true },
         { suffix: 'Stdev', header: 'Stdev', format: (v) => v?.toFixed(2) ?? '-', highlight: true },
