@@ -250,7 +250,7 @@ def test_switching_the_source_to_asm305_and_back(open_locus_page):
     section = wait_for_allele_sequences_section(page, events, HPRC256_SOURCE, EXAMPLE_LOCUS_ID)
     assert section["heading"] == "HPRC256 Allele Sequences"
     assert section["intervalLine"] == f"TRGT genotyped interval: {standalone_interval}"
-    assert section["controlLabels"] == ["Genotyped interval:", "Sequence display style:"]
+    assert section["controlLabels"] == ["Sequence display style:", "Genotyped interval:"]
     # The Source radio buttons are above the section's title
     assert section["sourceChoiceLabel"] == "Source:"
     assert section["isSourceChoiceAboveHeading"]

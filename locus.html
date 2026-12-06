@@ -7873,9 +7873,9 @@ gtag('config', 'G-6R8FPBQRFH');
         </div>`
     }
 
-    // The dropdowns above the table, in one row: when HPRC256 allele sequences are shown at a locus with multiple
-    // HPRC256 intervals, the interval selector; and the dropdown that toggles the sequence-column display mode. They use
-    // the same bold-label / default-select styling as the Population/Sex row in the polymorphism section so the controls
+    // The dropdowns above the table, in one row: the dropdown that toggles the sequence-column display mode; and, when
+    // HPRC256 allele sequences are shown at a locus with multiple HPRC256 intervals, the interval selector. They use the
+    // same bold-label / default-select styling as the Population/Sex row in the polymorphism section so the controls
     // look visually consistent.
     //
     // Args:
@@ -7900,8 +7900,8 @@ gtag('config', 'G-6R8FPBQRFH');
             ? `<label style="display: inline-flex; align-items: center;"><b>Genotyped interval:</b>&nbsp;&nbsp;<select class="hprc256-interval-select hprc256-interval-select-decomp">${intervalOptions}</select></label>`
             : ''
         return `<div style="margin-top: 0.5em; margin-bottom: 10px; display: flex; justify-content: flex-start; align-items: center; gap: 1em; flex-wrap: wrap;">
-            ${intervalHtml}
             <label style="display: inline-flex; align-items: center;"><b>Sequence display style:</b>&nbsp;&nbsp;<select id="decomposed-alleles-sequence-mode">${optsHtml}</select></label>
+            ${intervalHtml}
         </div>`
     }
 
@@ -8033,7 +8033,7 @@ gtag('config', 'G-6R8FPBQRFH');
                     ${intervalLineHtml}
                     ${renderAlleleSequencesSelectors(state.sequenceMode, source)}
                     <div style="color:#666; font-size:0.95em; margin-top:2px;">
-                        ${sourceSettings.describeUniqueAlleles(numUniqueAllelesCarriedByAtLeastOneHaplotype)}; <a href="https://github.com/Jong-hun-Park/trviz" target="_blank">TRViz</a> (<a href="https://doi.org/10.1093/bioadv/vbad058" target="_blank">Park <i>et al.</i> 2023</a>) then decomposed these alleles into the following motifs:
+                        ${sourceSettings.describeUniqueAlleles(numUniqueAllelesCarriedByAtLeastOneHaplotype)}; <a href="https://github.com/Jong-hun-Park/trviz" target="_blank">TRViz</a> (<a href="https://doi.org/10.1093/bioadv/vbad058" target="_blank">Park <i>et al.</i> 2023</a>) was used to decompose these alleles into the following motifs:
                     </div>
                 </div>
                 <div id="decomposed-alleles-legend" style="margin-bottom:12px;"></div>
