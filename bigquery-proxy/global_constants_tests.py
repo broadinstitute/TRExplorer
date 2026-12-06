@@ -3,7 +3,8 @@ import unittest
 from global_constants import MAIN_BIGQUERY_TABLE_COLUMNS, GROUP_ROWS_IN_COLUMN_DIALOGS, PLOT_AXIS_TYPE_CATEGORICAL, \
     PLOT_AXIS_TYPE_CATEGORICAL_OR_NUMERICAL, PLOT_AXIS_TYPE_NUMERICAL, find_problems_in_column_descriptions_shown_on_website, \
     get_plot_columns, ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_STDEV_RANK_COLUMN_NAMES, GROUP_POLYMORPHISM_ASM305, \
-    GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH, GROUP_POLYMORPHISM_HPRC256, GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH
+    GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH, GROUP_POLYMORPHISM_HPRC256, GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH, \
+    HPRC256_LPS_COLUMN_NAMES
 
 
 def column(description):
@@ -65,6 +66,23 @@ class Asm305AlleleSizeAndStdevRankColumnsTests(unittest.TestCase):
                                 if c.get("group") == hprc256_group and c["name"].split("_", 1)[1] in asm305_suffixes]
             self.assertEqual(len(asm305_suffixes), 27)
             self.assertEqual(asm305_suffixes, hprc256_suffixes)
+
+
+class Hprc256LpsColumnNamesTests(unittest.TestCase):
+
+    def test_they_are_28_hprc256_columns_in_the_order_of_the_table(self):
+        self.assertEqual(len(HPRC256_LPS_COLUMN_NAMES), 28)
+        self.assertEqual(HPRC256_LPS_COLUMN_NAMES, [c["name"] for c in MAIN_BIGQUERY_TABLE_COLUMNS
+                                                    if c["name"] in set(HPRC256_LPS_COLUMN_NAMES)])
+        self.assertEqual({c["group"] for c in MAIN_BIGQUERY_TABLE_COLUMNS if c["name"] in HPRC256_LPS_COLUMN_NAMES},
+                         {GROUP_POLYMORPHISM_HPRC256})
+
+    def test_they_are_the_allele_size_statistics_and_stdev_ranks_of_the_asm305_lps_box_then_the_reference_lps(self):
+        """The Asm305 LPS box has the 27 columns of build_allele_size_statistics_and_stdev_rank_columns."""
+        asm305_suffixes = [c["name"].split("_", 1)[1] for c in MAIN_BIGQUERY_TABLE_COLUMNS
+                           if c.get("group") == GROUP_POLYMORPHISM_ASM305]
+        self.assertEqual([c.split("_", 1)[1] for c in HPRC256_LPS_COLUMN_NAMES],
+                         asm305_suffixes + ["ReferenceLPSRepeatCount"])
 
 
 class GroupRowsInColumnDialogsTests(unittest.TestCase):

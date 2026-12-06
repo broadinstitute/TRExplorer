@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Run trgt-lps one chromosome at a time and concatenate the results.
 #
+# This made the trgt-lps table hprc-lps.unique_trids.txt.gz, which TRExplorer used until December 2026 and which is
+# still a download. TRExplorer's LPS table now comes from run_strict_lps_on_HPRC256_TRGT_vcf.sh.
+#
 # trgt-lps 0.11.0 aborts intermittently on a whole-genome run with a double-free inside
 # its rayon worker threads (macOS reports
 # ___BUG_IN_CLIENT_OF_LIBMALLOC_POINTER_BEING_FREED_WAS_NOT_ALLOCATED while dropping a

@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Rebuild the published HPRC256 TRGT VCF and LPS table so that variation clusters carry
-# their own TRIDs, fixing https://github.com/PacificBiosciences/trgt-lps/issues/5.
+# Rebuild the published HPRC256 TRGT VCF so that variation clusters carry their own TRIDs,
+# fixing https://github.com/PacificBiosciences/trgt-lps/issues/5, and compute TRExplorer's
+# LPS table from it with strict-lps.
 #
 #   1. rewrite_vc_trids_in_vcf.py  swaps TRID and STRUC on variation cluster records
 #      (TRID=VC:{chrom}:{start}-{end}, STRUC=<VC:{old trid}>), matching the v2.1 catalog.
 #   2. tabix indexes the rewritten VCF.
-#   3. run_trgt_lps_per_chromosome.sh re-derives the LPS table from it, so its TRIDs are
-#      unique by construction and no row needs to be paired back to a VCF record after the
-#      fact. That driver exists because a single whole-genome trgt-lps run aborts
-#      intermittently; see its header for details.
+#   3. run_strict_lps_on_HPRC256_TRGT_vcf.sh re-derives the LPS table from it, so its TRIDs
+#      are unique by construction and no row needs to be paired back to a VCF record after
+#      the fact. (Until December 2026 the table came from trgt-lps 0.11.0, through
+#      run_trgt_lps_per_chromosome.sh.)
 #
 # Nothing is re-genotyped: only the TRID and STRUC INFO fields change.
 
@@ -33,13 +34,13 @@ ls -l "$OUT_VCF"
 echo "=== $(date '+%H:%M:%S')  step 2/3: indexing ==="
 tabix -f -p vcf "$OUT_VCF"
 
-echo "=== $(date '+%H:%M:%S')  verifying the rewrite before the expensive step ==="
+echo "=== $(date '+%H:%M:%S')  verifying the rewrite before the LPS step ==="
 # Confirm on a few chromosomes that nothing but TRID and STRUC changed. set -e aborts here rather
-# than spending many hours re-deriving the LPS table from a VCF that is already wrong.
+# than re-deriving the LPS table from a VCF that is already wrong.
 python3 hprc-lps/verify_trid_rewrite.py \
     --original-vcf "$IN_VCF" --rewritten-vcf "$OUT_VCF" chr1 chr19 chrX chrM
 
-echo "=== $(date '+%H:%M:%S')  step 3/3: re-running trgt-lps, one chromosome at a time ==="
-bash hprc-lps/run_trgt_lps_per_chromosome.sh
+echo "=== $(date '+%H:%M:%S')  step 3/3: computing the LPS table with strict-lps ==="
+bash hprc-lps/run_strict_lps_on_HPRC256_TRGT_vcf.sh
 
 echo "=== $(date '+%H:%M:%S')  done ==="

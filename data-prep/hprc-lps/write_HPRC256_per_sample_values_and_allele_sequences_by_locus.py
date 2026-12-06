@@ -4,10 +4,10 @@ The TSV has one row per (LocusId, interval), where the interval is the span of t
 the LocusId. A LocusId genotyped both on its own and inside a variation cluster gets a row for each interval.
 
 Two files are written:
-1. The data file (--output-tsv, e.g. HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz): the header
-   lines as one gzip member, then each row, with its newline, as its own gzip member. Concatenated gzip members are
-   one valid gzip file, so gzcat and gzip.open read it as one TSV. Some rows are megabytes long (a variation cluster's
-   allele sequences repeat in the row of each of its LocusIds), so one row can be read without reading its
+1. The data file (--output-tsv, e.g. HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz): the
+   header lines as one gzip member, then each row, with its newline, as its own gzip member. Concatenated gzip members
+   are one valid gzip file, so gzcat and gzip.open read it as one TSV. Some rows are megabytes long (a variation
+   cluster's allele sequences repeat in the row of each of its LocusIds), so one row can be read without reading its
    neighbours.
 2. The row index (the data file's path with ".tsv.gz" replaced by ".row_offsets.tsv.gz"), bgzipped and indexed with
    tabix -p bed, with header lines
@@ -21,7 +21,7 @@ Data file header lines:
 
     ##HPRC256_sample_ids_in_code_order=HG00096,HG00097,...
     ##source_vcf=trgt-hprc.unique_trids.vcf.gz
-    ##source_lps_table=hprc-lps.unique_trids.txt.gz
+    ##source_lps_table=hprc-strict-lps.unique_trids.txt.gz
     ##source_trviz_parquet_shards=gs://.../shards.20260520_210653/
     ##per_sample_entry_fields=code|population|sex|lps|total_length|allele_sequence_row_ids|purity|methylation
     #chrom  start_0based  end_1based  LocusId  interval  vc  trid  per_sample_entries  unique_alleles
@@ -41,7 +41,7 @@ joined by "|":
     code
     population: AFR, AMR, EAS, EUR or SAS
     sex: XX (female) or XY (male)
-    lps: the sample's cell of the trgt-lps row that covers this LocusId in this record, verbatim, or empty when
+    lps: the sample's cell of the LPS table row that covers this LocusId in this record, verbatim, or empty when
         there is no such row. Its alleles are in genotype order, like allele_sequence_row_ids, so the two pair up by
         position.
     total_length: the allele lengths from FORMAT/AL in whole repeats of the LocusId's motif, in the order of
@@ -60,7 +60,12 @@ joined by "|":
         as "repeat_count/binned_value" exactly as that script writes a distribution key, joined by ",", in the
         order of FORMAT/AL (like total_length, not always the genotype order)
 
-Which LocusIds a record gets rows for: each LocusId that the record's trgt-lps rows cover (through the interval
+The LPS table (--input-lps-table) is the one run_strict_lps_on_HPRC256_TRGT_vcf.sh writes with strict-lps, in
+trgt-lps 0.11.0's format: columns trid and motif, then one column per sample, whose cells hold the LPS of each allele
+in genotype order. Until December 2026, TRExplorer used a data file made from the trgt-lps table instead
+(HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz).
+
+Which LocusIds a record gets rows for: each LocusId that the record's LPS table rows cover (through the interval
 metadata TSV, resolved by load_vcf_trid_metadata as the LPS converter resolves them) or that has a TRViz row. When two
 records give the same (LocusId, interval), the record with the smaller TRID (by plain string comparison) is kept.
 
@@ -154,7 +159,7 @@ def read_vcf_sample_ids(vcf_path):
 
 
 def read_lps_table_sample_ids(lps_table_path):
-    """Returns the sample ids in the header of a trgt-lps table (columns trid, motif, then one per sample)."""
+    """Returns the sample ids in the header of an LPS table (columns trid, motif, then one per sample)."""
     with gzip.open(lps_table_path, "rt") as f:
         header_fields = f.readline().strip().split("\t")
     if header_fields[:2] != ["trid", "motif"]:
@@ -180,7 +185,7 @@ def build_sample_table(vcf_sample_ids, lps_sample_ids, population_and_sex_by_sam
 
     Args:
         vcf_sample_ids (list): sample ids in the VCF header.
-        lps_sample_ids (list): sample ids in the trgt-lps table header.
+        lps_sample_ids (list): sample ids in the LPS table header.
         population_and_sex_by_sample_id (dict): sample_id -> (population, "male" or "female").
         expected_sample_count (int): the number of samples the inputs must have.
 
@@ -193,7 +198,7 @@ def build_sample_table(vcf_sample_ids, lps_sample_ids, population_and_sex_by_sam
             missing from the metadata or has an unexpected population or sex.
     """
     if len(set(vcf_sample_ids)) != len(vcf_sample_ids) or set(vcf_sample_ids) != set(lps_sample_ids):
-        raise ValueError("The VCF header and the trgt-lps table header list different sample ids")
+        raise ValueError("The VCF header and the LPS table header list different sample ids")
     if len(vcf_sample_ids) != expected_sample_count:
         raise ValueError(f"Expected {expected_sample_count} samples, found {len(vcf_sample_ids)}")
     if expected_sample_count > 256:
@@ -318,14 +323,14 @@ def read_locus_ids_in_variation_clusters_by_chromosome(interval_metadata_path, c
 
 
 def index_lps_rows_by_trid_and_motif(lps_path, metadata, multi_record_keys, counts):
-    """Returns {(trid, motif): byte offset of the line} for the rows of an uncompressed trgt-lps table.
+    """Returns {(trid, motif): byte offset of the line} for the rows of an uncompressed LPS table.
 
     Rows are kept or skipped by the LPS converter's rules: a row whose key matches more than one VCF record, or isn't
     in the interval metadata, is skipped; a second row for a key is skipped if it repeats the first exactly, and is
     an error otherwise.
 
     Args:
-        lps_path (Path): uncompressed trgt-lps table, starting with its header line.
+        lps_path (Path): uncompressed LPS table, starting with its header line.
         metadata (dict): (trid, motif) -> (interval, vc, [locus_id, ...]) from load_vcf_trid_metadata.
         multi_record_keys (set): the (trid, motif) keys load_vcf_trid_metadata found in more than one VCF record.
         counts (collections.Counter): skipped rows are counted here, by reason.
@@ -368,7 +373,7 @@ def index_lps_rows_by_trid_and_motif(lps_path, metadata, multi_record_keys, coun
 
 
 def read_lps_cells_in_code_order(lps_file, line_offset, lps_column_of_each_sample):
-    """Returns the cells of the trgt-lps row at line_offset, one per sample in code order."""
+    """Returns the cells of the LPS table row at line_offset, one per sample in code order."""
     lps_file.seek(line_offset)
     fields = lps_file.readline().decode().strip().split("\t")
     return [fields[column] for column in lps_column_of_each_sample]
@@ -557,7 +562,7 @@ def group_records_by_position(joined_records):
 
 
 def find_lps_rows_of_record(record, metadata, lps_row_offsets):
-    """Returns {locus_id: byte offset of its trgt-lps row} for the LocusIds that have an LPS row in this record.
+    """Returns {locus_id: byte offset of its LPS table row} for the LocusIds that have an LPS row in this record.
 
     The LPS row for (TRID, motif) covers the LocusIds that the interval metadata lists for that key.
 
@@ -674,7 +679,7 @@ def build_rows_for_record(record, locus_ids, lps_cells_by_locus_id, locus_ids_wi
     Args:
         record (dict): a parsed VCF record (see parse_vcf_record_line).
         locus_ids (list): the LocusIds to write rows for, in order.
-        lps_cells_by_locus_id (dict): locus_id -> its trgt-lps row's cells in code order, for the LocusIds that have
+        lps_cells_by_locus_id (dict): locus_id -> its LPS table row's cells in code order, for the LocusIds that have
             an LPS row in this record.
         locus_ids_with_total_length (set): the LocusIds whose total_length fields are filled in. The others get an
             empty total_length for every sample.
@@ -753,8 +758,8 @@ def build_rows_for_records_at_one_position(group, metadata, lps_row_offsets, lps
         group (list): (record, allele_data_by_locus_id) pairs from join_vcf_records_with_trviz_rows.
         metadata (dict): (trid, motif) -> (interval, vc, [locus_id, ...]) from load_vcf_trid_metadata.
         lps_row_offsets (dict): (trid, motif) -> byte offset of the row in lps_file.
-        lps_file (file): the chromosome's uncompressed trgt-lps table, opened in binary mode.
-        lps_column_of_each_sample (list): for each sample in code order, its column in the trgt-lps table.
+        lps_file (file): the chromosome's uncompressed LPS table, opened in binary mode.
+        lps_column_of_each_sample (list): for each sample in code order, its column in the LPS table.
         locus_ids_in_variation_clusters (set): the LocusIds of this chromosome that a variation cluster record of the
             interval metadata covers.
         samples (list): (code, sample_id, population, sex chromosomes) tuples in code order.
@@ -825,7 +830,7 @@ def write_rows_of_chromosome_to_gzip_members(chrom, vcf_path, lps_path, interval
     Args:
         chrom (str): chromosome without "chr".
         vcf_path (Path): the bgzipped, tabix-indexed TRGT VCF.
-        lps_path (Path): this chromosome's rows of the trgt-lps table, uncompressed, starting with the header line.
+        lps_path (Path): this chromosome's rows of the LPS table, uncompressed, starting with the header line.
             Deleted at the end.
         interval_metadata_path (Path): this chromosome's rows of the interval metadata TSV, starting with its header.
             Deleted once loaded.
@@ -849,7 +854,7 @@ def write_rows_of_chromosome_to_gzip_members(chrom, vcf_path, lps_path, interval
     keys_without_lps_row = [key for key in metadata if key not in lps_row_offsets]
     if keys_without_lps_row:
         raise ValueError(f"{len(keys_without_lps_row):,d} (trid, motif) keys of the interval metadata on chromosome "
-                         f"{chrom} have no trgt-lps row, e.g. {keys_without_lps_row[:3]}; the inputs are out of sync")
+                         f"{chrom} have no LPS table row, e.g. {keys_without_lps_row[:3]}; the inputs are out of sync")
 
     with open(lps_path, "rb") as lps_file:
         lps_sample_ids = lps_file.readline().decode().strip().split("\t")[2:]
@@ -1023,7 +1028,7 @@ def write_per_sample_tsv(input_vcf, input_lps_table, input_interval_metadata_tsv
 
     Args:
         input_vcf (str or Path): the bgzipped, tabix-indexed unique-TRID TRGT VCF.
-        input_lps_table (str or Path): the gzipped trgt-lps table made from that VCF.
+        input_lps_table (str or Path): the gzipped LPS table made from that VCF.
         input_interval_metadata_tsv (str or Path): the gzipped (trid, locus_id, motif, interval, vc) TSV of that VCF.
         sample_metadata_tsv (str or Path): TSV with SampleId, Population and Sex columns.
         trviz_parquet_shards_dir (str or Path): directory holding the TRViz shard_<first>_<last>.parquet files.
@@ -1108,7 +1113,7 @@ def print_counts(counts_by_chrom, chromosomes, lps_rows_with_unparseable_trid, m
         counts = counts_by_chrom[chrom]
         print(f"Chromosome {chrom}: " + ", ".join(f"{name} {counts.get(name, 0):,d}" for name in count_names)
               + f", peak memory {counts['peak_memory_bytes'] / 2**20:,.0f} MiB, {counts['seconds']:,d} seconds")
-    print("Totals (the lps_rows_skipped counts cover each processed chromosome's whole trgt-lps table):")
+    print("Totals (the lps_rows_skipped counts cover each processed chromosome's whole LPS table):")
     for name in count_names:
         print(f"  {name}: {sum(counts_by_chrom[chrom].get(name, 0) for chrom in chromosomes):,d}")
     print(f"  lps_rows_skipped_because_their_trid_does_not_parse: {lps_rows_with_unparseable_trid:,d}")
@@ -1120,8 +1125,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--input-vcf", type=Path, default=DEFAULT_INPUT_DIR / "trgt-hprc.unique_trids.vcf.gz",
                         help="Bgzipped, tabix-indexed unique-TRID TRGT VCF")
-    parser.add_argument("--input-lps-table", type=Path, default=DEFAULT_INPUT_DIR / "hprc-lps.unique_trids.txt.gz",
-                        help="Gzipped trgt-lps table made from --input-vcf")
+    parser.add_argument("--input-lps-table", type=Path,
+                        default=DEFAULT_INPUT_DIR / "hprc-strict-lps.unique_trids.txt.gz",
+                        help="Gzipped LPS table made from --input-vcf by run_strict_lps_on_HPRC256_TRGT_vcf.sh")
     parser.add_argument("--input-interval-metadata-tsv", type=Path,
                         default=DEFAULT_INPUT_DIR / "trgt-hprc.unique_trids.interval_metadata.tsv.gz",
                         help="Gzipped (trid, locus_id, motif, interval, vc) TSV of --input-vcf")
@@ -1131,7 +1137,8 @@ def main():
                         default=DEFAULT_INPUT_DIR / "trviz_decomposed_alleles_shards.20260520_210653",
                         help=f"Directory holding a copy of the TRViz parquet shards in {TRVIZ_PARQUET_SHARDS_URL}")
     parser.add_argument("--output-tsv", type=Path,
-                        default=DEFAULT_INPUT_DIR / "HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz",
+                        default=DEFAULT_INPUT_DIR / (
+                            "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz"),
                         help="The data file path, ending with .tsv.gz. The row index is written next to it, with "
                              ".tsv.gz replaced by .row_offsets.tsv.gz, and its tabix index next to that")
     parser.add_argument("--chromosomes", help="Comma-separated chromosomes to process, e.g. 21,X. Default: all "

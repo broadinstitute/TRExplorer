@@ -2,7 +2,8 @@
 # Regenerate the per-(LocusId, Interval, VC) LPS, purity and methylation tables that
 # load_bigquery_main_table.py reads and that the HPRC256 per-sample data check can compare
 # with (generate_total_allele_length_tables.sh makes the total-length ones), starting from
-# the merged TRGT multisample VCF + the pre-computed trgt-lps wide-format TSV.
+# the merged TRGT multisample VCF + the pre-computed LPS table in trgt-lps's wide format,
+# which hprc-lps/run_strict_lps_on_HPRC256_TRGT_vcf.sh makes with strict-lps.
 #
 # Pipeline:
 #   1. str_analysis.extract_trid_metadata_from_TRGT_vcf
@@ -39,13 +40,14 @@ BATCH_DIR=hprc-lps_2026-05-19
 LEGACY_DIR=hprc-lps
 META=$BATCH_DIR/1kGP_metadata.tsv
 # The unique-TRID pair produced by hprc-lps/regenerate_unique_trid_vcf_and_lps.sh, NOT the
-# original trgt-hprc.vcf.gz / hprc-lps.txt.gz. In the originals a variation cluster carries
+# original trgt-hprc.vcf.gz / hprc-lps.txt.gz. (Until December 2026 the LPS table was the
+# trgt-lps one, hprc-lps.unique_trids.txt.gz.) In the originals a variation cluster carries
 # the TRID of a repeat it contains, so the two collide on the (trid, motif) key that step 4
 # joins on and their allele sizes get written under each other's interval. See
 # https://github.com/PacificBiosciences/trgt-lps/issues/5. Step 4 now refuses to run on an
 # ambiguous key rather than pairing by stream order, so pointing these back at the originals
 # fails loudly instead of silently corrupting the tables.
-LPS_TABLE=$BATCH_DIR/hprc-lps.unique_trids.txt.gz
+LPS_TABLE=$BATCH_DIR/hprc-strict-lps.unique_trids.txt.gz
 VCF=$BATCH_DIR/trgt-hprc.unique_trids.vcf.gz
 INTERVAL_TSV=$BATCH_DIR/trgt-hprc.unique_trids.interval_metadata.tsv.gz
 

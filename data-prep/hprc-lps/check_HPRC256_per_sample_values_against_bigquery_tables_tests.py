@@ -45,7 +45,7 @@ VCF_SAMPLE_IDS = ["NA002", "HG002", "NA001", "HG001"]
 
 VCF_FORMAT = "GT:AL:AP:AM"
 
-# Synthetic TRGT records, in VCF order. samples: sample id -> "GT:AL:AP:AM". lps: sample id -> trgt-lps cell.
+# Synthetic TRGT records, in VCF order. samples: sample id -> "GT:AL:AP:AM". lps: sample id -> LPS table cell.
 RECORDS = [
     # An isolated repeat with a diploid, a homozygous, a no-call and a partial genotype
     dict(chrom="1", pos=100, end=112, trid="1-100-112-AT", motif="AT", struc="<TR:1-100-112-AT>",

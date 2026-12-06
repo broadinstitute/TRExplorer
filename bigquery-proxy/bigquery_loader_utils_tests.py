@@ -5,17 +5,18 @@ import tempfile
 import unittest
 
 from bigquery_loader_utils import build_fill_sql, build_staging_rows, \
-    check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data, compute_hprc256_reference_lps_repeat_count, \
-    compute_interval_span, compute_reference_lps_repeat_count_in_interval, describe_hprc256_per_sample_data_tsv, \
-    read_hprc256_reference_allele_trgt_lps_values, \
+    compute_hprc256_reference_lps_repeat_count_by_locus, compute_interval_span, \
+    compute_reference_lps_repeat_count_in_interval, get_allele_size_statistics_and_stdev_rank_column_values, \
     get_catalog_column_schema_fields, get_garg_2019_and_2020_column_values, get_tanudisastro_2024_column_values, \
-    get_zhang_2025_column_values, parse_all_samples_distribution_column, parse_asm305_motif_frequencies_tsv, \
-    convert_asm305_allele_size_values, parse_asm305_allele_size_histograms_and_statistics_tsv, \
-    parse_hprc256_motif_frequencies_tsv, read_staging_rows_from_annotated_catalog_field, ASM305_STDEV_COLUMN_NAMES, \
-    format_asm305_stdev_rank_values_text, rank_asm305_stdev_values_among_loci_with_the_same_motif
+    get_zhang_2025_column_values, parse_all_samples_distribution_column, parse_allele_histograms_from_tsv, \
+    parse_asm305_motif_frequencies_tsv, convert_asm305_allele_size_values, \
+    parse_asm305_allele_size_histograms_and_statistics_tsv, parse_hprc256_motif_frequencies_tsv, \
+    read_staging_rows_from_annotated_catalog_field, ASM305_STDEV_COLUMN_NAMES, format_asm305_stdev_rank_values_text, \
+    rank_asm305_stdev_values_among_loci_with_the_same_motif
 from global_constants import ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, \
-    ASM305_STDEV_RANK_COLUMN_NAMES, GARG_2019_AND_2020_COLUMN_NAMES, HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, \
-    TANUDISASTRO_2024_COLUMN_NAMES, ZHANG_2025_COLUMN_NAMES
+    ASM305_STDEV_RANK_COLUMN_NAMES, GARG_2019_AND_2020_COLUMN_NAMES, HPRC256_LPS_COLUMN_NAMES, \
+    HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS, TANUDISASTRO_2024_COLUMN_NAMES, \
+    ZHANG_2025_COLUMN_NAMES
 
 
 class ComputeReferenceLpsRepeatCountInIntervalTests(unittest.TestCase):
@@ -25,61 +26,136 @@ class ComputeReferenceLpsRepeatCountInIntervalTests(unittest.TestCase):
         self.assertEqual(compute_reference_lps_repeat_count_in_interval(chrom_sequence, "1:4-14", "AC"), 5)
         self.assertEqual(compute_reference_lps_repeat_count_in_interval(chrom_sequence, "1:4-10", "AC"), 3)
 
+    def test_counts_only_consecutive_exact_copies(self):
+        # 10 copies, a copy with a missing base, then 3 copies: the runs are not joined
+        chrom_sequence = "NNNN" + "CCCTT" * 10 + "CCTT" + "CCCTT" * 3
+        self.assertEqual(compute_reference_lps_repeat_count_in_interval(chrom_sequence, "1:4-71", "CCCTT"), 10)
 
-class ComputeHprc256ReferenceLpsRepeatCountTests(unittest.TestCase):
 
-    CHROM_SEQUENCE = "NNNN" + "CCCTT" * 10 + "CCTT" + "CCCTT" * 3
+class ComputeHprc256ReferenceLpsRepeatCountByLocusTests(unittest.TestCase):
 
-    def test_uses_the_trgt_lps_value_of_the_reference_allele_at_the_interval(self):
-        trgt_lps_values = {("1-4-71-CCCTT", "1:4-71"): 13}
-        self.assertEqual(compute_hprc256_reference_lps_repeat_count(
-            self.CHROM_SEQUENCE, "1:4-71", "1-4-71-CCCTT", trgt_lps_values), 13)
-
-    def test_counts_consecutive_copies_where_there_is_no_trgt_lps_value(self):
-        # Another interval of the same LocusId, and a LocusId with no value
-        trgt_lps_values = {("1-4-71-CCCTT", "1:0-71"): 13}
-        self.assertEqual(compute_hprc256_reference_lps_repeat_count(
-            self.CHROM_SEQUENCE, "1:4-71", "1-4-71-CCCTT", trgt_lps_values), 10)
-        self.assertEqual(compute_hprc256_reference_lps_repeat_count(self.CHROM_SEQUENCE, "1:4-71", "1-4-71-CCCTT", {}), 10)
-
-    @staticmethod
-    def write_reference_allele_trgt_lps_tsv(tsv_path, source_lines):
-        with gzip.open(tsv_path, "wt") as tsv_file:
-            tsv_file.write("".join(f"{line}\n" for line in source_lines)
-                           + "LocusId\tinterval\treference_allele_strict_lps\treference_allele_trgt_lps\n"
-                           "4-93448788-93448861-CCCTT\t4:93448788-93448861\t14\t13\n")
-
-    def test_read_trgt_lps_values(self):
+    def test_counts_each_locus_in_its_interval_of_its_chromosome(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            tsv_path = os.path.join(temp_dir, "reference_allele_trgt_lps_values.tsv.gz")
-            self.write_reference_allele_trgt_lps_tsv(
-                tsv_path, ["##source_per_sample_data_tsv_name=per_sample.tsv.gz", "##source_per_sample_data_tsv_size_in_bytes=5"])
-            self.assertEqual(read_hprc256_reference_allele_trgt_lps_values(tsv_path),
-                             {("4-93448788-93448861-CCCTT", "4:93448788-93448861"): 13})
+            reference_fasta = os.path.join(temp_dir, "reference.fa")
+            with open(reference_fasta, "w") as fasta_file:
+                # The reference genome writes repeats in lowercase
+                fasta_file.write(">chr1\nNNNN" + "cag" * 6 + "NNNN\n>chrX\nNN" + "AT" * 3 + "GG" + "AT" * 5 + "\n")
+            self.assertEqual(compute_hprc256_reference_lps_repeat_count_by_locus({
+                "1-4-22-CAG": "1:4-22",
+                # The narrowest interval can be wider than the LocusId, e.g. a variation cluster's
+                "X-10-20-AT": "X:2-20",
+                "X-2-8-AT": "X:2-8",
+            }, reference_fasta), {"1-4-22-CAG": 6, "X-10-20-AT": 5, "X-2-8-AT": 3})
 
-    def test_check_passes_for_a_tsv_built_from_the_per_sample_data_file(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            per_sample_data_tsv = os.path.join(temp_dir, "per_sample.tsv.gz")
-            with open(per_sample_data_tsv, "w") as per_sample_data_file:
-                per_sample_data_file.write("12345")
-            tsv_path = os.path.join(temp_dir, "reference_allele_trgt_lps_values.tsv.gz")
-            self.write_reference_allele_trgt_lps_tsv(tsv_path, describe_hprc256_per_sample_data_tsv(per_sample_data_tsv))
-            self.assertEqual(describe_hprc256_per_sample_data_tsv(per_sample_data_tsv), [
-                "##source_per_sample_data_tsv_name=per_sample.tsv.gz", "##source_per_sample_data_tsv_size_in_bytes=5"])
-            check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data(tsv_path, per_sample_data_tsv)
 
-    def test_check_stops_for_a_tsv_built_from_other_per_sample_data(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            per_sample_data_tsv = os.path.join(temp_dir, "per_sample.tsv.gz")
-            with open(per_sample_data_tsv, "w") as per_sample_data_file:
-                per_sample_data_file.write("12345")
-            tsv_path = os.path.join(temp_dir, "reference_allele_trgt_lps_values.tsv.gz")
-            # Written from a per-sample data file of another size, and from one that the TSV doesn't name
-            for source_lines in (["##source_per_sample_data_tsv_name=per_sample.tsv.gz",
-                                  "##source_per_sample_data_tsv_size_in_bytes=4"], []):
-                self.write_reference_allele_trgt_lps_tsv(tsv_path, source_lines)
-                with self.assertRaises(SystemExit):
-                    check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data(tsv_path, per_sample_data_tsv)
+# The header of the per-locus HPRC256 LPS TSV that convert_multisample_LPS_table_to_allele_frequency_histograms.py
+# writes without stratification
+HPRC256_PER_LOCUS_TSV_HEADER = [
+    "LocusId", "Motif", "Interval", "VC", "TRID", "AlleleSizeHistogram", "BiallelicHistogram", "Min", "Mode", "Mean",
+    "Stdev", "Median", "99thPercentile", "Max", "ShortAllele99thPercentile", "ShortAlleleMax",
+    "HemiAllele99thPercentile", "HemiAlleleMax", "UniqueAlleleLengths", "NumCalledAlleles", "ShortAlleleMin",
+    "ShortAlleleMode", "ShortAlleleStdev", "ShortAlleleMedian", "ShortAlleleNumCalledAlleles", "HemiAlleleMin",
+    "HemiAlleleMode", "HemiAlleleStdev", "HemiAlleleMedian", "HemiAlleleNumCalledAlleles"]
+
+# The TYMS row of the strict-lps per-locus TSV (2026-12-05)
+TYMS_PER_LOCUS_TSV_ROW = [
+    "18-666891-667632-GATGGT", "GATGGT", "18:666891-667632", "", "18-666891-667632-GATGGT",
+    "4x:2,5x:25,6x:197,7x:153,8x:75,9x:48,10x:7,11x:5",
+    "4/6:1,4/8:1,5/5:1,5/6:12,5/7:5,5/8:5,5/9:1,6/6:33,6/7:66,6/8:28,6/9:17,6/10:5,6/11:2,7/7:20,7/8:24,7/9:16,7/10:1,"
+    "7/11:1,8/8:4,8/9:8,8/10:1,9/9:2,9/11:2",
+    "4", "6", "6.92", "1.19", "7", "10", "11", "9", "9", "", "", "8", "512", "4", "6", "0.79", "6", "256",
+    "", "", "", "", ""]
+
+
+class ParseAlleleHistogramsFromTsvTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def write_tsv(self, rows):
+        path = os.path.join(self.temp_dir.name, "per_locus.tsv.gz")
+        with gzip.open(path, "wt") as f:
+            f.write("\n".join("\t".join(row) for row in [HPRC256_PER_LOCUS_TSV_HEADER] + rows) + "\n")
+        return path
+
+    def test_keeps_each_locus_at_its_narrowest_interval_and_ranks_stdev_among_loci_with_the_same_motif(self):
+        tyms_in_a_wider_interval = list(TYMS_PER_LOCUS_TSV_ROW)
+        tyms_in_a_wider_interval[2:5] = ["18:666800-667700", "18:666800-667700", "VC:18:666800-667700"]
+        tyms_in_a_wider_interval[10] = "3.16"
+        # A chrX locus whose motif is a rotation of TYMS's, with a smaller standard deviation and male-only statistics
+        chrx_locus = ["X-100-130-ATGGTG", "ATGGTG", "X:100-130", "", "X-100-130-ATGGTG", "5x:300", "", "5", "5", "5.0",
+                      "0.5", "5", "5", "5", "5", "5", "5", "5", "1", "300", "5", "5", "0.0", "5", "128", "5", "5",
+                      "0.0", "5", "44"]
+        lookup = parse_allele_histograms_from_tsv(
+            self.write_tsv([tyms_in_a_wider_interval, TYMS_PER_LOCUS_TSV_ROW, chrx_locus]), "HPRC256")
+
+        self.assertEqual(set(lookup), {"18-666891-667632-GATGGT", "X-100-130-ATGGTG"})
+        tyms = lookup["18-666891-667632-GATGGT"]
+        self.assertEqual(tyms["narrowest_interval"], "18:666891-667632")
+        self.assertEqual(tyms["num_intervals_that_include_this_locus_id"], 2)
+        self.assertEqual((tyms["min_allele"], tyms["mode_allele"], tyms["stdev"], tyms["median"], tyms["max_allele"]),
+                         (4, 6, 1.19, 7.0, 11))
+        # Ranked by the narrowest interval's standard deviation (1.19, not 3.16) among the 2 loci with this motif
+        self.assertEqual((tyms["stdev_rank_by_motif"], tyms["stdev_rank_total_number_by_motif"],
+                          tyms["stdev_rank_percentile"]), (1, 2, 1.0))
+        self.assertEqual(lookup["X-100-130-ATGGTG"]["stdev_rank_by_motif"], 2)
+        self.assertNotIn("hemi_allele_statistics", tyms)
+        self.assertIn("hemi_allele_statistics", lookup["X-100-130-ATGGTG"])
+        self.assertNotIn("biallelic_histogram", lookup["X-100-130-ATGGTG"])
+
+
+class GetAlleleSizeStatisticsAndStdevRankColumnValuesTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        path = os.path.join(self.temp_dir.name, "per_locus.tsv.gz")
+        with gzip.open(path, "wt") as f:
+            f.write("\t".join(HPRC256_PER_LOCUS_TSV_HEADER) + "\n" + "\t".join(TYMS_PER_LOCUS_TSV_ROW) + "\n")
+        self.tyms_lookup_record = parse_allele_histograms_from_tsv(path, "HPRC256")["18-666891-667632-GATGGT"]
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_returns_the_27_hprc256_lps_columns_other_than_the_reference_lps(self):
+        column_values = get_allele_size_statistics_and_stdev_rank_column_values(self.tyms_lookup_record, "HPRC256_")
+        self.assertEqual(set(column_values) | {"HPRC256_ReferenceLPSRepeatCount"}, set(HPRC256_LPS_COLUMN_NAMES))
+        self.assertEqual(len(column_values), 27)
+
+    def test_values_have_the_declared_types_with_none_where_there_is_no_value(self):
+        column_values = get_allele_size_statistics_and_stdev_rank_column_values(self.tyms_lookup_record, "HPRC256_")
+        self.assertEqual(column_values["HPRC256_AlleleHistogram"], "4x:2,5x:25,6x:197,7x:153,8x:75,9x:48,10x:7,11x:5")
+        self.assertEqual({c: column_values[c] for c in [
+            "HPRC256_MinAllele", "HPRC256_ModeAllele", "HPRC256_Stdev", "HPRC256_Median", "HPRC256_99thPercentile",
+            "HPRC256_MaxAllele", "HPRC256_ShortAllele99thPercentile", "HPRC256_ShortAlleleMax", "HPRC256_ShortAlleleMin",
+            "HPRC256_ShortAlleleStdev", "HPRC256_ShortAlleleNumCalledAlleles", "HPRC256_UniqueAlleleLengths",
+            "HPRC256_NumCalledAlleles", "HPRC256_StdevRankByMotif", "HPRC256_StdevRankTotalNumberByMotif",
+            "HPRC256_StdevRankPercentile"]}, {
+            "HPRC256_MinAllele": 4, "HPRC256_ModeAllele": 6, "HPRC256_Stdev": 1.19, "HPRC256_Median": 7.0,
+            "HPRC256_99thPercentile": 10.0, "HPRC256_MaxAllele": 11, "HPRC256_ShortAllele99thPercentile": 9.0,
+            "HPRC256_ShortAlleleMax": 9, "HPRC256_ShortAlleleMin": 4, "HPRC256_ShortAlleleStdev": 0.79,
+            "HPRC256_ShortAlleleNumCalledAlleles": 256, "HPRC256_UniqueAlleleLengths": 8,
+            "HPRC256_NumCalledAlleles": 512, "HPRC256_StdevRankByMotif": 1, "HPRC256_StdevRankTotalNumberByMotif": 1,
+            "HPRC256_StdevRankPercentile": 1.0})
+        python_type_by_bigquery_type = {"STRING": str, "INTEGER": int, "FLOAT": float}
+        column_types = {c["name"]: python_type_by_bigquery_type[c["type"]] for c in MAIN_BIGQUERY_TABLE_COLUMNS}
+        for column_name, value in column_values.items():
+            if column_name.startswith("HPRC256_HemiAllele"):
+                self.assertIsNone(value, column_name)
+            else:
+                self.assertIs(type(value), column_types[column_name], column_name)
+
+    def test_uses_the_dataset_prefix_and_converts_integers_that_pandas_wrote_as_floats(self):
+        lookup_record = dict(self.tyms_lookup_record, short_allele_statistics="4.0\t6.0\t0.79\t6.0\t9.0\t9.0\t256.0")
+        del lookup_record["biallelic_histogram"]
+        column_values = get_allele_size_statistics_and_stdev_rank_column_values(lookup_record, "TenK10K_")
+        self.assertTrue(all(column_name.startswith("TenK10K_") for column_name in column_values))
+        self.assertIsNone(column_values["TenK10K_BiallelicHistogram"])
+        self.assertEqual((column_values["TenK10K_ShortAlleleMin"], column_values["TenK10K_ShortAlleleMax"],
+                          column_values["TenK10K_ShortAlleleNumCalledAlleles"]), (4, 9, 256))
+        self.assertIs(type(column_values["TenK10K_ShortAlleleMin"]), int)
 
 
 class ComputeIntervalSpanTests(unittest.TestCase):

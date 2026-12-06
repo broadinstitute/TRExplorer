@@ -968,7 +968,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "HPRC256_AlleleHistogram",
-        "description": "Allele frequencies based on TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC). Allele sizes computed using the longest pure segment (LPS), as TRGT-LPS v0.11.0 measures it (see the FAQ for how that differs from the largest number of consecutive copies of the motif).",
+        "description": "Allele frequencies based on TRGT calls in 256 PacBio HiFi samples from the Human Pan-genome Reference Consortium (HPRC). Allele sizes are each allele's longest pure segment (LPS): the largest number of consecutive exact copies of the catalog motif in the allele, counted with strict-lps.",
         "displayName": "HPRC256:LPS Allele Histogram",
         "allowExport": True,
         "group": GROUP_POLYMORPHISM_HPRC256,
@@ -1143,7 +1143,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "INTEGER",
         "name": "HPRC256_ReferenceLPSRepeatCount",
-        "description": "Longest pure segment (LPS) of the motif in the hg38 reference allele of HPRC256_NarrowestInterval, as TRGT-LPS measures it: the TRGT-LPS value of the HPRC256 samples that carry the reference allele there, or, where none do, the largest number of consecutive copies of the motif in the reference sequence (TRGT-LPS gives that number for about 98% of reference alleles). This is where the HPRC256:LPS allele histograms mark the reference allele.",
+        "description": "Longest pure segment (LPS) of the motif in the hg38 reference allele of HPRC256_NarrowestInterval, counted the same way as the HPRC256 alleles: the largest number of consecutive exact copies of the motif. This is where the HPRC256:LPS allele histograms mark the reference allele.",
         "displayName": "HPRC256:LPS Reference Repeat Count",
         "allowExport": True,
         "group": GROUP_POLYMORPHISM_HPRC256,
@@ -1873,6 +1873,21 @@ ASM305_ALLELE_SIZE_COLUMN_NAMES = [
 # fills in an existing table
 HPRC256_REFERENCE_LPS_AND_METHYLATION_INTERVAL_COLUMN_NAMES = [
     "HPRC256_ReferenceLPSRepeatCount", "HPRC256_MethylationInterval"]
+
+# The HPRC256 longest pure segment (LPS) columns that load_bigquery_main_table.py loads from the per-locus HPRC256 LPS
+# TSV and add_or_update_hprc256_lps_columns_in_catalog_table.py fills in an existing table: the 27 allele size
+# statistics and standard deviation rank columns (those of build_allele_size_statistics_and_stdev_rank_columns, in
+# their order), then the reference allele's LPS
+HPRC256_LPS_COLUMN_NAMES = [
+    "HPRC256_AlleleHistogram", "HPRC256_BiallelicHistogram", "HPRC256_MinAllele", "HPRC256_ModeAllele",
+    "HPRC256_Stdev", "HPRC256_Median", "HPRC256_99thPercentile", "HPRC256_MaxAllele",
+    "HPRC256_ShortAllele99thPercentile", "HPRC256_ShortAlleleMax", "HPRC256_HemiAllele99thPercentile",
+    "HPRC256_HemiAlleleMax", "HPRC256_ShortAlleleMin", "HPRC256_ShortAlleleMode", "HPRC256_ShortAlleleStdev",
+    "HPRC256_ShortAlleleMedian", "HPRC256_ShortAlleleNumCalledAlleles", "HPRC256_HemiAlleleMin",
+    "HPRC256_HemiAlleleMode", "HPRC256_HemiAlleleStdev", "HPRC256_HemiAlleleMedian",
+    "HPRC256_HemiAlleleNumCalledAlleles", "HPRC256_UniqueAlleleLengths", "HPRC256_NumCalledAlleles",
+    "HPRC256_StdevRankByMotif", "HPRC256_StdevRankTotalNumberByMotif", "HPRC256_StdevRankPercentile",
+    "HPRC256_ReferenceLPSRepeatCount"]
 
 
 # The schemas below are those of the HPRC256 BigQuery tables the locus page read until 2026-12-03. The page now reads

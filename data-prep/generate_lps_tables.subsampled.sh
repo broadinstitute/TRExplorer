@@ -13,7 +13,7 @@ META=hprc-lps_2026-05-19/1kGP_metadata.tsv
 # cluster the TRID of a repeat it contains, which the convert script now rejects rather
 # than pairing by stream order, so pointing these back at them aborts every run below.
 # See https://github.com/PacificBiosciences/trgt-lps/issues/5.
-LPS_TABLE=hprc-lps_2026-05-19/hprc-lps.unique_trids.txt.gz
+LPS_TABLE=hprc-lps_2026-05-19/hprc-strict-lps.unique_trids.txt.gz
 VCF=hprc-lps_2026-05-19/trgt-hprc.unique_trids.vcf.gz
 INTERVAL_TSV=hprc-lps_2026-05-19/trgt-hprc.unique_trids.interval_metadata.tsv.gz
 

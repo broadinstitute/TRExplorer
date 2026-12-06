@@ -8,9 +8,11 @@ write_HPRC256_per_sample_values_and_allele_sequences_by_locus.py. For each of it
 that each reference TSV below holds for the same (LocusId, Interval), with the functions that wrote the reference TSV,
 and compares every column the reference TSV has:
 
-    lps           hprc-lps.unique_trids.per_locus_and_motif.by_population.by_sex.256_samples.tsv.gz, loaded into the
-                  live table hprc256_stratified_lps_20260902_143605. Rebuilt from the lps fields with compute_row and
-                  compute_histograms of convert_multisample_LPS_table_to_allele_frequency_histograms.py.
+    lps           hprc-strict-lps.unique_trids.per_locus_and_motif.by_population.by_sex.256_samples.tsv.gz, made from
+                  the strict-lps table. Rebuilt from the lps fields with compute_row and compute_histograms of
+                  convert_multisample_LPS_table_to_allele_frequency_histograms.py. No table was loaded from it: the
+                  live table hprc256_stratified_lps_20260902_143605 was loaded from the one made from the trgt-lps
+                  table, hprc-lps.unique_trids.per_locus_and_motif.by_population.by_sex.256_samples.tsv.gz.
     total_length  hprc-total-allele-length.unique_trids.per_locus_and_motif.by_population.by_sex.256_samples.tsv.gz,
                   loaded into hprc256_stratified_total_allele_length_20261016_004909. Rebuilt the same way from the
                   total_length fields. Of several rows for one (LocusId, Interval), its loader kept only the ones with
@@ -21,16 +23,17 @@ and compares every column the reference TSV has:
     methylation   trgt-hprc.methylation.stratified.by_population.by_sex.256_samples.tsv.gz, loaded into
                   hprc256_methylation_20260521_033520. Rebuilt the same way from the methylation fields.
 
-compute_row also returns ShortAllele and HemiAllele Min, Mode, Stdev, Median and NumCalledAlleles columns, which the
-reference TSVs predate. Only the columns a reference TSV has are compared.
+compute_row also returns ShortAllele and HemiAllele Min, Mode, Stdev, Median and NumCalledAlleles columns. Only the
+columns a reference TSV has are compared: the LPS reference TSV made from the strict-lps table has these 10 columns,
+and the older reference TSVs predate them.
 
 Some compared columns are in a reference TSV but not in its live table (whose columns are in
-bigquery-proxy/global_constants.py): Motif, HemiAllele99thPercentile, HemiAlleleMax and the TRID column. A row that
-differs only in those gets its own status and is not counted as a problem. This matters for the LPS TSV: it was written
-on 2026-09-01, before the converter restricted HemiAllele* to male samples with a single allele (2026-09-17). Its
-HemiAllele* values count every allele of every male sample, and compute_row's count only male samples with one allele,
-so the two differ at chrX loci where a male sample has two alleles: in the pseudoautosomal regions, and anywhere for a
-male sample genotyped with two chrX alleles.
+bigquery-proxy/global_constants.py): Motif, HemiAllele99thPercentile, HemiAlleleMax, the TRID column and the 10
+columns above. A row that differs only in those gets its own status and is not counted as a problem. This matters for the LPS TSV made from the
+trgt-lps table: it was written on 2026-09-01, before the converter restricted HemiAllele* to male samples with a single
+allele (2026-09-17). Its HemiAllele* values count every allele of every male sample, and compute_row's count only male
+samples with one allele, so the two differ at chrX loci where a male sample has two alleles: in the pseudoautosomal
+regions, and anywhere for a male sample genotyped with two chrX alleles.
 
 The fifth live table, hprc256_decomposed_alleles_20260520_210656, was loaded from the TRViz parquet whose allele_data
 strings the unique_alleles column copies verbatim. For it, this script recounts each unique_alleles record from the
@@ -94,6 +97,9 @@ DEFAULT_INPUT_DIR = Path(__file__).resolve().parent.parent / "hprc-lps_2026-05-1
 
 REFERENCE_TABLES = ["lps", "total_length", "purity", "methylation"]
 
+# The reference TSVs that the live tables were loaded from, including the LPS one made from the trgt-lps table.
+# write_HPRC256_page_test_fixtures.py uses them with the per-sample TSV made from the trgt-lps table, which the page-test
+# fixtures come from.
 DEFAULT_REFERENCE_TSV_PATHS = {
     "lps": DEFAULT_INPUT_DIR / "hprc-lps.unique_trids.per_locus_and_motif.by_population.by_sex.256_samples.tsv.gz",
     "total_length": DEFAULT_INPUT_DIR / (
@@ -101,6 +107,11 @@ DEFAULT_REFERENCE_TSV_PATHS = {
     "purity": DEFAULT_INPUT_DIR / "trgt-hprc.allele_size_purity.stratified.by_population.by_sex.256_samples.tsv.gz",
     "methylation": DEFAULT_INPUT_DIR / "trgt-hprc.methylation.stratified.by_population.by_sex.256_samples.tsv.gz",
 }
+
+# This script's default LPS reference TSV: the one made from the strict-lps table, which its default per-sample TSV was
+# also made from
+DEFAULT_STRICT_LPS_REFERENCE_TSV = DEFAULT_INPUT_DIR / (
+    "hprc-strict-lps.unique_trids.per_locus_and_motif.by_population.by_sex.256_samples.tsv.gz")
 
 # Each reference TSV's (LocusId, Interval) columns, which are also its live table's clustering columns
 REFERENCE_KEY_COLUMNS = {
@@ -949,10 +960,11 @@ def print_report(per_sample_tsv_path, regions, chromosomes, reference_tsv_paths,
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--per-sample-tsv", type=Path,
-                        default=DEFAULT_INPUT_DIR / "HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz",
+                        default=DEFAULT_INPUT_DIR / (
+                            "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz"),
                         help="The data file. Its row index (.tsv.gz replaced by .row_offsets.tsv.gz, with a .tbi) must "
                              "be next to it")
-    parser.add_argument("--lps-reference-tsv", type=Path, default=DEFAULT_REFERENCE_TSV_PATHS["lps"])
+    parser.add_argument("--lps-reference-tsv", type=Path, default=DEFAULT_STRICT_LPS_REFERENCE_TSV)
     parser.add_argument("--total-length-reference-tsv", type=Path, default=DEFAULT_REFERENCE_TSV_PATHS["total_length"])
     parser.add_argument("--purity-reference-tsv", type=Path, default=DEFAULT_REFERENCE_TSV_PATHS["purity"])
     parser.add_argument("--methylation-reference-tsv", type=Path, default=DEFAULT_REFERENCE_TSV_PATHS["methylation"])

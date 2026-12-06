@@ -21,9 +21,9 @@ Batch):
 
 LPS: an allele's longest pure segment is the longest run of exact copies of the LocusId's motif in it, starting at any
 position (compute_longest_pure_segment_repeat_count in bigquery-proxy/longest_pure_segment_utils.py), so it is what
-users see in the allele sequences. It differs from HPRC256's LPS values at complex loci: those come from trgt-lps
-0.11.0, which can join runs across interruptions (TRExplorer issue #28: at TYMS, 18-666891-667632-GATGGT, its median is
-20, though no allele has more than 11 exact GATGGT copies in a row).
+users see in the allele sequences. HPRC256's LPS values are counted the same way, by strict-lps. (Until December 2026
+they came from trgt-lps 0.11.0, which can join runs across interruptions: TRExplorer issue #28, where at TYMS,
+18-666891-667632-GATGGT, its median was 20, though no allele has more than 11 exact GATGGT copies in a row.)
 
 Haplotypes: a genome adds 2 haplotypes at a locus where its Zygosity is HOM or HET (Allele1Sequence and
 Allele2Sequence; an empty sequence there is a called allele with no bases), 1 where it is HEMI (the non-empty one of
@@ -512,10 +512,8 @@ def get_allele_sequences_from_unique_alleles(unique_alleles):
 
 def compute_lps_of_each_allele_record(allele_sequences, motif):
     """Returns the longest pure segment (LPS) of each allele record of a locus: the longest run of exact copies of the
-    LocusId's motif in its sequence, starting at any position, which is what users see in the allele sequences. At
-    complex loci this can differ from the trgt-lps 0.11.0 values of HPRC256 in either direction: trgt-lps joins two
-    long runs across a small interruption (a larger value), but leaves out a copy followed by an extra base and counts
-    some short runs as 0 (a smaller value).
+    LocusId's motif in its sequence, starting at any position, which is what users see in the allele sequences, and
+    how strict-lps counts the HPRC256 alleles.
 
     Args:
         allele_sequences (list): the sequences of the locus's allele records, in unique_alleles order.

@@ -35,7 +35,7 @@ from decompose_hprc_alleles import build_seq_counts, chrom_to_index, parse_trid 
 
 FORMAT = "GT:AL:ALLR:SD:MC:MS:AP:AM"
 
-# The sample columns of the synthetic VCF, and of the synthetic trgt-lps table, in different orders. Sorted, the codes
+# The sample columns of the synthetic VCF, and of the synthetic LPS table, in different orders. Sorted, the codes
 # are HG001 = 00, HG002 = 01, NA001 = 02, NA002 = 03.
 VCF_SAMPLE_IDS = ["NA002", "HG002", "NA001", "HG001"]
 LPS_SAMPLE_IDS = ["NA001", "HG001", "NA002", "HG002"]
@@ -189,7 +189,7 @@ def make_trviz_rows(record):
 
 
 def write_synthetic_inputs(input_dir):
-    """Writes the VCF, trgt-lps table, interval metadata TSV, sample metadata and TRViz shards of RECORDS."""
+    """Writes the VCF, LPS table, interval metadata TSV, sample metadata and TRViz shards of RECORDS."""
     vcf_text = "".join([
         "##fileformat=VCFv4.2\n",
         "".join(f"##contig=<ID={contig},length=100000>\n" for contig in ["chr1", "chr2", "chrX"]),

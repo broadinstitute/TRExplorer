@@ -5,7 +5,6 @@ from array import array
 import collections
 import datetime
 import gzip
-import itertools
 import json
 import math
 import os
@@ -14,7 +13,9 @@ import re
 import ijson
 from google.cloud import bigquery
 import pandas as pd
+import pyfaidx
 from str_analysis.utils.canonical_repeat_unit import compute_canonical_motif
+import tqdm
 
 from longest_pure_segment_utils import compute_longest_pure_segment_repeat_count
 from global_constants import ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, \
@@ -479,6 +480,256 @@ def compute_interval_span(interval_str):
         return float("inf")
 
 
+def population_data_sanity_check(row, dataset_name):
+    """Perform consistency checks on the population data for a single locus. Compare the following columns:
+
+    min_allele
+    mode_allele
+    median
+    99th_percentile
+    max_allele
+
+    stdev
+    unique_allele_lengths
+    num_called_alleles
+    stdev_rank_by_motif
+    stdev_rank_total_number_by_motif
+    """
+
+    errors = []
+    if row["min_allele"] > row["mode_allele"]:
+        errors.append((f"{dataset_name}: min_allele > mode_allele", f"{row['locus_id']}: min_allele == {row['min_allele']} and mode_allele == {row['mode_allele']}"))
+    if row["min_allele"] > row["median"]:
+        errors.append((f"{dataset_name}: min_allele > median", f"{row['locus_id']}: min_allele == {row['min_allele']} and median == {row['median']}"))
+    if row["mode_allele"] > row["max_allele"]:
+        errors.append((f"{dataset_name}: mode_allele > max_allele", f"{row['locus_id']}: mode_allele == {row['mode_allele']} and max_allele == {row['max_allele']}"))
+    if row["median"] > row["99th_percentile"]:
+        errors.append((f"{dataset_name}: median > 99th_percentile", f"{row['locus_id']}: median == {row['median']} and 99thPercentile == {row['99th_percentile']}"))
+    if row["99th_percentile"] > row["max_allele"]:
+        errors.append((f"{dataset_name}: 99th_percentile > max_allele", f"{row['locus_id']}: 99th_percentile == {row['99th_percentile']} and max_allele == {row['max_allele']}"))
+
+    if not pd.isna(row.get("unique_allele_lengths")) and (row["unique_allele_lengths"] > row["max_allele"] - row["min_allele"] + 1):
+        errors.append((f"{dataset_name}: unique_allele_lengths > max_allele - min_allele + 1", f"{row['locus_id']}: min_allele == {row['min_allele']}, max_allele == {row['max_allele']}, and unique_allele_lengths == {row['unique_allele_lengths']}"))
+
+    if row["stdev_rank_by_motif"] > row["stdev_rank_total_number_by_motif"]:
+        errors.append((f"{dataset_name}: stdev_rank_by_motif > stdev_rank_total_number_by_motif", f"{row['locus_id']}: stdev_rank_by_motif == {row['stdev_rank_by_motif']} and stdev_rank_total_number_by_motif == {row['stdev_rank_total_number_by_motif']}"))
+
+    allele_set = set([row["min_allele"], row["mode_allele"], row["max_allele"]])
+    if not pd.isna(row.get("unique_allele_lengths")) and (row["unique_allele_lengths"] < len(allele_set)):
+        errors.append((f"{dataset_name}: unique_allele_lengths < len(allele_set)", f"{row['locus_id']}: unique_allele_lengths == {row['unique_allele_lengths']}"))
+    if not pd.isna(row.get("unique_allele_lengths")) and (row["num_called_alleles"] < row["unique_allele_lengths"]):
+        errors.append((f"{dataset_name}: num_called_alleles < unique_allele_lengths", f"{row['locus_id']}: num_called_alleles == {row['num_called_alleles']}, unique_allele_lengths == {row['unique_allele_lengths']}"))
+    if row["stdev"] > 0 and row["num_called_alleles"] == 1:
+        errors.append((f"{dataset_name}: stdev > 0 and num_called_alleles == 1", f"{row['locus_id']}: stdev == {row['stdev']}, num_called_alleles == {row['num_called_alleles']}"))
+    if len(allele_set) > 1 and row["stdev"] == 0:
+        errors.append((f"{dataset_name}: len(allele_set) > 1 and stdev == 0", f"{row['locus_id']}: len({allele_set}) == {len(allele_set)}, stdev == {row['stdev']}"))
+
+    return errors
+
+
+def count_sanity_check_errors(errors, error_counter, error_examples, max_examples_per_error_type):
+    """Adds population_data_sanity_check errors to the counts per error type, keeping up to
+    max_examples_per_error_type examples of each type."""
+    for error_type, error_detail in errors:
+        error_counter[error_type] += 1
+        if len(error_examples[error_type]) < max_examples_per_error_type:
+            error_examples[error_type].append(error_detail)
+
+
+def print_sanity_check_errors(dataset_name, error_counter, error_examples, total_records):
+    """Prints how many of the dataset's total_records had each type of sanity check error, with the examples kept."""
+    if error_counter:
+        print(f"\n{dataset_name} sanity check errors:")
+        for error_type, count in error_counter.most_common():
+            print(f"  {count:,d} out of {total_records:,d} ({count/total_records:.1%}): {error_type}")
+            for example in error_examples[error_type]:
+                print(f"      {example}")
+
+
+# The ShortAllele* and HemiAllele* statistics of the TenK10K and HPRC256 per-locus tables: {column name suffix: (column
+# name suffix in snake case, type)}. Every table that has them has the 99th percentile and max; the TenK10K table and
+# HPRC256 tables made before December 2026 have only those two.
+SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS = {
+    "Min": ("min", int), "Mode": ("mode", int), "Stdev": ("stdev", float), "Median": ("median", float),
+    "99thPercentile": ("99th_percentile", float), "Max": ("max", int), "NumCalledAlleles": ("num_called_alleles", int),
+}
+# The two kinds of alleles these statistics describe, as (snake case column name prefix, column name prefix)
+SHORT_AND_HEMIZYGOUS_ALLELES = (("short_allele", "ShortAllele"), ("hemi_allele", "HemiAllele"))
+
+_PASCALCASE_TO_SNAKE_CASE = {
+    "LocusId": "locus_id",
+    "Motif": "motif",
+    "Interval": "interval",
+    "VC": "vc",
+    "TRID": "trid",
+    "AlleleSizeHistogram": "allele_size_histogram",
+    "BiallelicHistogram": "biallelic_histogram",
+    "Min": "min_allele",
+    "Mode": "mode_allele",
+    "Mean": "mean",
+    "Stdev": "stdev",
+    "Median": "median",
+    "99thPercentile": "99th_percentile",
+    "Max": "max_allele",
+    **{f"{column_prefix}{statistic}": f"{allele}_{snake_case_suffix}"
+       for allele, column_prefix in SHORT_AND_HEMIZYGOUS_ALLELES
+       for statistic, (snake_case_suffix, _) in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS.items()},
+    "UniqueAlleleLengths": "unique_allele_lengths",
+    "NumCalledAlleles": "num_called_alleles",
+}
+
+
+def parse_allele_histograms_from_tsv(tsv_path, dataset_name):
+    """Parse a per-locus TSV (tenk10k or HPRC256 format) and build a {locus_id: row_dict} lookup.
+
+    The HPRC256 TSV (produced by convert_multisample_LPS_table_to_allele_frequency_histograms.py)
+    uses PascalCase column names and emits multiple rows per LocusId — one per TRGT
+    interval (Interval column). When the input has an Interval column, this function
+    keeps only the **narrowest** interval per LocusId (smallest end-start span), so the
+    main catalog table's HPRC256_* summary columns reflect the most-localized genotyping
+    of each locus. The tenk10k TSV uses snake_case column names and has one row per
+    locus, so no per-locus filtering is needed.
+    """
+
+    lookup = {}
+    error_counter = collections.Counter()
+    error_examples = collections.defaultdict(list)
+
+    df = pd.read_table(tsv_path)
+    # Normalize PascalCase (HPRC256) to snake_case (tenk10k convention used by the
+    # rest of this function). Columns not in the map are left as-is.
+    df = df.rename(columns={k: v for k, v in _PASCALCASE_TO_SNAKE_CASE.items() if k in df.columns})
+    num_intervals_by_locus = None
+    if "interval" in df.columns:
+        # Count distinct (locus_id, interval) pairs per locus_id BEFORE collapsing
+        # to one row per locus_id. This becomes the value of
+        # HPRC256_NumIntervalsThatIncludeThisLocusId on the catalog row.
+        num_intervals_by_locus = (
+            df.drop_duplicates(subset=["locus_id", "interval"])
+              .groupby("locus_id")
+              .size()
+              .to_dict()
+        )
+        df["_interval_span"] = df["interval"].apply(compute_interval_span)
+        # Narrowest span first; ties broken by interval string for determinism.
+        # The same (span, interval) ordering is used by parse_all_samples_distribution_column
+        # so the LPS / purity / methylation loaders pick the *same* row per locus.
+        # Two VCF records can cover the same repeat over the same span under different TRIDs,
+        # which ties on every other sort key, so break that tie on trid when the column is there.
+        sort_columns = ["locus_id", "_interval_span", "interval"] + (["trid"] if "trid" in df.columns else [])
+        df = df.sort_values(sort_columns).drop_duplicates(
+            subset="locus_id", keep="first"
+        ).drop(columns=["_interval_span"])
+    # ANALYSIS_OK[imputation]: some TenK10K loci (31,671 in the current TSV) have no histogram; "" keeps a float NaN out of the STRING *_AlleleHistogram columns
+    df["allele_size_histogram"] = df["allele_size_histogram"].fillna("")
+    df["canonical_motif"] = df["motif"].apply(compute_canonical_motif)
+    df["stdev_rank_by_motif"], df["stdev_rank_total_number_by_motif"], df["stdev_rank_percentile"] = \
+        rank_stdev_among_loci_with_the_same_motif(df["stdev"], df["canonical_motif"])
+
+    # Not every TSV this function parses has these columns (e.g. older snapshots), and even
+    # when present short_allele_* can be blank per-row for TenK10K loci with no biallelic
+    # histogram, and hemi_allele_* is only populated for chrX/chrY loci — both need the
+    # per-row NaN check below.
+    has_short_allele_cols = "short_allele_99th_percentile" in df.columns
+    has_hemi_allele_cols = "hemi_allele_99th_percentile" in df.columns
+    if dataset_name == "HPRC256":
+        if not has_short_allele_cols:
+            print(f"WARNING: {tsv_path} has no ShortAllele99thPercentile/ShortAlleleMax columns — HPRC256_ShortAllele* will be blank until this TSV is regenerated.")
+        if not has_hemi_allele_cols:
+            print(f"WARNING: {tsv_path} has no HemiAllele99thPercentile/HemiAlleleMax columns — HPRC256_HemiAllele* will be blank until this TSV is regenerated.")
+
+    # {"short_allele" or "hemi_allele": its columns, e.g. "short_allele_min", in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS order}
+    short_and_hemizygous_allele_column_names = {
+        allele: [f"{allele}_{snake_case_suffix}" for snake_case_suffix, _ in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS.values()]
+        for allele, _ in SHORT_AND_HEMIZYGOUS_ALLELES
+    }
+    total_records = len(df)
+    for _, row in tqdm.tqdm(df.iterrows(), unit=" loci", unit_scale=True, total=total_records):
+        locus_id = row["locus_id"]
+        lookup[locus_id] = {
+            "locus_id": locus_id,
+            "allele_size_histogram": row["allele_size_histogram"],
+            "min_allele": int(row["min_allele"]),
+            "mode_allele": int(row["mode_allele"]),
+            "stdev": float(row["stdev"]),
+            "median": float(row["median"]),
+            "99th_percentile": float(row["99th_percentile"]),
+            "max_allele": int(row["max_allele"]),
+            "unique_allele_lengths": int(row["unique_allele_lengths"]),
+            "num_called_alleles": int(row["num_called_alleles"]),
+            "stdev_rank_by_motif": int(row["stdev_rank_by_motif"]),
+            "stdev_rank_total_number_by_motif": int(row["stdev_rank_total_number_by_motif"]),
+            "stdev_rank_percentile": float(row["stdev_rank_percentile"]),
+        }
+        if not pd.isna(row["biallelic_histogram"]):
+            lookup[locus_id]["biallelic_histogram"] = row["biallelic_histogram"]
+        # Each allele's statistics are kept as one tab-separated string in SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS order
+        # ("" where the table has no value) and converted by get_allele_size_statistics_and_stdev_rank_column_values,
+        # since a dict key per statistic would add gigabytes to the millions of lookup dicts
+        for allele, has_allele_cols in (("short_allele", has_short_allele_cols), ("hemi_allele", has_hemi_allele_cols)):
+            if not has_allele_cols or pd.isna(row[f"{allele}_99th_percentile"]):
+                continue
+            lookup[locus_id][f"{allele}_statistics"] = "\t".join(
+                str(row[column]) if column in row and not pd.isna(row[column]) else ""
+                for column in short_and_hemizygous_allele_column_names[allele])
+        if num_intervals_by_locus is not None:
+            lookup[locus_id]["num_intervals_that_include_this_locus_id"] = int(
+                num_intervals_by_locus.get(locus_id, 1)
+            )
+            if "interval" in row and not pd.isna(row["interval"]):
+                lookup[locus_id]["narrowest_interval"] = row["interval"]
+        count_sanity_check_errors(population_data_sanity_check(lookup[locus_id], dataset_name), error_counter,
+                                  error_examples, max_examples_per_error_type=100)
+
+    print_sanity_check_errors(dataset_name, error_counter, error_examples, total_records)
+
+    return lookup
+
+
+def get_allele_size_statistics_and_stdev_rank_column_values(lookup_record, column_prefix):
+    """Returns the catalog table values of one locus of a parse_allele_histograms_from_tsv lookup: its 27 allele size
+    statistics and standard deviation rank columns, under the dataset's column prefix (the columns of
+    global_constants.build_allele_size_statistics_and_stdev_rank_columns).
+
+    load_bigquery_main_table.py writes these values for TenK10K, HPRC256 and HPRC256TotalLength, and
+    add_or_update_hprc256_lps_columns_in_catalog_table.py fills the HPRC256 ones in an existing table, so a table filled
+    either way holds the same values.
+
+    Args:
+        lookup_record (dict): the lookup's value for the locus
+        column_prefix (str): the dataset's column prefix, e.g. "HPRC256_"
+
+    Returns:
+        dict: column name -> value, with None for the biallelic histogram and the ShortAllele* and HemiAllele*
+            statistics that the lookup record has no value for
+    """
+    column_values = {
+        f"{column_prefix}AlleleHistogram": lookup_record["allele_size_histogram"],
+        f"{column_prefix}BiallelicHistogram": lookup_record.get("biallelic_histogram"),
+        f"{column_prefix}MinAllele": lookup_record["min_allele"],
+        f"{column_prefix}ModeAllele": lookup_record["mode_allele"],
+        f"{column_prefix}Stdev": lookup_record["stdev"],
+        f"{column_prefix}Median": lookup_record["median"],
+        f"{column_prefix}99thPercentile": lookup_record["99th_percentile"],
+        f"{column_prefix}MaxAllele": lookup_record["max_allele"],
+    }
+    for allele, allele_column_prefix in SHORT_AND_HEMIZYGOUS_ALLELES:
+        statistics_text = lookup_record.get(f"{allele}_statistics")
+        values = statistics_text.split("\t") if statistics_text is not None else [""] * len(
+            SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS)
+        for (statistic, (_, convert)), value in zip(SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS.items(), values):
+            # float() first, since pandas writes an integer column with missing values as floats (e.g. "12.0")
+            column_values[f"{column_prefix}{allele_column_prefix}{statistic}"] = convert(float(value)) if value else None
+    column_values.update({
+        f"{column_prefix}UniqueAlleleLengths": lookup_record["unique_allele_lengths"],
+        f"{column_prefix}NumCalledAlleles": lookup_record["num_called_alleles"],
+        f"{column_prefix}StdevRankByMotif": lookup_record["stdev_rank_by_motif"],
+        f"{column_prefix}StdevRankTotalNumberByMotif": lookup_record["stdev_rank_total_number_by_motif"],
+        f"{column_prefix}StdevRankPercentile": lookup_record["stdev_rank_percentile"],
+    })
+    return column_values
+
+
 def parse_all_samples_distribution_column(tsv_path, expected_column, narrowest_interval_by_locus=None):
     """Read the bare 'All samples' distribution column (named `expected_column`) from a
     stratified TSV produced by compute_allele_size_purity_and_methylation_distributions_from_TRGT_vcf.py.
@@ -808,7 +1059,10 @@ def convert_asm305_allele_size_values(values_text):
 
 
 def compute_reference_lps_repeat_count_in_interval(chrom_sequence, interval, motif):
-    """Returns the longest pure segment of a motif in the reference sequence of a TRGT interval.
+    """Returns the longest pure segment (LPS) of a motif in the reference sequence of a TRGT interval: the largest
+    number of consecutive copies of the motif, the way strict-lps counts the HPRC256 alleles. The interval starts after
+    the VCF record's padding base, which strict-lps also leaves out, so this is the value of the HPRC256 samples that
+    carry the reference allele at the interval.
 
     Args:
         chrom_sequence (str): the reference sequence of the interval's chromosome
@@ -822,78 +1076,28 @@ def compute_reference_lps_repeat_count_in_interval(chrom_sequence, interval, mot
     return compute_longest_pure_segment_repeat_count(chrom_sequence[start_0based:end_1based], motif)
 
 
-def describe_hprc256_per_sample_data_tsv(per_sample_data_tsv):
-    """Returns the lines at the top of a reference allele trgt-lps TSV that name the HPRC256 per-sample data file it
-    was built from, and that file's size in bytes, which changes whenever the file is written again from new data.
-    """
-    return [f"##source_per_sample_data_tsv_name={os.path.basename(per_sample_data_tsv)}",
-            f"##source_per_sample_data_tsv_size_in_bytes={os.path.getsize(os.path.expanduser(per_sample_data_tsv))}"]
-
-
-def check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data(tsv_path, per_sample_data_tsv):
-    """Exits with a message unless the reference allele trgt-lps TSV was built from this HPRC256 per-sample data file.
-
-    The TSV lists only the reference alleles whose trgt-lps value differs from the strict count, so a TSV built from
-    older HPRC256 data would apply stale values without any other error.
+def compute_hprc256_reference_lps_repeat_count_by_locus(narrowest_interval_by_locus, reference_fasta):
+    """Returns each locus's HPRC256_ReferenceLPSRepeatCount: the longest pure segment of its motif (the last part of its
+    LocusId) in the reference sequence of its HPRC256_NarrowestInterval, from
+    compute_reference_lps_repeat_count_in_interval.
 
     Args:
-        tsv_path (str): the TSV that read_hprc256_reference_allele_trgt_lps_values reads
-        per_sample_data_tsv (str): the HPRC256 per-sample data file of the HPRC256 data being loaded
-    """
-    with gzip.open(os.path.expanduser(tsv_path), "rt") as tsv_file:
-        source_lines = [line.rstrip("\n") for line in itertools.takewhile(lambda line: line.startswith("##"), tsv_file)]
-    expected_source_lines = describe_hprc256_per_sample_data_tsv(per_sample_data_tsv)
-    if source_lines != expected_source_lines:
-        comparison_script = os.path.abspath(os.path.join(
-            os.path.dirname(__file__), "..", "data-prep", "hprc-lps",
-            "compare_trgt_lps_values_to_lps_recomputed_from_HPRC256_allele_sequences.py"))
-        raise SystemExit(
-            f"ERROR: {tsv_path} was not built from {per_sample_data_tsv}: it names {source_lines or 'no source file'}, "
-            f"but the per-sample data file is {expected_source_lines}. Rebuild it (about 26 minutes) with\n"
-            f"  python3 {comparison_script} --per-sample-data-tsv {os.path.abspath(os.path.expanduser(per_sample_data_tsv))} "
-            f"--reference-allele-trgt-lps-values-tsv {os.path.abspath(os.path.expanduser(tsv_path))} "
-            f"--output-prefix <folder for its reports>/all_rows")
-
-
-def read_hprc256_reference_allele_trgt_lps_values(tsv_path):
-    """Returns {(LocusId, interval): the trgt-lps value of the reference allele} from the TSV that
-    data-prep/hprc-lps/compare_trgt_lps_values_to_lps_recomputed_from_HPRC256_allele_sequences.py writes, which lists
-    only the (LocusId, interval) pairs where that value differs from compute_longest_pure_segment_repeat_count's.
-    """
-    reference_allele_trgt_lps_values = {}
-    with gzip.open(os.path.expanduser(tsv_path), "rt") as tsv_file:
-        # Skips the lines that name the per-sample data file it was built from (see
-        # check_that_hprc256_reference_allele_trgt_lps_tsv_matches_the_per_sample_data)
-        header = next(line for line in tsv_file if not line.startswith("##")).rstrip("\n").split("\t")
-        if header != ["LocusId", "interval", "reference_allele_strict_lps", "reference_allele_trgt_lps"]:
-            raise SystemExit(f"Unexpected header in {tsv_path}: {header}")
-        for line in tsv_file:
-            locus_id, interval, _, trgt_lps_value = line.rstrip("\n").split("\t")
-            reference_allele_trgt_lps_values[(locus_id, interval)] = int(trgt_lps_value)
-    print(f"Read {len(reference_allele_trgt_lps_values):,d} rows from {tsv_path}")
-    return reference_allele_trgt_lps_values
-
-
-def compute_hprc256_reference_lps_repeat_count(chrom_sequence, interval, locus_id, reference_allele_trgt_lps_values):
-    """Returns HPRC256_ReferenceLPSRepeatCount: the reference allele's value on the HPRC256 LPS histograms of a locus.
-
-    The histograms count trgt-lps values, so this is the trgt-lps value of the HPRC256 samples that carry the
-    reference allele at the interval. trgt-lps gives most alleles the largest number of consecutive copies of the motif
-    (compute_longest_pure_segment_repeat_count), but it joins two long runs across a small interruption, leaves out a
-    copy followed by an extra base, and counts some short runs as 0, so reference_allele_trgt_lps_values holds the
-    reference alleles whose trgt-lps value differs from that count. Every other locus, including one where no sample
-    carries the reference allele, gets the count from the reference sequence.
-
-    Args:
-        chrom_sequence (str): the reference sequence of the interval's chromosome
-        interval (str): "{chrom}:{start_0based}-{end_1based}", as in HPRC256_NarrowestInterval
-        locus_id (str): the LocusId, e.g. "4-93448788-93448861-CCCTT"
-        reference_allele_trgt_lps_values (dict): from read_hprc256_reference_allele_trgt_lps_values
+        narrowest_interval_by_locus (dict): LocusId -> HPRC256_NarrowestInterval, "{chrom}:{start_0based}-{end_1based}"
+            with a chromosome name without "chr"
+        reference_fasta (str): the indexed hg38 FASTA file, whose chromosome names start with "chr"
 
     Returns:
-        int: the number of copies
+        dict: LocusId -> the number of copies
     """
-    trgt_lps_value = reference_allele_trgt_lps_values.get((locus_id, interval))
-    if trgt_lps_value is not None:
-        return trgt_lps_value
-    return compute_reference_lps_repeat_count_in_interval(chrom_sequence, interval, locus_id.split("-")[-1])
+    fasta = pyfaidx.Fasta(os.path.expanduser(reference_fasta), one_based_attributes=False, as_raw=True)
+    locus_ids_by_chrom = collections.defaultdict(list)
+    for locus_id, interval in narrowest_interval_by_locus.items():
+        locus_ids_by_chrom[interval.split(":", 1)[0]].append(locus_id)
+    reference_lps_repeat_count_by_locus = {}
+    for chrom, locus_ids in locus_ids_by_chrom.items():
+        # Each chromosome's sequence is read once
+        chrom_sequence = str(fasta[f"chr{chrom}"])
+        for locus_id in locus_ids:
+            reference_lps_repeat_count_by_locus[locus_id] = compute_reference_lps_repeat_count_in_interval(
+                chrom_sequence, narrowest_interval_by_locus[locus_id], locus_id.split("-")[-1])
+    return reference_lps_repeat_count_by_locus

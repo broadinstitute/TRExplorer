@@ -30,7 +30,7 @@ import { TabixIndexedFile } from '@gmod/tabix'
 export const HPRC256_TABLE_SETTINGS = {
     dataFileUrlEnvironmentVariableName: 'HPRC256_TABLE_URL',
     dataFilePathEnvironmentVariableName: 'HPRC256_TABLE_PATH',
-    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/HPRC256_data_for_each_locus_page/2026_05_19/HPRC256_per_sample_values_and_allele_sequences_by_locus.tsv.gz',
+    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/HPRC256_data_for_each_locus_page/2026_05_19_strict_lps/HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz',
     sampleIdsInCodeOrderHeaderPrefix: '##HPRC256_sample_ids_in_code_order=',
     sampleIdCount: 256,
 }

@@ -980,6 +980,13 @@ describe('per-sample table', { skip: !realTableLocation && 'set HPRC256_TABLE_PA
         }
     })
 
+    test('the lps values are strict-lps counts: HG00133 has 70 consecutive CCCTT copies, where trgt-lps counted 85', async () => {
+        const body = await lookupLocus(createLocusTable(), EXAMPLE_LOCUS)
+        const standaloneInterval = body.intervals.find(({ vc }) => vc === '')
+        const entry = standaloneInterval.perSampleEntries.split(';')[body.sampleIdsInCodeOrder.indexOf('HG00133')]
+        assert.equal(entry.split('|')[3], '70,9')
+    })
+
     test('a LocusId the table does not have gets no intervals and no errors', async () => {
         const body = await lookupLocus(createLocusTable(), parseLocusIdParam('1-1-2-A').locus)
         assert.deepEqual({ intervals: body.intervals, errors: body.errors }, { intervals: [], errors: [] })
