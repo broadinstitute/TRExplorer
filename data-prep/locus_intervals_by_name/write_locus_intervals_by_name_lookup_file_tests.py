@@ -22,7 +22,7 @@ from write_locus_intervals_by_name_lookup_file import (
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HEADER_TEMPLATE_PATH = REPO_ROOT / "website" / "header_template.html"
 INDEX_PAGE_TEMPLATE_PATH = REPO_ROOT / "website" / "index_page_template.html"
-LOOKUP_FUNCTION_MAIN_PATH = REPO_ROOT / "locus-intervals-by-name-function" / "main.py"
+LOOKUP_FUNCTION_MAIN_PATH = REPO_ROOT / "services" / "locus-intervals-by-name-function" / "main.py"
 
 
 def load_lookup_function_module():

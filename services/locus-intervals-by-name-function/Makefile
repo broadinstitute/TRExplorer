@@ -2,12 +2,12 @@
 
 # This Makefile deploys the Google Cloud Function that the website's gene and transcript name searches use to look up
 # where the loci with a name are (see main.py). Its lookup files are written by
-# ../data-prep/locus_intervals_by_name/write_locus_intervals_by_name_lookup_file.py.
+# ../../data-prep/locus_intervals_by_name/write_locus_intervals_by_name_lookup_file.py.
 
 FUNCTION_NAME = lookup_locus_intervals_by_name
 FUNCTION_URL = https://us-central1-cmg-analysis.cloudfunctions.net/$(FUNCTION_NAME)
-# The catalog table that the website points to (TABLE_ID in ../website/header_template.html), for the test target
-CATALOG_TABLE_ID = $(shell sed -n -E "s/.*const TABLE_ID = '(catalog_[0-9_]+)'.*/\1/p" ../website/header_template.html)
+# The catalog table that the website points to (TABLE_ID in ../../website/header_template.html), for the test target
+CATALOG_TABLE_ID = $(shell sed -n -E "s/.*const TABLE_ID = '(catalog_[0-9_]+)'.*/\1/p" ../../website/header_template.html)
 
 help:
 	@echo "Name lookup Cloud Function deployment Makefile"

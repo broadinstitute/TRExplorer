@@ -12771,8 +12771,8 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
     //
     // A name is searched for only within the intervals of the catalog's loci that have it, which costs about 1% of a
     // search across the whole table, since the table is partitioned by chromosome and clustered by start position. The
-    // intervals come from a Cloud Function (locus-intervals-by-name-function/main.py), which reads them from a lookup
-    // file made for each catalog table (data-prep/locus_intervals_by_name/write_locus_intervals_by_name_lookup_file.py).
+    // intervals come from a Cloud Function (services/locus-intervals-by-name-function/main.py), which reads them from
+    // a lookup file per catalog table (data-prep/locus_intervals_by_name/write_locus_intervals_by_name_lookup_file.py).
     // A name is never searched for across the whole table: a name that no locus has isn't recognized, and a search whose
     // names can't be looked up fails.
     const LOCUS_INTERVALS_BY_NAME_LOOKUP_URL = 'https://us-central1-cmg-analysis.cloudfunctions.net/lookup_locus_intervals_by_name'

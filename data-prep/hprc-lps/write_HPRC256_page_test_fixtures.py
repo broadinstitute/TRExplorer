@@ -1,10 +1,10 @@
 """Writes the fixtures of website/tests/test_hprc256_per_sample_data_computations.py, one JSON file per LocusId.
 
 Each fixture holds, for one LocusId:
-    serviceResponse      the body the HPRC256 locus lookup service (hprc256-locus-lookup/) returns for it, built from
-                         the per-sample TSV with the service's rules: the LocusId's rows of the data file, read through
-                         the row index at the LocusId's first base, narrowest interval first (by end minus start, then
-                         by the interval string).
+    serviceResponse      the body the HPRC256 locus lookup service (services/hprc256-locus-lookup-service/) returns
+                         for it, built from the per-sample TSV with the service's rules: the LocusId's rows of the data
+                         file, read through the row index at the LocusId's first base, narrowest interval first (by end
+                         minus start, then by the interval string).
     expectedRowsByTable  "lps", "total_length", "purity" and "methylation" hold its rows of the reference TSVs (by
                          default those of check_HPRC256_per_sample_values_against_bigquery_tables.py), in the form the
                          BigQuery proxy returned the rows of the HPRC256 tables loaded from such TSVs (the tables were

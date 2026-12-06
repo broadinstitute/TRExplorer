@@ -6,10 +6,10 @@ Everything is read from the local copies of the Asm305 files, with no network re
   - the allele sequences table, Asm305_allele_sequences_by_locus.tsv.gz, with its row index
     (.row_offsets.tsv.gz and .tbi), which have the format of the HPRC256 per-sample table. A locus's rows are read and
     turned into the lookup service's response with the functions that write the HPRC256 fixtures
-    (data-prep/hprc-lps/write_HPRC256_page_test_fixtures.py), which find them the way hprc256-locus-lookup/lookup.js
-    does: the row index lines at the locus's first base that name its LocusId give the byte offset and length of each
-    row's gzip member in the data file. The genome ids, in code order, come from the row index's
-    ##Asm305_sample_ids_in_code_order= header line, as the lookup service reads them.
+    (data-prep/hprc-lps/write_HPRC256_page_test_fixtures.py), which find them the way
+    services/hprc256-locus-lookup-service/lookup.js does: the row index lines at the locus's first base that name its
+    LocusId give the byte offset and length of each row's gzip member in the data file. The genome ids, in code order,
+    come from the row index's ##Asm305_sample_ids_in_code_order= header line, as the lookup service reads them.
   - the motif frequencies TSV, Asm305_motif_frequencies_by_locus.tsv.gz, which the catalog's Asm305 motif frequency
     columns are filled from (a locus without a row there has NULLs). The tests read the other Asm305 catalog columns
     from the recorded catalog responses in fixtures/hprc256/main_catalog_responses/.

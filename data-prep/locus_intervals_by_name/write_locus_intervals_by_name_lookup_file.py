@@ -1,5 +1,6 @@
 """Writes the lookup file that the website's gene and transcript name searches need, and uploads it to Google Cloud
-Storage, where the lookup_locus_intervals_by_name Cloud Function (locus-intervals-by-name-function/main.py) reads it.
+Storage, where the lookup_locus_intervals_by_name Cloud Function (services/locus-intervals-by-name-function/main.py)
+reads it.
 
 The search box matches a gene or transcript name or id against the gene and transcript columns of the catalog table,
 ignoring case (see GENE_AND_TRANSCRIPT_SEARCH_COLUMNS in website/index_page_template.html). For each name, the lookup
@@ -25,7 +26,8 @@ BIGQUERY_DATASET = "tandem_repeat_explorer"
 
 # The Cloud Function reads the lookup files over HTTPS from this public bucket, at the path given by
 # LOOKUP_FILE_PATH_TEMPLATE. It has its own copies of these constants, of LOOKUP_FILE_COLUMNS, SUPPORTED_GENOME_VERSIONS
-# and of CATALOG_TABLE_ID_REGEXP (locus-intervals-by-name-function/main.py), and the tests check that they match.
+# and of CATALOG_TABLE_ID_REGEXP (services/locus-intervals-by-name-function/main.py), and the tests check that they
+# match.
 LOOKUP_FILE_BUCKET = "tandem-repeat-explorer"
 LOOKUP_FILE_PATH_TEMPLATE = "locus_intervals_by_name/{genome_version}/{catalog_table_id}.locus_intervals_by_name.tsv.gz"
 
@@ -164,7 +166,7 @@ def main():
     blob = storage.Client(project=BIGQUERY_PROJECT).bucket(LOOKUP_FILE_BUCKET).blob(lookup_file_path)
     # Not cached, so that an instance of the Cloud Function that starts after a rewrite reads the new file. Instances
     # that are already running keep the copy they read, so after rewriting the file of a catalog table that the website
-    # uses, redeploy the function (make deploy in locus-intervals-by-name-function) to restart them.
+    # uses, redeploy the function (make deploy in services/locus-intervals-by-name-function) to restart them.
     blob.cache_control = "no-cache"
     blob.upload_from_filename(str(local_path), content_type="application/gzip")
     print(f"Uploaded it to gs://{LOOKUP_FILE_BUCKET}/{lookup_file_path}")
