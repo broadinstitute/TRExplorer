@@ -230,11 +230,10 @@
         "AoU1_VariationClusterSpan",
         "AoU1_OE_LengthPercentile",
 
-        // The summary statistics of the AoU phase 2 datasets, and for the LPS datasets, the variation cluster their
-        // statistics came from
+        // The summary statistics of the AoU phase 2 datasets, and the variation cluster their statistics came from
         ...AOU2_DATASETS.flatMap(dataset =>
             ["MinAllele", "ModeAllele", "Stdev", "Median", "99thPercentile", "MaxAllele", "NumCalledAlleles",
-             ...(dataset.isLps ? ["VariationClusterSpan"] : [])].map(suffix => `${dataset.prefix}${suffix}`)),
+             "VariationClusterSpan"].map(suffix => `${dataset.prefix}${suffix}`)),
 
         // The shorter-allele and hemizygous rows of the summary statistics table
         ...SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS,

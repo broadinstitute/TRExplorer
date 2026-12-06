@@ -210,8 +210,8 @@ AOU2_COLUMN_TYPES = {
     "VariationClusterSpan": str,
 }
 # Only the high-coverage tables have the short-allele and hemizygous columns (and only those made since December 2026
-# have more of them than the 99th percentile and max), only tables made since December 2026 have VariationClusterSpan
-# (which only the LPS datasets load), and all of them are empty for loci without a value
+# have more of them than the 99th percentile and max), only tables made since December 2026 have VariationClusterSpan,
+# and all of them are empty for loci without a value
 OPTIONAL_AOU2_COLUMNS = {column for column in AOU2_COLUMN_TYPES
                          if column.startswith(("ShortAllele", "HemiAllele")) or column == "VariationClusterSpan"}
 SANITY_CHECK_NAMES_OF_AOU2_COLUMNS = {

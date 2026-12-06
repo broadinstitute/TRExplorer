@@ -1354,10 +1354,21 @@ gtag('config', 'G-6R8FPBQRFH');
         ? `Variation cluster ${interval}`
         : `Standalone TR ${interval}`
 
-    // A dataset's name, followed by the variation cluster its statistics came from when an AoU LPS row came from one
-    // rather than from the locus alone
+    // The variation cluster that a locus's HPRC256 total length values describe (its HPRC256TotalLength_Interval), or
+    // null for a locus genotyped on its own
+    const findHprc256TotalLengthVariationCluster = (row) => {
+        const interval = row['HPRC256TotalLength_Interval']
+        if (!interval || !row['LocusId']) return null
+        const { chrom, start_0based, end_1based } = parseAndNormalizeLocusId(row['LocusId'])
+        return interval !== `${chrom}:${start_0based}-${end_1based}` ? interval : null
+    }
+
+    // A dataset's name, followed by the variation cluster its statistics came from when they describe one rather than
+    // the locus alone: an AoU row's VariationClusterSpan, or HPRC256:Length's HPRC256TotalLength_Interval
     const describeDatasetWithItsVariationCluster = (dataset, sourceRow) => {
-        const variationClusterSpan = sourceRow[dataset.prefix + 'VariationClusterSpan']
+        const variationClusterSpan = dataset.prefix === 'HPRC256TotalLength_'
+            ? findHprc256TotalLengthVariationCluster(sourceRow)
+            : sourceRow[dataset.prefix + 'VariationClusterSpan']
         return variationClusterSpan
             ? `${dataset.name} — ${describeVariationClusterOrStandaloneTRInterval(variationClusterSpan, true)}`
             : dataset.name
@@ -1404,9 +1415,14 @@ gtag('config', 'G-6R8FPBQRFH');
         // and hemizygous rows
         // The shorter-allele and hemizygous rows carry the label of the row their values come from: the AoU2High LPS
         // row's variation cluster, or, in the one row per interval layout, the HPRC256_NarrowestInterval row.
+        // At a locus in a variation cluster, the other total length rows describe the whole cluster, but Asm305:Length
+        // measures the locus alone
+        const describeDataset = (dataset) => dataset.prefix === 'Asm305TotalLength_' && findHprc256TotalLengthVariationCluster(row)
+            ? `${dataset.description}. It spans only the locus, not the variation cluster`
+            : dataset.description
         const buildDatasetRows = (dataset) => {
             if (!(useIntervalRows && dataset.prefix === 'HPRC256_')) {
-                return [{ ...dataset, alleleGroup: 'allAlleles' }, ...buildShortAndHemizygousAlleleDatasetRows(
+                return [{ ...dataset, alleleGroup: 'allAlleles', description: describeDataset(dataset) }, ...buildShortAndHemizygousAlleleDatasetRows(
                     dataset, row, describeDatasetWithItsVariationCluster(dataset, row))]
             }
             const intervalDatasetRows = hprc256IntervalRows.map(
@@ -1504,9 +1520,8 @@ gtag('config', 'G-6R8FPBQRFH');
     // Added to the subtitle of the HPRC256 total allele length charts of a locus in a variation cluster, whose values
     // describe the whole cluster
     const describeHprc256TotalLengthInterval = (row) => {
-        const interval = row['HPRC256TotalLength_Interval']
-        const { chrom, start_0based, end_1based } = parseAndNormalizeLocusId(row['LocusId'])
-        return interval && interval !== `${chrom}:${start_0based}-${end_1based}`
+        const interval = findHprc256TotalLengthVariationCluster(row)
+        return interval
             ? `<br />This locus is part of the variation cluster ${interval}, so these sizes are the total length of the whole cluster divided by the motif length of this locus`
             : ''
     }

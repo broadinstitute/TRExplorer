@@ -14,7 +14,7 @@ load_bigquery_main_table.py writes these columns on every full reload, from the 
 After filling the columns, regenerate the website (`cd ../website && python3 generate_website.py`) so its filters and
 export dialog list them. This script fills only the AoU2High_ and AoU2HighTotalLength_ short-allele and hemizygous
 columns, while the locus page also queries columns that only a full reload writes (e.g. the HPRC256_ and
-HPRC256TotalLength_ short-allele and hemizygous statistics, and the *_VariationClusterSpan columns of the AoU LPS
+HPRC256TotalLength_ short-allele and hemizygous statistics, and the *_VariationClusterSpan columns of the AoU
 datasets). A table that lacks any of them makes the locus page's query fail, so publish the regenerated website only for
 a table that has all the columns in global_constants.MAIN_BIGQUERY_TABLE_COLUMNS.
 
@@ -40,21 +40,23 @@ INTEGER_COLUMNS = {f"{allele}{statistic}" for allele in ("ShortAllele", "HemiAll
                    for statistic in ("Min", "Mode", "Max", "NumCalledAlleles")}
 
 
-def read_staging_table(tsv_path_by_column_prefix):
+def read_staging_table(tsv_path_by_column_prefix, column_names, integer_column_names=()):
     """Returns one row per locus with a value in any of the columns: its LocusId and the columns of every dataset.
 
     Args:
         tsv_path_by_column_prefix: {column prefix, e.g. "AoU2High_": per-locus table of that dataset}
+        column_names: the columns of the per-locus tables to read, e.g. SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS
+        integer_column_names: the ones that hold integers
 
     Returns:
-        DataFrame with LocusId and <prefix><column> for each prefix and SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS column.
+        DataFrame with LocusId and <prefix><column> for each prefix and column.
     """
     staging_table = None
     for column_prefix, tsv_path in tsv_path_by_column_prefix.items():
         print(f"Reading {tsv_path}")
-        df = pd.read_table(tsv_path, usecols=["LocusId"] + SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS,
-                           dtype={column: "Int64" for column in INTEGER_COLUMNS})
-        df = df.rename(columns={column: f"{column_prefix}{column}" for column in SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS})
+        df = pd.read_table(tsv_path, usecols=["LocusId"] + list(column_names),
+                           dtype={column: "Int64" for column in integer_column_names})
+        df = df.rename(columns={column: f"{column_prefix}{column}" for column in column_names})
         staging_table = df if staging_table is None else staging_table.merge(
             df, on="LocusId", how="outer", validate="one_to_one")  # ANALYSIS_OK[join]: a locus missing from one table gets NULLs for that dataset
     value_columns = [column for column in staging_table.columns if column != "LocusId"]
@@ -71,7 +73,8 @@ def main():
     args = parser.parse_args()
 
     staging_rows = read_staging_table({"AoU2High_": args.aou2_high_tsv,
-                                       "AoU2HighTotalLength_": args.aou2_high_total_length_tsv})
+                                       "AoU2HighTotalLength_": args.aou2_high_total_length_tsv},
+                                      SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS, INTEGER_COLUMNS)
     column_names = [column for column in staging_rows.columns if column != "LocusId"]
     print_counts_of_rows_with_a_value_in_each_column(
         f"Loci with a value in the per-locus tables ({len(staging_rows):,} in total)", staging_rows[column_names].count().to_dict())

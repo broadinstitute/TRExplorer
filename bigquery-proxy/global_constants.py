@@ -196,21 +196,27 @@ def build_exportable_column_entries_from_tuples(column_prefix, dataset_label, gr
     return result
 
 
-def describe_aou_variation_cluster_span_column(dataset_label, has_any_motif_short_and_hemizygous_allele_columns=False):
-    """Returns the description of the VariationClusterSpan column of an AoU LPS dataset (AoU1:LPS, AoU2Mid:LPS or
-    AoU2High:LPS), whose value comes from ../data-prep/AoU_LPS_row_to_locus_assignment.compute_variation_cluster_span.
+def describe_aou_variation_cluster_span_column(dataset_label, has_any_motif_short_and_hemizygous_allele_columns=False,
+                                               measures_total_length=False):
+    """Returns the description of the VariationClusterSpan column of an AoU dataset (AoU1:LPS, or one of the four AoU
+    phase 2 datasets), whose value comes from ../data-prep/AoU_LPS_row_to_locus_assignment.compute_variation_cluster_span.
 
     Args:
         dataset_label: the dataset's label on the website, e.g. "AoU2High:LPS".
         has_any_motif_short_and_hemizygous_allele_columns: whether the dataset's short-allele and hemizygous columns
             come from the same TRID but measure the LPS of any motif (as for AoU2High:LPS).
+        measures_total_length: whether the dataset measures each allele's total length (AoU2Mid:Length and
+            AoU2High:Length) rather than its LPS.
     """
     any_motif_note = (" The shorter-allele and hemizygous statistics come from the same cluster but use the LPS of any "
                       "motif." if has_any_motif_short_and_hemizygous_allele_columns else "")
+    what_the_statistics_describe = (
+        "the total length of the whole cluster divided by the motif length of this locus" if measures_total_length
+        else "the longest pure segment (LPS) of this locus's motif anywhere in the cluster, so other loci of the "
+             "cluster with the same motif can have the same statistics")
     return (f"When the {dataset_label} statistics of this locus come from a variation cluster rather than from the "
             "locus alone, the cluster's span (chrom:start-end, from the start of its first locus to the end of its last "
-            "one). The statistics then describe the longest pure segment (LPS) of this locus's motif anywhere in the "
-            f"cluster, so other loci of the cluster with the same motif can have the same statistics.{any_motif_note} "
+            f"one). The statistics then describe {what_the_statistics_describe}.{any_motif_note} "
             "NULL when they come from the locus alone.")
 
 
@@ -230,7 +236,7 @@ def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description
         group: the column group of the export and custom filter dialogs.
         short_allele_measure_description: how the allele sizes of the short-allele and hemizygous columns were
             measured, or None for a dataset without those columns.
-        include_variation_cluster_span: whether the dataset has a VariationClusterSpan column (the LPS datasets do).
+        include_variation_cluster_span: whether the dataset has a VariationClusterSpan column (all four do).
 
     Returns:
         list of column dicts.
@@ -256,12 +262,15 @@ def build_aou2_dataset_columns(column_prefix, dataset_label, samples_description
     ]
     columns = [(column_type, name_suffix, display_name_suffix, f"{description} {based_on}")
                for column_type, name_suffix, display_name_suffix, description in columns]
-    # Only the LPS datasets have the span, and an LPS dataset's short-allele table (lpsAllMotifStats) is by any motif
+    # An LPS dataset's short-allele table (lpsAllMotifStats) is by any motif. The total length datasets' column prefixes
+    # end with "TotalLength_".
     if include_variation_cluster_span:
+        measures_total_length = column_prefix.endswith("TotalLength_")
         columns.append(("STRING", "VariationClusterSpan", "Variation Cluster Span",
                         describe_aou_variation_cluster_span_column(
                             dataset_label, has_any_motif_short_and_hemizygous_allele_columns=bool(
-                                short_allele_measure_description))))
+                                short_allele_measure_description) and not measures_total_length,
+                            measures_total_length=measures_total_length)))
     if short_allele_measure_description:
         short_allele_based_on = f"Based on TRGT calls in {samples_description}, {short_allele_measure_description}."
         columns += [
@@ -1307,14 +1316,16 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
                                 AOU2_LPS_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID,
                                 include_variation_cluster_span=True),
     *build_aou2_dataset_columns("AoU2MidTotalLength_", "AoU2Mid:Length", AOU2_MID_SAMPLES_DESCRIPTION,
-                                AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH),
+                                AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH,
+                                include_variation_cluster_span=True),
     *build_aou2_dataset_columns("AoU2High_", "AoU2High:LPS", AOU2_HIGH_SAMPLES_DESCRIPTION,
                                 AOU2_LPS_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_HIGH,
                                 short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_LPS_MEASURE_DESCRIPTION,
                                 include_variation_cluster_span=True),
     *build_aou2_dataset_columns("AoU2HighTotalLength_", "AoU2High:Length", AOU2_HIGH_SAMPLES_DESCRIPTION,
                                 AOU2_TOTAL_LENGTH_MEASURE_DESCRIPTION, GROUP_POLYMORPHISM_AOU2_HIGH_TOTAL_LENGTH,
-                                short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_TOTAL_LENGTH_MEASURE_DESCRIPTION),
+                                short_allele_measure_description=AOU2_HIGH_SHORT_ALLELE_TOTAL_LENGTH_MEASURE_DESCRIPTION,
+                                include_variation_cluster_span=True),
 
     # RepeatMasker and non-coding annotations
     {
