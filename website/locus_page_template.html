@@ -285,6 +285,9 @@
     // The source of the Allele Sequences section: '' for HPRC256 (the default) or 'asm305' (a key of
     // ALLELE_SEQUENCES_SOURCES). The display style and sort below apply to both sources.
     DEFAULT_GLOBAL_PAGE_STATE['allele_sequences_source'] = ''
+    // The summary statistics tables shown, chosen with the "Summary Stats For" radio buttons: a key of
+    // SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP
+    DEFAULT_GLOBAL_PAGE_STATE['summary_stats_allele_group'] = 'allAlleles'
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_decomposed_alleles_mode'] = 'boxes'
     // Empty string = default sort order (no column sort, ranked by haplotype count).
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_decomposed_alleles_sort_column'] = ''
@@ -481,32 +484,38 @@
     }
 
     // Returns the Motif Variability section: for each source in MOTIF_FREQUENCY_SOURCES that has counts for this locus
-    // (Vamos, then HPRC256, then Asm305), a table of its motifs under a "Source: ..." caption, or '' when no source has
+    // (HPRC256, then Asm305, then Vamos), a table of its motifs under a "Source: ..." caption, or '' when no source has
     // counts. The HPRC256 table gets a footnote when checkIfHprc256MotifCountsComeFromVariationClusterWithDifferentMotifs.
     // The Asm305 table never does, since its counts always come from the locus's own interval.
     //
-    // The section is laid out like the other locus page sections (buildLocusPageSectionHtml), left-aligned. Each table is
-    // in a box that scrolls sideways when the table is wider than the page column (motifs of up to 100bp are shown in
-    // full), so that a wide table neither sticks out of the page nor hides its Frequency column.
+    // The section is laid out like the other locus page sections (buildLocusPageSectionHtml), with the tables side by side,
+    // each as wide as it needs to be, and a table that doesn't fit on the line moves to the next line. A table wider than
+    // the whole section is in a box that scrolls sideways (motifs of up to 100bp are shown in full), so that it neither
+    // sticks out of the page nor hides its Frequency column.
     function generateMotifVariabilitySectionHtml(row) {
         const sourceSectionHtmls = []
-        for (const source of [MOTIF_FREQUENCY_SOURCES.Vamos, MOTIF_FREQUENCY_SOURCES.HPRC256, MOTIF_FREQUENCY_SOURCES.Asm305]) {
+        for (const source of [MOTIF_FREQUENCY_SOURCES.HPRC256, MOTIF_FREQUENCY_SOURCES.Asm305, MOTIF_FREQUENCY_SOURCES.Vamos]) {
             const tableHtml = computeMotifFrequenciesTableHtml(row, source)
             if (!tableHtml) continue
 
-            let html = `<div class='info-font-size' data-motif-frequencies-source='${source.sourceName}'>`
-            html += `<div style='margin-bottom: 10px'>${escapeHtmlText(computeMotifFrequenciesTableCaptionText(row, source))}`
+            // min-width: 0 lets a table wider than the section shrink to the section's width and scroll sideways
+            let html = `<div class='info-font-size' style='min-width: 0' data-motif-frequencies-source='${source.sourceName}'>`
+            // width: 0 with min-width: 100% wraps the caption (and the HPRC256 footnote below) to the width of the table,
+            // rather than letting its text widen the column and push the next table onto the next line
+            html += `<div style='width: 0; min-width: 100%; margin-bottom: 10px'>${escapeHtmlText(computeMotifFrequenciesTableCaptionText(row, source))}`
             html += `<i class='question circle icon link' style='margin-left: 15px;' data-html="${escapeHtmlText(source.helpText)}"></i></div>`
             html += `<div style='overflow-x: auto'>${tableHtml}</div>`
             if (source === MOTIF_FREQUENCY_SOURCES.HPRC256 && checkIfHprc256MotifCountsComeFromVariationClusterWithDifferentMotifs(row)) {
-                html += `<div style='max-width: 500px; margin-top: 10px; color: #555555; font-size: 0.9em; text-align: justify'>`
+                html += `<div style='width: 0; min-width: 100%; margin-top: 10px; color: #555555; font-size: 0.9em'>`
                 html += `HPRC256 data for this locus comes only from the variation cluster ${escapeHtmlText(row['HPRC256_NarrowestInterval'])}, `
                 html += `which contains repeats with different motifs, so this table may list a neighboring repeat's units as motifs of this locus.</div>`
             }
             html += '</div>'
             sourceSectionHtmls.push(html)
         }
-        return buildLocusPageSectionHtml('Motif Variability', sourceSectionHtmls)
+        if (sourceSectionHtmls.length === 0) return ''
+        return buildLocusPageSectionHtml('Motif Variability', [
+            `<div style='display: flex; flex-wrap: wrap; gap: 30px 40px; align-items: flex-start;'>${sourceSectionHtmls.join('')}</div>`])
     }
 
     const displaySearchResults = async () => {
@@ -608,7 +617,7 @@
             hprc256IntervalRows = await fetchAllHprc256IntervalRows(row['LocusId'])
         }
         $('#locus-page-summary-stats').html(
-            generateSummaryStatsTable(row, hprc256IntervalRows)
+            generateSummaryStatsTable(row, hprc256IntervalRows, GLOBAL_PAGE_STATE['summary_stats_allele_group'])
         )
 
         $('#locus-page-efficient-motifs').html(generateMotifVariabilitySectionHtml(row))
@@ -847,6 +856,15 @@
         })
         .on('mouseleave', 'th[data-summary-stats-column], td.summary-stats-dataset-cell', function () {
             $(this).closest('table').find('.summary-stats-highlighted-cell').removeClass('summary-stats-highlighted-cell')
+        })
+        // The "Summary Stats For" radio buttons show the chosen allele group's tables in every section and hide the others
+        .on('change', 'input[name="summary-stats-allele-group"]', function () {
+            const chosenAlleleGroup = this.value
+            GLOBAL_PAGE_STATE['summary_stats_allele_group'] = chosenAlleleGroup
+            writePersistentPageStateToUrl()
+            $('#locus-page-summary-stats [data-allele-group]').each(function () {
+                $(this).toggle(this.dataset.alleleGroup === chosenAlleleGroup)
+            })
         })
 
 

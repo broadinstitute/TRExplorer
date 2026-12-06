@@ -224,9 +224,9 @@ def check_example_locus_asm305_section(section):
 
 
 @pytest.mark.parametrize("locus_id", [EXAMPLE_LOCUS_ID, OTHER_RECORDED_LOCUS_ID])
-def test_the_motif_variability_section_ends_with_the_asm305_table_of_the_catalog_row(open_locus_page, locus_id):
-    """The locus page asks the catalog for the Asm305 columns and shows their table last in the Motif Variability
-    section, under "Source: Asm305 (N haplotypes)"."""
+def test_the_motif_variability_section_shows_the_asm305_table_of_the_catalog_row_after_hprc256(open_locus_page, locus_id):
+    """The locus page asks the catalog for the Asm305 columns and shows their table in the Motif Variability section
+    between the HPRC256 and Vamos tables, under "Source: Asm305 (N haplotypes)"."""
     page, events = open_locus_page(f"locus.html#locusId={locus_id}")
     asm305_table_selector = "#locus-page-efficient-motifs [data-motif-frequencies-source='Asm305']"
     fail_with_unanswered_requests_when_waiting_times_out(
@@ -235,7 +235,7 @@ def test_the_motif_variability_section_ends_with_the_asm305_table_of_the_catalog
     assert page.locator(asm305_table_selector).locator("div").first.inner_text().strip() == \
         f"Source: Asm305 ({num_haplotypes} haplotypes)"
     assert page.evaluate("""() => [...document.querySelectorAll('#locus-page-efficient-motifs [data-motif-frequencies-source]')]
-        .map(sourceSection => sourceSection.dataset.motifFrequenciesSource)""")[-2:] == ["HPRC256", "Asm305"]
+        .map(sourceSection => sourceSection.dataset.motifFrequenciesSource)""") == ["HPRC256", "Asm305", "Vamos"]
     assert_no_unexpected_or_escaped_requests_and_no_errors(events)
 
 

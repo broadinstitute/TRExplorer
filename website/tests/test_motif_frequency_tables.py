@@ -325,18 +325,18 @@ def test_hprc256_locus_table_with_one_motif_and_other(site):
     assert compute_search_results_cell(site, row, "HPRC256") == {"text": "", "popupHtml": None}
 
 
-def test_both_tables_are_stacked_with_vamos_first(site):
-    """A locus with Vamos and HPRC256 counts gets both tables, Vamos first."""
+def test_both_tables_are_shown_with_hprc256_first(site):
+    """A locus with Vamos and HPRC256 counts gets both tables, HPRC256 first."""
     row = {"LocusId": "21-14671542-14671569-TATGTATA", "VamosMotifFrequencies": VAMOS_STRING_WITH_5_MOTIFS,
            "HPRC256_MotifFrequencies": HPRC256_TATGTATA_STRING, "HPRC256_NumUniqueMotifs": 6,
            "HPRC256_NumHaplotypesCountedInMotifFrequencies": 140}
     _, source_sections = generate_motif_variability_section(site, row)
     assert [(source_section["source"], source_section["caption"]) for source_section in source_sections] == [
-        ("Vamos", "Source: Vamos"), ("HPRC256", "Source: HPRC256 (140 haplotypes)")]
+        ("HPRC256", "Source: HPRC256 (140 haplotypes)"), ("Vamos", "Source: Vamos")]
 
 
-def test_asm305_table_is_stacked_under_vamos_and_hprc256_with_its_number_of_haplotypes(site):
-    """A locus with Vamos, HPRC256 and Asm305 counts gets the three tables in that order. The Asm305 table, under
+def test_asm305_table_comes_between_hprc256_and_vamos_with_its_number_of_haplotypes(site):
+    """A locus with HPRC256, Asm305 and Vamos counts gets the three tables in that order. The Asm305 table, under
     "Source: Asm305 (574 haplotypes)", has Frequency and Motif columns and lists its motifs, then "other" in italics,
     with its own help text."""
     row = {"LocusId": "4-93448788-93448861-CCCTT", "VamosMotifFrequencies": VAMOS_STRING_WITH_5_MOTIFS,
@@ -344,9 +344,9 @@ def test_asm305_table_is_stacked_under_vamos_and_hprc256_with_its_number_of_hapl
            "HPRC256_NumHaplotypesCountedInMotifFrequencies": 512, **ASM305_COLUMNS_OF_THE_CCCTT_LOCUS}
     _, source_sections = generate_motif_variability_section(site, row)
     assert [(source_section["source"], source_section["caption"]) for source_section in source_sections] == [
-        ("Vamos", "Source: Vamos"), ("HPRC256", "Source: HPRC256 (512 haplotypes)"),
-        ("Asm305", "Source: Asm305 (574 haplotypes)")]
-    asm305_section = source_sections[2]
+        ("HPRC256", "Source: HPRC256 (512 haplotypes)"), ("Asm305", "Source: Asm305 (574 haplotypes)"),
+        ("Vamos", "Source: Vamos")]
+    asm305_section = source_sections[1]
     assert get_cell_texts(asm305_section["rows"]) == [
         ["Frequency", "Motif"], ["95%", "CCCTT"], ["5%", "CCCTTC"], ["0.1%", "other"]]
     assert asm305_section["rows"][-1]["italicTexts"] == ["0.1%", "other"]
@@ -627,8 +627,8 @@ def test_long_motifs_and_efficient_motifs_are_truncated_in_the_tables(site):
     truncated_efficient_motif = "A" * 50 + "..." + "G" * 50 + " (101bp)"
 
     _, source_sections = generate_motif_variability_section(site, row)
-    assert get_cell_texts(source_sections[0]["rows"])[1] == ["67%", truncated_motif, truncated_efficient_motif]
-    assert get_cell_texts(source_sections[1]["rows"])[1:] == [["67%", motif_of_100bp], ["33%", truncated_motif]]
+    assert get_cell_texts(source_sections[0]["rows"])[1:] == [["67%", motif_of_100bp], ["33%", truncated_motif]]
+    assert get_cell_texts(source_sections[1]["rows"])[1] == ["67%", truncated_motif, truncated_efficient_motif]
 
     vamos_cell = compute_search_results_cell(site, row, "Vamos")
     assert get_cell_texts(vamos_cell["popupRows"])[1] == ["67%", truncated_motif, truncated_efficient_motif]
@@ -645,7 +645,7 @@ def test_help_texts_with_apostrophes_and_quotes_reach_the_popups_intact(site):
         "LocusId": "21-39511106-39511115-TG", "VamosMotifFrequencies": "TG:TG:10",
         "HPRC256_MotifFrequencies": HPRC256_TG_STRING})
     assert [source_section["helpIconPopupHtml"] for source_section in source_sections] == [
-        site["locus_page"].evaluate("() => MOTIF_FREQUENCY_SOURCES.Vamos.helpText"), hprc256_help_text]
+        hprc256_help_text, site["locus_page"].evaluate("() => MOTIF_FREQUENCY_SOURCES.Vamos.helpText")]
 
     cell = compute_search_results_cell(site, {
         "HPRC256_MotifFrequencies": HPRC256_TATGTATA_STRING, "HPRC256_NumUniqueMotifs": 6}, "HPRC256")
@@ -686,6 +686,42 @@ def test_locus_page_help_icon_and_truncated_motif_open_their_popups(site):
     full_sequence_popup.wait_for()
     assert full_sequence_popup.inner_text().split() == ["Full", "sequence", "(790bp)", long_motif]
     page.close()
+
+
+@pytest.mark.parametrize("window_width, expected_table_rows", [
+    (1400, [["HPRC256", "Asm305", "Vamos"]]),
+    (1280, [["HPRC256", "Asm305"], ["Vamos"]]),
+])
+def test_locus_page_shows_the_tables_side_by_side_and_moves_one_that_does_not_fit_to_the_next_line(
+        site, window_width, expected_table_rows):
+    """On the locus page the HPRC256, Asm305 and Vamos tables of the CCCTT locus (with its HPRC256 variation cluster
+    footnote) are side by side, left to right in that order, each as wide as its table, so that none of their columns
+    is hidden. In a 1400px window all 3 fit on one line; in a 1280px window the Vamos table moves to the next line."""
+    page = site["open_page"]("locus.html", viewport_size={"width": window_width, "height": 900})
+    page.evaluate("(row) => $('#locus-page-efficient-motifs').html(generateMotifVariabilitySectionHtml(row))", {
+        **FOOTNOTE_TEST_LOCUS_ROW, **ASM305_COLUMNS_OF_THE_CCCTT_LOCUS,
+        "VamosMotifFrequencies": "CCCTT:CCCTT:10,CCTTT:CCTTT:2"})
+    table_positions = page.evaluate("""() => [...document.querySelectorAll(
+            '#locus-page-efficient-motifs [data-motif-frequencies-source]')].map(section => ({
+        source: section.dataset.motifFrequenciesSource,
+        top: Math.round(section.getBoundingClientRect().top),
+        left: section.getBoundingClientRect().left,
+        right: section.getBoundingClientRect().right,
+        sectionWidth: section.getBoundingClientRect().width,
+        tableWidth: section.querySelector('table').getBoundingClientRect().width,
+        hiddenTableWidth: section.querySelector('table').parentElement.scrollWidth
+            - section.querySelector('table').parentElement.clientWidth,
+    }))""")
+    table_rows = {}
+    for table_position in table_positions:
+        table_rows.setdefault(table_position["top"], []).append(table_position)
+    assert [[table_position["source"] for table_position in table_row]
+            for _, table_row in sorted(table_rows.items())] == expected_table_rows
+    for table_row in table_rows.values():
+        assert all(left["right"] < right["left"] for left, right in zip(table_row, table_row[1:]))
+    for table_position in table_positions:
+        assert table_position["hiddenTableWidth"] == 0
+        assert abs(table_position["sectionWidth"] - table_position["tableWidth"]) < 1
 
 
 @pytest.mark.parametrize("window_width", [1000, 1400])

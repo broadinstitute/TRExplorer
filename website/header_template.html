@@ -744,6 +744,7 @@ gtag('config', 'G-6R8FPBQRFH');
         'asm305_selected_sample_ids': 'asm305ssi',
         // 'source' is the alias of sourceCatalog
         'allele_sequences_source': 'alleleSource',
+        'summary_stats_allele_group': 'summaryStatsFor',
     }
 
     // Reverse mapping from URL param names to internal state names
@@ -1283,12 +1284,12 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // The tables of each summary statistics section, in page order, by the alleles their rows describe: both alleles of
     // every sample, the shorter allele of each sample, and the one allele of each male sample on chrX and chrY. A row's
-    // alleleGroup says which table it is in. Each title is shown in bold, followed by what the table is for, if given,
-    // in normal weight.
+    // alleleGroup says which table it is in. Each title is shown above its table in bold, followed by what the table is
+    // for, if given, in normal weight. radioButtonLabel is the table's option in the "Summary Stats For" radio buttons.
     const SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP = {
-        allAlleles: { title: 'All alleles' },
-        shorterAllele: { title: 'Shorter alleles', purpose: 'for analyzing biallelic expansions' },
-        maleAlleleOnChrXOrY: { title: 'Shorter alleles in males only', purpose: 'for analyzing hemizygous expansions' },
+        allAlleles: { title: 'All alleles', radioButtonLabel: 'All alleles' },
+        shorterAllele: { title: 'Shorter alleles', purpose: 'for analyzing biallelic expansions', radioButtonLabel: 'Shorter alleles' },
+        maleAlleleOnChrXOrY: { title: 'Shorter alleles in males only', purpose: 'for analyzing hemizygous expansions', radioButtonLabel: 'Males only' },
     }
 
     // The summary statistics table rows of a dataset's shorter alleles and of its male samples' alleles on chrX and chrY,
@@ -1404,7 +1405,11 @@ gtag('config', 'G-6R8FPBQRFH');
         }
     }
 
-    const generateSummaryStatsTable = (row, hprc256IntervalRows) => {
+    // shownAlleleGroup is the key in SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP of the tables to show, chosen with the
+    // "Summary Stats For" radio buttons at the top of the first section. The other tables are drawn hidden, so that the
+    // radio buttons can show them without drawing the tables again. The all-alleles tables are shown when the locus has
+    // no rows for shownAlleleGroup.
+    const generateSummaryStatsTable = (row, hprc256IntervalRows, shownAlleleGroup) => {
         // hprc256IntervalRows is optional; when provided (lazy-fetched per-(LocusId, Interval) stratified
         // LPS rows, see fetchAllHprc256IntervalRows) the HPRC256 dataset is split into one row per interval,
         // replacing the single catalog-driven HPRC256 row. The interval label is shown inside the
@@ -1444,24 +1449,44 @@ gtag('config', 'G-6R8FPBQRFH');
             return ''
         }
 
+        // The allele groups that have rows: all alleles always, since its tables list the datasets with no data, and the
+        // shorter alleles and the male samples' alleles on chrX and chrY when the locus has values for them
+        const alleleGroupsWithRows = Object.keys(SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP).filter(
+            alleleGroup => alleleGroup === 'allAlleles' || datasets.some(dataset => dataset.alleleGroup === alleleGroup))
+        const alleleGroupToShow = alleleGroupsWithRows.includes(shownAlleleGroup) ? shownAlleleGroup : 'allAlleles'
+        // The radio buttons are left out when only the all-alleles tables have rows
+        const alleleGroupRadioButtonsHtml = alleleGroupsWithRows.length < 2 ? '' :
+            `<div class="summary-stats-allele-group-choice" style="display: flex; align-items: center; gap: 1.2em; flex-wrap: wrap; margin-bottom: 20px;"><b>Summary Stats For:</b>`
+            + alleleGroupsWithRows.map(alleleGroup => `<label style="display: inline-flex; align-items: center; cursor: pointer;">`
+                + `<input type="radio" name="summary-stats-allele-group" value="${alleleGroup}" style="margin: 0 5px 0 0;"${alleleGroup === alleleGroupToShow ? ' checked' : ''}>`
+                + `${SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP[alleleGroup].radioButtonLabel}</label>`).join('')
+            + `</div>`
+
         let html = ''
         // Every section is shown once the locus has any data, since its all-alleles table lists the datasets with no data
-        for (const section of SUMMARY_STATS_SECTIONS) {
+        for (const [sectionIndex, section] of SUMMARY_STATS_SECTIONS.entries()) {
             const datasetsInSection = datasets.filter(dataset => section.measures.includes(dataset.measure)).sort(
                 (a, b) => section.measures.indexOf(a.measure) - section.measures.indexOf(b.measure))
 
             html += `<div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">`
+            // The radio buttons choose the tables of every section, so they are above the first section's title
+            if (sectionIndex === 0) html += alleleGroupRadioButtonsHtml
             html += `<div style="text-align: center; margin-bottom: 15px;"><span style="font-weight: bold">Allele Frequency Distribution Summary Statistics: ${section.title}</span></div>`
 
-            // One table per allele group that has rows: the all-alleles table always, since it lists the datasets with no data
-            for (const [alleleGroup, { title, purpose }] of Object.entries(SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP)) {
+            // One table per allele group that has rows in any section, so that the radio buttons can show each group in
+            // every section, with a note instead of the table in a section that has no rows for it
+            for (const alleleGroup of alleleGroupsWithRows) {
+                const { title, purpose } = SUMMARY_STATS_TABLE_TITLE_BY_ALLELE_GROUP[alleleGroup]
                 const datasetsInTable = datasetsInSection.filter(dataset => dataset.alleleGroup === alleleGroup)
-                if (alleleGroup !== 'allAlleles' && !datasetsInTable.length) continue
 
-                html += `<div data-allele-group="${alleleGroup}" style="margin-top: 20px;">`
-                // The key to the shaded cells is on the right of the first table's title, where it can't run into the
-                // section heading
-                html += `<div style="display: flex; justify-content: space-between; margin-bottom: 6px;"><span><b>${title}</b>${purpose ? ` (${purpose})` : ''}</span>${alleleGroup === 'allAlleles' ? `<span><span style="display: inline-block; width: 14px; height: 14px; background-color: #e8f4fc; border: 1px solid #888; vertical-align: middle;"></span> = number of repeats</span>` : ''}</div>`
+                html += `<div data-allele-group="${alleleGroup}" style="margin-top: 20px;${alleleGroup === alleleGroupToShow ? '' : ' display: none;'}">`
+                // The key to the shaded cells is on the right of the table's title, where it can't run into the section
+                // heading
+                html += `<div style="display: flex; justify-content: space-between; margin-bottom: 6px;"><span><b>${title}</b>${purpose ? ` (${purpose})` : ''}</span>${datasetsInTable.length ? `<span><span style="display: inline-block; width: 14px; height: 14px; background-color: #e8f4fc; border: 1px solid #888; vertical-align: middle;"></span> = number of repeats</span>` : ''}</div>`
+                if (!datasetsInTable.length) {
+                    html += `<div style="color: #686868;">This locus has no data for these alleles in this section</div></div>`
+                    continue
+                }
                 // A fixed layout with the same Dataset column width lines up the number columns of all the tables
                 html += `<table class="ui compact celled table summary-stats-table" style="font-size: 0.95em; margin-top: 0; table-layout: fixed;">`
 
