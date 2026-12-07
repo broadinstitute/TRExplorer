@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import threading
+import urllib.parse
 
 import pytest
 
@@ -14,6 +15,16 @@ WEBSITE_DIR = os.path.join(os.path.dirname(__file__), "..", "..")
 
 # Directory containing the Jinja2 templates and generate_website.py
 TEMPLATE_DIR = os.path.join(os.path.dirname(__file__), "..")
+
+# The hosts of the site's Google Analytics and Microsoft Clarity scripts (see header_template.html), and of the
+# requests those scripts send
+ANALYTICS_HOSTS = ("googletagmanager.com", "google-analytics.com", "clarity.ms")
+
+
+def check_if_url_is_an_analytics_request(url):
+    """Returns whether a URL's host is one of ANALYTICS_HOSTS or a subdomain of one."""
+    host = urllib.parse.urlparse(url).hostname or ""
+    return any(host == analytics_host or host.endswith(f".{analytics_host}") for analytics_host in ANALYTICS_HOSTS)
 
 
 class QuietHTTPHandler(http.server.SimpleHTTPRequestHandler):
@@ -47,6 +58,16 @@ def base_url(regenerate_website):
     thread.start()
     yield f"http://127.0.0.1:{port}"
     server.shutdown()
+
+
+@pytest.fixture
+def context(context):
+    """pytest-playwright's browser context of each test, whose requests to the site's analytics get an empty answer, so
+    that test runs aren't counted as visits to the site. The answer is an empty script rather than a blocked request,
+    which would show as a console error. (Tests that open their own context with
+    browser_context_that_answers_requests_locally.py already answer these requests that way.)"""
+    context.route(check_if_url_is_an_analytics_request, lambda route: route.fulfill(status=200, body=""))
+    return context
 
 
 @pytest.fixture

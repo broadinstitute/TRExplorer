@@ -15,8 +15,9 @@ genomes). Two tables per tier are read here, plus two shorter-allele tables for 
         sample (see below), by the LPS of any motif and by the total length.
 
 A TRID is either one locus ("chrom-start-end-motif") or a comma-separated list of the loci inside a variation
-cluster. A locus can have its own TRID, be listed in one or more clusters (every cluster whose span contains it), or
-both. Clusters can be nested or overlap, so a locus can be in several of them.
+cluster. A locus can have its own TRID, be listed in the TRIDs of one or more clusters, or both. Clusters can be nested or
+overlap, so a locus can be listed in several of them, and a locus can also lie between a cluster's first and last loci
+without being listed in its TRID.
 
 LPS datasets (AoU2Mid, AoU2High): rows are assigned to loci by the rule that combine_AoU_tables.py also uses for phase 1
 (AoU_LPS_row_to_locus_assignment.py). A row is assigned to every locus of its TRID whose motif matches the LPS motif on
@@ -28,8 +29,9 @@ span) gets no statistics. The VariationClusterSpan column gives the span of the 
 
 Total length datasets (AoU2MidTotalLength, AoU2HighTotalLength): as for the HPRC256TotalLength columns, a locus inside a
 variation cluster gets the total length of the whole cluster divided by its own motif length, since TRGT's single-locus
-allele lengths for a repeat inside a cluster often absorb the variation of its neighbors. Danzi's TRIDs don't say which
-of several overlapping clusters a locus belongs to, so it gets the narrowest cluster that contains it. The span of a
+allele lengths for a repeat inside a cluster often absorb the variation of its neighbors. A locus listed in the TRIDs of
+several overlapping clusters gets the narrowest of them. A locus that lies inside a cluster's span without being listed
+in its TRID keeps its own TRID's statistics. The span of a
 cluster is measured from the start of its first locus to the end of its last one, since Danzi's tables don't give the
 cluster's own interval, which can extend further. A locus whose narrowest clusters (several of the same span) give
 different statistics gets none. A locus in no cluster gets its own TRID. The VariationClusterSpan column gives the span

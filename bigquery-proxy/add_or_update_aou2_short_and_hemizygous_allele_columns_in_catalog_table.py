@@ -56,8 +56,10 @@ def read_staging_table(tsv_path_by_column_prefix, column_names, integer_column_n
     staging_table = None
     for column_prefix, tsv_path in tsv_path_by_column_prefix.items():
         print(f"Reading {tsv_path}")
+        # float_precision="round_trip" reads each number the way Python's float() does, as load_bigquery_main_table.py
+        # does. pandas' default parser can differ in the last digits (0.0013113339851077385 -> 0.0013113339851077).
         df = pd.read_table(tsv_path, usecols=["LocusId"] + list(column_names),
-                           dtype={column: "Int64" for column in integer_column_names})
+                           dtype={column: "Int64" for column in integer_column_names}, float_precision="round_trip")
         df = df.rename(columns={column: f"{column_prefix}{column}" for column in column_names})
         staging_table = df if staging_table is None else staging_table.merge(
             df, on="LocusId", how="outer", validate="one_to_one")  # ANALYSIS_OK[join]: a locus missing from one table gets NULLs for that dataset

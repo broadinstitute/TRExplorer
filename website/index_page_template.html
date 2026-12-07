@@ -207,9 +207,10 @@
 <!-- Shows an export's progress (elapsed time) while the proxy prepares the file(s), then its result or error, plus any
 note about the export format, and for an export split into several files, one line per file. Fixed to the top right of
 the window, so it stays visible while the page scrolls, and 70px from the top, below the header stripe, so that it
-doesn't cover the header's links. Its z-index is below Semantic UI's modal dimmer (1000), so a dialog opened while it
-shows is drawn over it. The close icon is inside a button, so that keyboard users can reach it with Tab. -->
-<div id="export-progress-banner" class="ui message" style="display: none; position: fixed; top: 70px; right: 1em; z-index: 900; max-width: min(520px, calc(100vw - 2em)); margin: 0; box-shadow: 0 2px 8px rgba(0,0,0,0.2);">
+doesn't cover the header's links. Its height is limited to the window, and it scrolls, so that every line of a long
+file list can be reached. Its z-index is below Semantic UI's modal dimmer (1000), so a dialog opened while it shows is
+drawn over it. The close icon is inside a button, so that keyboard users can reach it with Tab. -->
+<div id="export-progress-banner" class="ui message" style="display: none; position: fixed; top: 70px; right: 1em; z-index: 900; max-width: min(520px, calc(100vw - 2em)); max-height: calc(100vh - 80px); overflow-y: auto; margin: 0; box-shadow: 0 2px 8px rgba(0,0,0,0.2);">
     <button type="button" id="export-progress-banner-close-button" aria-label="Close the export status" title="Close"
             style="position: absolute; top: 0.6em; right: 0.5em; padding: 0; border: none; background: none; color: inherit; cursor: pointer; opacity: 0.7;">
         <i class="close icon" aria-hidden="true" style="margin: 0;"></i>
@@ -1284,8 +1285,9 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
 
             // Load saved export column selections from localStorage, or fall back to the columns the visible table columns
             // need. Selections saved before December 2026 can name AoU1 columns by their old AoU1027 names. The fallback
-            // checks an Asm305 column only when a visible Asm305 column needs it, since no Asm305 column is checked by
-            // default, while the polymorphism columns need every standard deviation (Asm305's too) for their popups.
+            // checks an Asm305 column only when a visible Asm305 column needs it. This leaves out, on purpose, the
+            // Asm305_Stdev and Asm305TotalLength_Stdev columns that the polymorphism columns need for their popups, so
+            // that the export dialog starts with no Asm305 column checked unless the results table shows one.
             const savedSelections = localStorage.getItem('exportColumnSelections')
             const preSelectedExportColumns = savedSelections
                 ? new Set(JSON.parse(savedSelections).map(renameAoU1027ToAoU1))
@@ -2249,15 +2251,16 @@ shows is drawn over it. The close icon is inside a button, so that keyboard user
                 }
                 // A multi-file export lists each file in the banner, and marks it once the page has initiated its
                 // download. The page can't tell whether the browser then started the download: browsers ask before
-                // letting a page download several files, and can block them, so the banner says what to do then.
+                // letting a page download several files, and can block them, so the banner says what to do then, above
+                // the file list, where it shows without scrolling the banner.
                 const fileLines = numFiles > 1
                     ? results.public_urls.map((url, i) => $('<div>').text(`File ${i + 1} of ${numFiles}: waiting`))
                     : []
                 const multipleDownloadsHint = numFiles > 1
-                    ? [$('<div style="margin-top: 0.4em">').text('If your browser asks whether to allow this site to download multiple files, choose Allow.')]
+                    ? [$('<div style="margin-bottom: 0.4em">').text('If your browser asks whether to allow this site to download multiple files, choose Allow.')]
                     : []
                 finishExportProgressBanner(exportNumber, `Downloading ${results.total_results.toLocaleString()} records` +
-                    (numFiles > 1 ? ` in ${numFiles} files` : ''), 'success', [...fileLines, ...multipleDownloadsHint])
+                    (numFiles > 1 ? ` in ${numFiles} files` : ''), 'success', [...multipleDownloadsHint, ...fileLines])
                 for (const [i, url] of results.public_urls.entries()) {
                     console.log('Downloading URL:', url)
                     // Create and trigger download link using jQuery

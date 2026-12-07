@@ -1408,7 +1408,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "INTEGER",
         "name": "HPRC256_NumHaplotypesCountedInMotifFrequencies",
-        "description": "The number of HPRC256 haplotypes whose alleles were counted in HPRC256_MotifFrequencies. Alleles that couldn't be split (for example, because they were too long) are not counted.",
+        "description": "The number of HPRC256 haplotypes whose alleles were counted in HPRC256_MotifFrequencies. Alleles that couldn't be split (for example, because they were too long), and alleles that hold only partial copies of a motif at their ends, which aren't counted, are left out.",
         "displayName": "HPRC256 Num Haplotypes In Motif Frequencies",
         "allowCustomFilter": True,
         "allowExport": True,

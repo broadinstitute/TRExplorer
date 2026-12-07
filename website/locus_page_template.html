@@ -207,8 +207,8 @@
         // The Asm305 allele histograms and genotype heatmaps, and the summary statistics, of each allele size measure
         // (LPS and total length)
         ...["Asm305_", "Asm305TotalLength_"].flatMap(prefix =>
-            ["AlleleHistogram", "BiallelicHistogram", "MinAllele", "ModeAllele", "Stdev", "Median", "99thPercentile",
-             "MaxAllele", "NumCalledAlleles"].map(suffix => `${prefix}${suffix}`)),
+            ["AlleleHistogram", "BiallelicHistogram", ...Object.values(SUMMARY_STATS_COLUMN_SUFFIX_BY_STATISTIC)].map(
+                suffix => `${prefix}${suffix}`)),
 
         "TenK10K_AlleleHistogram",
         "TenK10K_BiallelicHistogram",
@@ -232,8 +232,8 @@
 
         // The summary statistics of the AoU phase 2 datasets, and the variation cluster their statistics came from
         ...AOU2_DATASETS.flatMap(dataset =>
-            ["MinAllele", "ModeAllele", "Stdev", "Median", "99thPercentile", "MaxAllele", "NumCalledAlleles",
-             "VariationClusterSpan"].map(suffix => `${dataset.prefix}${suffix}`)),
+            [...Object.values(SUMMARY_STATS_COLUMN_SUFFIX_BY_STATISTIC), "VariationClusterSpan"].map(
+                suffix => `${dataset.prefix}${suffix}`)),
 
         // The shorter-allele and hemizygous rows of the summary statistics table
         ...SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS,

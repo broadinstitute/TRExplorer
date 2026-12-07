@@ -1266,9 +1266,10 @@ gtag('config', 'G-6R8FPBQRFH');
     // samples' alleles on chrX and chrY, from their ShortAllele* and HemiAllele* columns
     const DATASET_PREFIXES_WITH_SHORT_AND_HEMIZYGOUS_ALLELE_ROWS = ['HPRC256_', 'HPRC256TotalLength_', 'Asm305_',
         'Asm305TotalLength_', 'AoU2High_', 'AoU2HighTotalLength_']
-    // The statistics of the ShortAllele* and HemiAllele* columns, e.g. HPRC256_ShortAlleleMin, and the summary statistics
-    // table column each one is shown in
-    const SUMMARY_STATS_COLUMN_SUFFIX_BY_SHORT_AND_HEMIZYGOUS_ALLELE_STATISTIC = {
+    // The summary statistics, as the ShortAllele* and HemiAllele* columns (e.g. HPRC256_ShortAlleleMin) and the stratified
+    // rows of the per-sample data name them, and the summary statistics table column (and catalog column name suffix,
+    // e.g. HPRC256_MinAllele) each one is shown in
+    const SUMMARY_STATS_COLUMN_SUFFIX_BY_STATISTIC = {
         Min: 'MinAllele', Mode: 'ModeAllele', Stdev: 'Stdev', Median: 'Median', '99thPercentile': '99thPercentile',
         Max: 'MaxAllele', NumCalledAlleles: 'NumCalledAlleles',
     }
@@ -1280,7 +1281,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // The ShortAllele* and HemiAllele* columns the locus page fetches for the summary statistics table
     const SHORT_AND_HEMIZYGOUS_ALLELE_COLUMNS = DATASET_PREFIXES_WITH_SHORT_AND_HEMIZYGOUS_ALLELE_ROWS.flatMap(prefix =>
         ['ShortAllele', 'HemiAllele'].flatMap(allele =>
-            Object.keys(SUMMARY_STATS_COLUMN_SUFFIX_BY_SHORT_AND_HEMIZYGOUS_ALLELE_STATISTIC).map(
+            Object.keys(SUMMARY_STATS_COLUMN_SUFFIX_BY_STATISTIC).map(
                 statistic => `${prefix}${allele}${statistic}`)))
 
     // The datasets of the summary statistics tables, in row order: AoU, then HPRC256, then Asm305 (and the short-read
@@ -1316,7 +1317,7 @@ gtag('config', 'G-6R8FPBQRFH');
     const buildShortAndHemizygousAlleleDatasetRows = (dataset, row, name = dataset.name) => {
         if (!DATASET_PREFIXES_WITH_SHORT_AND_HEMIZYGOUS_ALLELE_ROWS.includes(dataset.prefix)) return []
         const buildSourceRow = (allele) => Object.fromEntries(
-            Object.entries(SUMMARY_STATS_COLUMN_SUFFIX_BY_SHORT_AND_HEMIZYGOUS_ALLELE_STATISTIC).map(
+            Object.entries(SUMMARY_STATS_COLUMN_SUFFIX_BY_STATISTIC).map(
                 ([statistic, columnSuffix]) => [`${dataset.prefix}${columnSuffix}`, row[`${dataset.prefix}${allele}${statistic}`]]))
         const shortAlleleSourceRow = buildSourceRow('ShortAllele')
         const hemizygousAlleleSourceRow = buildSourceRow('HemiAllele')
@@ -1394,8 +1395,19 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     // A dataset's name, followed by the variation cluster its statistics came from when they describe one rather than
-    // the locus alone: an AoU row's VariationClusterSpan, or HPRC256:Length's HPRC256TotalLength_Interval
+    // the locus alone: an AoU row's VariationClusterSpan, or HPRC256:Length's HPRC256TotalLength_Interval. The
+    // HPRC256:LPS row of the catalog row (in the one-row layout of the summary statistics tables) is followed by its
+    // HPRC256_NarrowestInterval when that isn't the locus's own interval, e.g. at a locus whose only HPRC256 interval is
+    // its variation cluster.
     const describeDatasetWithItsVariationCluster = (dataset, sourceRow) => {
+        if (dataset.prefix === 'HPRC256_') {
+            const narrowestInterval = sourceRow['HPRC256_NarrowestInterval']
+            if (!narrowestInterval || !sourceRow['LocusId'] || narrowestInterval === formatLocusInterval(sourceRow['LocusId'])) {
+                return dataset.name
+            }
+            const isVariationCluster = narrowestInterval === (sourceRow['VariationCluster'] || '').replace(/^chr/, '')
+            return `${dataset.name} — ${describeVariationClusterOrStandaloneTRInterval(narrowestInterval, isVariationCluster)}`
+        }
         const variationClusterSpan = dataset.prefix === 'HPRC256TotalLength_'
             ? findHprc256TotalLengthVariationCluster(sourceRow)
             : sourceRow[dataset.prefix + 'VariationClusterSpan']
@@ -1422,15 +1434,8 @@ gtag('config', 'G-6R8FPBQRFH');
             description: showIntervalInName
                 ? 'Number of repeats in the longest pure segment of the catalog motif in 256 HPRC PacBio samples'
                 : SUMMARY_STATS_DATASETS.find(d => d.prefix === 'HPRC256_').description,
-            sourceRow: {
-                HPRC256_MinAllele: stratifiedRow['Min'],
-                HPRC256_Median: stratifiedRow['Median'],
-                HPRC256_99thPercentile: stratifiedRow['99thPercentile'],
-                HPRC256_MaxAllele: stratifiedRow['Max'],
-                HPRC256_NumCalledAlleles: stratifiedRow['NumCalledAlleles'],
-                HPRC256_ModeAllele: stratifiedRow['Mode'],
-                HPRC256_Stdev: stratifiedRow['Stdev'],
-            },
+            sourceRow: Object.fromEntries(Object.entries(SUMMARY_STATS_COLUMN_SUFFIX_BY_STATISTIC).map(
+                ([statistic, columnSuffix]) => [`HPRC256_${columnSuffix}`, stratifiedRow[statistic]])),
         }
     }
 
@@ -3670,15 +3675,14 @@ gtag('config', 'G-6R8FPBQRFH');
         }
     }
 
-    for (const columnName of ['StdevFromIllumina174k']) {
-        TABLE_COLUMNS[columnName] = {
-            displayName: `σ<sub>${STDEV_SIGMA_SUBSCRIPTS[columnName]}</sub>`,
-            helpText: STDEV_HELP_TEXTS[columnName],
-            getValue: (row) => row[columnName] != null ? grayIfZero(row[columnName], row[columnName]) : '',
-            defaultSortDirection: 'DESC',
-            getSortColumns: () => [columnName],
-            getRequiredColumns: () => [columnName]
-        }
+    TABLE_COLUMNS['StdevFromIllumina174k'] = {
+        displayName: `σ<sub>${STDEV_SIGMA_SUBSCRIPTS['StdevFromIllumina174k']}</sub>`,
+        helpText: STDEV_HELP_TEXTS['StdevFromIllumina174k'],
+        getValue: (row) => row['StdevFromIllumina174k'] != null
+            ? grayIfZero(row['StdevFromIllumina174k'], row['StdevFromIllumina174k']) : '',
+        defaultSortDirection: 'DESC',
+        getSortColumns: () => ['StdevFromIllumina174k'],
+        getRequiredColumns: () => ['StdevFromIllumina174k']
     }
 
     // ----- HPRC256 decomposed-allele rendering -----
@@ -4109,8 +4113,10 @@ gtag('config', 'G-6R8FPBQRFH');
         }
         if (allele.skipReason) {
             let note
+            // The decomposition also reports contains_invalid_bases when TRViz fails on a sequence of only ACGT bases
             if (allele.skipReason === 'too_long') note = '(decomposition skipped: too long)'
-            else if (allele.skipReason === 'contains_invalid_bases') note = '(skipped: contains N or other non-ACGT)'
+            else if (allele.skipReason === 'contains_invalid_bases' && /[^ACGT]/i.test(allele.seq)) note = '(skipped: contains N or other non-ACGT)'
+            else if (allele.skipReason === 'contains_invalid_bases') note = '(decomposition failed)'
             else note = `(skipped: ${allele.skipReason})`
             return `<div style="font-style:italic; color:#888;">${escapeHtmlText(note)}</div>
                 <div style="margin-top:4px; font-family:monospace; font-size:0.85em; overflow-wrap:anywhere; color:#333;">${escapeHtmlText(allele.seq)}</div>`
@@ -4141,9 +4147,11 @@ gtag('config', 'G-6R8FPBQRFH');
             ? `<div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">${seqCell}${refBadge}</div>`
             : seqCell
         const widthFor = key => ALLELE_TABLE_COLUMNS[key].width ? `width:${ALLELE_TABLE_COLUMNS[key].width};` : ''
+        // An allele whose decomposition was skipped has no repeat count (a spanning deletion has 0 repeats)
+        const numRepeats = allele.skipReason && allele.skipReason !== 'spanning_del' ? '-' : allele.motifUnits.length
         return `<td style="padding:8px; vertical-align:top;">${cellContent}</td>
             <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; ${widthFor('size')}">${lengthBp.toLocaleString('en-US')} bp</td>
-            <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; ${widthFor('repeats')}">${allele.motifUnits.length}</td>
+            <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; ${widthFor('repeats')}">${numRepeats}</td>
             <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; color:#666; ${widthFor('fraction')}">${allele.count}/${totalCalled}</td>
             <td style="padding:8px; vertical-align:top; text-align:right; white-space:nowrap; font-weight:600; color:#333; ${widthFor('percent')}">${freq}%</td>`
     }

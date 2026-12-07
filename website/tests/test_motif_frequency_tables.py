@@ -429,8 +429,9 @@ def test_motif_table_percentages_never_round_a_present_motif_to_0_or_a_partial_s
 
 
 def test_hprc256_table_shows_a_dominant_motif_and_a_rare_other_with_inequalities(site):
-    """GT:4095,AT:2 (from the catalog row of 1-2156921-2156937-GT) shows GT as >99.9%, and AT, which would show as less
-    than 0.2%, in the "other" row as <0.1%. The search results cell is blank, since only one motif is shown."""
+    """A made-up string GT:4095,AT:2 (the counts of the GT locus 1-2156921-2156937-GT, with its rare motif named) shows
+    GT as >99.9%, and AT, which would show as less than 0.2%, in the "other" row as <0.1%. The search results cell is
+    blank, since only one motif is shown."""
     row = {"LocusId": "1-2156921-2156937-GT", "HPRC256_MotifFrequencies": "GT:4095,AT:2",
            "HPRC256_NumUniqueMotifs": 2, "HPRC256_NumHaplotypesCountedInMotifFrequencies": 512}
     _, source_sections = generate_motif_variability_section(site, row)

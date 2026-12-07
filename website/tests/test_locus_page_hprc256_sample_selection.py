@@ -654,9 +654,9 @@ def assert_no_unexpected_requests_and_no_errors(events):
 
 
 def fail_with_unanswered_requests_when_waiting_times_out(events, wait_for_page):
-    """Runs wait_for_page(). When it times out and the page sent a request that no fixture answers (e.g. a catalog
-    query that no recording matches), which explains the timeout, fails with those requests; otherwise the timeout is
-    raised as it is."""
+    """Runs wait_for_page(). When it times out, first runs assert_no_unexpected_requests_and_no_errors, which fails with
+    any request that no fixture answers (e.g. a catalog query that no recording matches), any request that reached the
+    network, or any console error, since these explain the timeout; otherwise the timeout is raised as it is."""
     try:
         wait_for_page()
     except PlaywrightTimeoutError:

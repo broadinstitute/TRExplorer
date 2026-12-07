@@ -38,9 +38,15 @@ import argparse
 import collections
 import gzip
 import os
+import sys
 from pathlib import Path
 
 import pandas as pd
+
+# decompose_hprc_alleles.py, in the parent directory, holds the parsing of a record's variation cluster span and of the
+# LocusIds it covers. It keeps them itself, since it runs on its own as the Hail Batch worker.
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from decompose_hprc_alleles import parse_constituent_locus_ids, parse_struc_vc_span  # noqa: E402,F401
 
 
 def format_distribution(counter):
@@ -138,38 +144,6 @@ def extract_purity_and_methylation_cells_from_sample_field(sample_field, al_inde
                 methylation_cells.append((repeat_count, bin_value(am)))
 
     return purity_cells, methylation_cells
-
-
-def parse_struc_vc_span(struc, trid, chrom, vcf_start_0based, vcf_end_1based):
-    """Returns the VC span for a variation cluster record, or ``""`` for an isolated TR row.
-
-    Three catalog conventions are in circulation. The v1.0.1 variation_clusters_and_isolated_TRs
-    catalog, the one the gnomAD-LR pipeline ran TRGT against, puts the comma-joined repeat ids in
-    the TRID and writes ``STRUC`` as a bare counter, ``<VC1>``, ``<VC2>``, which carries no span at
-    all. A later convention keeps the ids in the TRID but writes the span into ``STRUC``,
-    ``<VC:chrom:start-end>``. The newest one, which fixes the duplicate-TRID problem in
-    https://github.com/PacificBiosciences/trgt-lps/issues/5, gives the cluster its own TRID
-    ``VC:chrom:start-end`` and moves the repeat ids into ``STRUC``.
-
-    All three put the span on the record itself, so derive it from POS and END rather than from
-    whichever field happens
-    to carry it. The span follows the no-``chr`` convention used by TRIDs in this catalog
-    (e.g. ``13:102161564-102161724``).
-    """
-    if not struc.startswith("<VC") and not trid.startswith("VC:"):
-        return ""
-    return f"{_strip_chr(chrom)}:{vcf_start_0based}-{vcf_end_1based}"
-
-
-def parse_constituent_locus_ids(trid, struc):
-    """Returns the ids of the repeats a record covers, under any of the catalog conventions.
-
-    A cluster written in the newer convention names itself in TRID and lists its repeats in
-    ``STRUC``; every other row lists them in TRID.
-    """
-    if trid.startswith("VC:") and struc.startswith("<VC:"):
-        return struc[4:-1].split(",") if struc.endswith(">") else struc[4:].split(",")
-    return trid.split(",")
 
 
 def find_purity_locus_ids_and_format_indexes(trid, struc, motifs, format_keys):

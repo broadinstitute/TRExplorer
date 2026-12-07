@@ -328,13 +328,10 @@ def remove_hprc256_values(catalog_row):
 
 
 def test_a_locus_with_no_hprc256_allele_sequences_opens_on_asm305(open_locus_page):
-    """A locus with no HPRC256 data (here the example locus with its HPRC256 columns emptied, and no rows in the HPRC256
-    lookup service) opens on Asm305, whose HPRC256 choice says it has no data and can't be chosen. The URL doesn't get
-    alleleSource, since HPRC256 is still the source asked for."""
-    page, events = open_locus_page(
-        f"locus.html#locusId={EXAMPLE_LOCUS_ID}", change_catalog_row=remove_hprc256_values,
-        lookup_service_response_overrides={
-            (EXAMPLE_LOCUS_ID, HPRC256_SOURCE): {"locusId": EXAMPLE_LOCUS_ID, **EMPTY_LOOKUP_SERVICE_RESPONSE}})
+    """A locus with no HPRC256 data (here the example locus with its HPRC256 columns emptied, so that the page doesn't ask
+    the lookup service for HPRC256 data) opens on Asm305, whose HPRC256 choice says it has no data and can't be chosen.
+    The URL doesn't get alleleSource, since HPRC256 is still the source asked for."""
+    page, events = open_locus_page(f"locus.html#locusId={EXAMPLE_LOCUS_ID}", change_catalog_row=remove_hprc256_values)
     section = wait_for_allele_sequences_section(page, events, ASM305_SOURCE, EXAMPLE_LOCUS_ID)
     check_example_locus_asm305_section(section)
     assert section["sourceOptions"] == [
@@ -342,6 +339,7 @@ def test_a_locus_with_no_hprc256_allele_sequences_opens_on_asm305(open_locus_pag
         {"value": ASM305_SOURCE, "text": "Asm305", "isDisabled": False, "isSelected": True}]
     assert "alleleSource" not in read_url_hash(page)
     assert page.evaluate("() => GLOBAL_PAGE_STATE['allele_sequences_source']") == HPRC256_SOURCE
+    assert count_lookup_service_requests(events, EXAMPLE_LOCUS_ID, HPRC256_SOURCE) == 0
     assert_no_unexpected_requests_and_no_errors(events)
 
 
@@ -349,15 +347,14 @@ def test_a_link_with_alleleSource_asm305_to_a_locus_with_no_hprc256_data_says_hp
     """A link with alleleSource=asm305 to a locus with no HPRC256 data shows Asm305 without trying HPRC256 first, and its
     HPRC256 choice still says it has no data and can't be chosen."""
     page, events = open_locus_page(
-        f"locus.html#locusId={EXAMPLE_LOCUS_ID}&alleleSource=asm305", change_catalog_row=remove_hprc256_values,
-        lookup_service_response_overrides={
-            (EXAMPLE_LOCUS_ID, HPRC256_SOURCE): {"locusId": EXAMPLE_LOCUS_ID, **EMPTY_LOOKUP_SERVICE_RESPONSE}})
+        f"locus.html#locusId={EXAMPLE_LOCUS_ID}&alleleSource=asm305", change_catalog_row=remove_hprc256_values)
     section = wait_for_allele_sequences_section(page, events, ASM305_SOURCE, EXAMPLE_LOCUS_ID)
     check_example_locus_asm305_section(section)
     assert section["sourceOptions"] == [
         {"value": HPRC256_SOURCE, "text": "HPRC256 (no data for this locus)", "isDisabled": True, "isSelected": False},
         {"value": ASM305_SOURCE, "text": "Asm305", "isDisabled": False, "isSelected": True}]
     assert "alleleSource=asm305" in read_url_hash(page)
+    assert count_lookup_service_requests(events, EXAMPLE_LOCUS_ID, HPRC256_SOURCE) == 0
     assert_no_unexpected_requests_and_no_errors(events)
 
 

@@ -75,7 +75,7 @@ undeploy:
 # Load the annotated TR catalog into BigQuery
 load:
 	python3 load_bigquery_main_table.py \
-	    --catalog-path ~/code/tandem-repeat-catalogs/results__2026-02-01/release_draft_2026-02-01/TRExplorer.repeat_catalog_v2.hg38.1_to_1000bp_motifs.EH.with_annotations.json.gz \
+	    --catalog-path ~/code/tandem-repeat-catalogs/results__2026-10-29/release_draft_2026-10-29/TRExplorer.repeat_catalog_v2.1.hg38.1_to_1000bp_motifs.EH.with_annotations.json.gz \
 	    --reference-fasta ~/hg38.fa \
 	    --tenk10k-tsv ../data-prep/tenk10k_str_mt_rows.reformatted.tsv.gz \
 	    --hprc256-tsv ../data-prep/hprc-lps/hprc-lps.per_locus_and_motif.256_samples.tsv.gz \
