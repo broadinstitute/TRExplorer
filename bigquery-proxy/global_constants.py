@@ -213,7 +213,7 @@ def describe_aou_variation_cluster_span_column(dataset_label, has_any_motif_shor
     any_motif_note = (" The shorter-allele and hemizygous statistics come from the same cluster but use the LPS of any "
                       "motif." if has_any_motif_short_and_hemizygous_allele_columns else "")
     what_the_statistics_describe = (
-        "the total length of the whole cluster divided by the motif length of this locus" if measures_total_length
+        "the total length of the cluster divided by the motif length" if measures_total_length
         else "the longest pure segment (LPS) of this locus's motif anywhere in the cluster, so other loci of the "
              "cluster with the same motif can have the same statistics")
     return (f"When the {dataset_label} statistics of this locus come from a variation cluster rather than from the "

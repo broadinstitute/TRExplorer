@@ -1588,7 +1588,7 @@ gtag('config', 'G-6R8FPBQRFH');
     const describeHprc256TotalLengthInterval = (row) => {
         const interval = findHprc256TotalLengthVariationCluster(row)
         return interval
-            ? `<br />This locus is part of the variation cluster ${interval}, so these sizes are the total length of the whole cluster divided by the motif length of this locus`
+            ? `<br />This locus is part of the variation cluster ${interval}, so these sizes are the total length of the cluster divided by the motif length`
             : ''
     }
 
