@@ -31,7 +31,7 @@ if ! git -C "$STRICT_LPS_REPO" diff --quiet HEAD; then
 fi
 echo "=== $(date '+%Y-%m-%d %H:%M:%S')  $("$STRICT_LPS" --version), commit $commit"
 
-"$STRICT_LPS" --only-cataloged-motifs --threads $THREADS "$VCF" | bgzip -@ 4 > "$OUT.tmp"
+"$STRICT_LPS" --only-known-motifs --threads $THREADS "$VCF" | bgzip -@ 4 > "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
 ls -l "$OUT"
 echo "=== $(date '+%Y-%m-%d %H:%M:%S')  done"
