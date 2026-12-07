@@ -13,10 +13,19 @@
 <table class="ui very basic table" style="width: 100%; border: 0px !important; font-weight: 400 !important">
   <tbody class="ui table body">
         <tr class="ui table row" style="border: 0px !important;">
+          <td style="vertical-align: top; font-size: 1.1em;"><b>12/7/2026</b></td>
+          <td style="vertical-align: top; font-size: 1.1em;">
+            <ul>
+		<li>Searches now cover the <a href="https://github.com/broadinstitute/trexplorer-catalog/releases/tag/v2.1" target="_blank">TRExplorer catalog v2.1 draft</a> by default, which adds 58,135 alternative locus definitions to the v2.0 loci.</li>
+		<li>Updated the default result columns to show the <b>Asm305</b> dataset instead of HPRC256: a new <b>Allele Distribution (Asm305:LPS)</b> column, <b>σ<sub>Asm305:LPS</sub></b> and <b>Motifs (Asm305)</b>. The HPRC256 columns can be reenabled by clicking the <i class="setting icon"></i> icon in the top left corner of the results table.</li>
+              </ul>
+          </td>
+        </tr>
+        <tr class="ui table row" style="border: 0px !important;">
           <td style="vertical-align: top; font-size: 1.1em;"><b>12/5/2026</b></td>
           <td style="vertical-align: top; font-size: 1.1em;">
             <ul>
-		<li>Added a new <b>Asm305</b> dataset of allele sequences from 305 diploid haplotype-resolved assemblies. It adds new search filters and the <b>σ<sub>Asm305:LPS</sub></b>, <b>σ<sub>Asm305:Length</sub></b> and <b>Motifs (Asm305)</b> results table columns (hidden by default). On the locus pages, it adds new LPS and total length allele histograms, genotype heatmaps, summary statistics, and a motif table. NOTE: 205 out of the 305 individuals comprising this new assembly-based dataset are also part of the HPRC256 PacBio HiFi dataset.</li>
+		<li>Added a new <b>Asm305</b> dataset of allele sequences from 305 diploid haplotype-resolved assemblies. It adds new search filters and the <b>σ<sub>Asm305:LPS</sub></b>, <b>σ<sub>Asm305:Length</sub></b> and <b>Motifs (Asm305)</b> results table columns. On the locus pages, it adds new LPS and total length allele histograms, genotype heatmaps, summary statistics, and a motif table. NOTE: 205 out of the 305 individuals comprising this new assembly-based dataset are also part of the HPRC256 PacBio HiFi dataset.</li>
 		<li><b>HPRC256:LPS</b> has been recomputed using the new open source <a href="https://github.com/bw2/strict-lps" target="_blank">strict-lps</a> tool instead of TRGT-LPS v0.11.0. It simply counts each allele's exact longest pure stretch, and doesn't attempt to mitigate sequencing errors by joining interrupted stretches of pure repeats the way that TRGT-LPS v0.11.0 does. This makes results easier to interpret, and changes the <b>HPRC256:LPS</b> metrics for ~10% of loci.</li>
 		<li>Removed the <b>78 diploid T2T assemblies</b> dataset since it has been superseded by <b>Asm305</b>.</li>
               </ul>

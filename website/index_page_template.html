@@ -642,6 +642,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
 
         'polymorphism',
 
+        'Asm305_AlleleHistogram',
         'HPRC256_AlleleHistogram',
         'HPRC256TotalLength_AlleleHistogram',
         'TenK10K_AlleleHistogram',
@@ -690,10 +691,10 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         'AoU1_Stdev',
         'AoU2Mid_Stdev',
         'AoU2High_Stdev',
-        'HPRC256_Stdev',
-        'HPRC256_AlleleHistogram',
+        'Asm305_Stdev',
+        'Asm305_AlleleHistogram',
         'VamosMotifFrequencies',
-        'HPRC256_MotifFrequencies',
+        'Asm305_MotifFrequencies',
         'CentromereAndSatelliteRegion',
         //'NonCodingAnnotations',
     ].join(SHOW_COLUMNS_VALUE_DELIMITER)
@@ -745,6 +746,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
             'Asm305_MotifFrequencies',
             'polymorphism',
 
+            'Asm305_AlleleHistogram',
             'HPRC256_AlleleHistogram',
             'HPRC256TotalLength_AlleleHistogram',
             'TenK10K_AlleleHistogram',
@@ -1286,7 +1288,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
             // Load saved export column selections from localStorage, or fall back to the columns the visible table columns
             // need. Selections saved before December 2026 can name AoU1 columns by their old AoU1027 names. The fallback
             // checks an Asm305 column only when a visible Asm305 column needs it. This leaves out, on purpose, the
-            // Asm305_Stdev and Asm305TotalLength_Stdev columns that the polymorphism columns need for their popups, so
+            // Asm305 standard deviation and LPS histogram columns that the polymorphism columns need for their popups, so
             // that the export dialog starts with no Asm305 column checked unless the results table shows one.
             const savedSelections = localStorage.getItem('exportColumnSelections')
             const preSelectedExportColumns = savedSelections
@@ -2618,8 +2620,8 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
                 $('#igv-row')[0].scrollIntoView({ behavior: 'smooth' })
 
                 // Enable the "TRExplorer genome-wide catalog" track if it's not already enabled
-                const wasCatalogTrackOff = !GLOBAL_PAGE_STATE['igv_tr_explorer_catalog_v2']
-                GLOBAL_PAGE_STATE['igv_tr_explorer_catalog_v2'] = 1
+                const wasCatalogTrackOff = !GLOBAL_PAGE_STATE['igv_tr_explorer_catalog_v2_1']
+                GLOBAL_PAGE_STATE['igv_tr_explorer_catalog_v2_1'] = 1
 
                 // Navigate to the locus. Then a browser that doesn't exist yet, or that lacks the catalog track, is
                 // created or updated at the locus that navigateIgvToResult saved in GLOBAL_PAGE_STATE['igvLoc'].
@@ -3180,12 +3182,8 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         }
 
         // The catalog dropdown lives in the advanced filter panel, so while that panel is
-        // hidden the search scopes itself to the default catalog (v2) instead of querying
-        // the whole table, which also holds the v2.1 draft loci.
-        if (!isAdvancedSearchPanelOpen) {
-            conditions.push(SOURCE_CATALOG_SQL_CONDITIONS[DEFAULT_GLOBAL_PAGE_STATE['sourceCatalog']])
-        }
-
+        // hidden the search covers the default catalog (the v2.1 draft), which is the whole
+        // table and so needs no condition.
         if (isAdvancedSearchPanelOpen) {
 
             // Add source catalog condition

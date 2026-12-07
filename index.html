@@ -3985,6 +3985,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // The allele histogram column of each dataset that has a search results "Allele Distribution" column, and that
     // dataset's standard deviation column
     const STDEV_COLUMN_BY_ALLELE_HISTOGRAM_COLUMN = {
+        'Asm305_AlleleHistogram': 'Asm305_Stdev',
         'HPRC256_AlleleHistogram': 'HPRC256_Stdev',
         'HPRC256TotalLength_AlleleHistogram': 'HPRC256TotalLength_Stdev',
         'TenK10K_AlleleHistogram': 'TenK10K_Stdev',
@@ -3993,8 +3994,9 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // The allele histogram charts of the locus page and the polymorphism dialog, in page order: each Asm305 chart right
     // after the HPRC256 chart that measures alleles the same way. Only those with data in the catalog row are drawn, so
-    // the search page's polymorphism dialog draws no Asm305 charts: REQUIRED_DATA_COLUMNS_FOR_POLYMORPHISM_COLUMN leaves
-    // out their histogram columns, so that each search scans less data.
+    // the search page's polymorphism dialog draws the Asm305 LPS charts but not the Asm305 total length charts:
+    // REQUIRED_DATA_COLUMNS_FOR_POLYMORPHISM_COLUMN leaves out the Asm305 total length histogram columns, so that each
+    // search scans less data.
     const ALLELE_HISTOGRAM_CHART_COLUMNS = ['HPRC256_AlleleHistogram', 'Asm305_AlleleHistogram',
         'HPRC256TotalLength_AlleleHistogram', 'Asm305TotalLength_AlleleHistogram', 'TenK10K_AlleleHistogram',
         'AlleleFrequenciesFromIllumina174k']
@@ -4034,6 +4036,7 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     const ALLELE_HISTOGRAM_SHORT_NAMES = {
+        'Asm305_AlleleHistogram': 'Asm305:LPS',
         'HPRC256_AlleleHistogram': 'HPRC256:LPS',
         'HPRC256TotalLength_AlleleHistogram': 'HPRC256:Length',
         'TenK10K_AlleleHistogram': 'TenK10K Phase 1',
@@ -4091,6 +4094,7 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     const ALLELE_HISTOGRAM_HELP_TEXTS = {
+        'Asm305_AlleleHistogram': `Allele frequencies ${ALLELE_FREQUENCY_CHART_SUBTITLES['Asm305_AlleleHistogram']}`,
         'HPRC256_AlleleHistogram': `Allele frequencies ${ALLELE_FREQUENCY_CHART_SUBTITLES['HPRC256_AlleleHistogram']}.`,
         'HPRC256TotalLength_AlleleHistogram': `Allele frequencies ${ALLELE_FREQUENCY_CHART_SUBTITLES['HPRC256TotalLength_AlleleHistogram']}. For a locus in a variation cluster, the sizes are the total length of the whole cluster divided by the motif length of the locus.`,
         'TenK10K_AlleleHistogram': `Allele frequencies ${ALLELE_FREQUENCY_CHART_SUBTITLES['TenK10K_AlleleHistogram']}.`,
@@ -4357,7 +4361,7 @@ gtag('config', 'G-6R8FPBQRFH');
         searchQuery: '',
         showAdvFilters: 0,
 
-        sourceCatalog: 'tr_explorer_catalog_v2', // Source catalog filter
+        sourceCatalog: 'tr_explorer_catalog_v2_1', // Source catalog filter
         keepMotifSize: '',
         keepMotif: '',
 
@@ -4404,7 +4408,7 @@ gtag('config', 'G-6R8FPBQRFH');
         DEFAULT_GLOBAL_PAGE_STATE[rt[0]] = 0
     })
     DEFAULT_GLOBAL_PAGE_STATE['igv_kd_loci'] = 1
-    DEFAULT_GLOBAL_PAGE_STATE['igv_tr_explorer_catalog_v2'] = 1
+    DEFAULT_GLOBAL_PAGE_STATE['igv_tr_explorer_catalog_v2_1'] = 1
 
 
     // based on https://raw.githubusercontent.com/broadinstitute/str-analysis/refs/heads/main/str_analysis/variant_catalogs/variant_catalog_without_offtargets.GRCh38.json
@@ -4747,8 +4751,10 @@ gtag('config', 'G-6R8FPBQRFH');
         }
 
         // The reference allele size comes from the catalog row, so it describes the catalog's interval. For another
-        // interval, whose alleles are measured over a different span, the chart shows no reference allele.
-        const refAlleleSize = usingNonDefaultInterval ? null : parseInt(canvasEl.dataset.refAlleleSize)
+        // interval, whose alleles are measured over a different span, the chart shows no reference allele. Nor does it
+        // when the catalog row gave none (see getReferenceAlleleSizeForColumn), which the canvas holds as "null".
+        const catalogRefAlleleSize = parseInt(canvasEl.dataset.refAlleleSize)
+        const refAlleleSize = usingNonDefaultInterval || Number.isNaN(catalogRefAlleleSize) ? null : catalogRefAlleleSize
         // On the locus page, once its per-sample data has arrived, the user can select samples in the chart
         const sampleSelection = getHprc256SampleSelectionOptionsForChart(chartKind, mainCatalogRow)
         const sharedOpts = {
@@ -5342,9 +5348,13 @@ gtag('config', 'G-6R8FPBQRFH');
             return row['HPRC256_ReferenceLPSRepeatCount']
         }
         // The Asm305 (LPS) alleles are cut to the catalog locus, like its reference sequence, and their LPS is the strict
-        // count, so the reference's is computed from its sequence the same way
-        if (['Asm305_AlleleHistogram', 'Asm305_BiallelicHistogram'].includes(columnName) && row['ReferenceRepeatSequence']) {
-            return computeLongestPureSegmentRepeatCount(row['ReferenceRepeatSequence'], row['ReferenceMotif'])
+        // count, so the reference's is computed from its sequence the same way. A search result of a locus over 10 kb
+        // comes without its reference sequence, so its Asm305 charts mark no reference allele (null), rather than the
+        // reference's total repeat count, which is larger than its LPS when the reference has interruptions.
+        if (['Asm305_AlleleHistogram', 'Asm305_BiallelicHistogram'].includes(columnName)) {
+            return row['ReferenceRepeatSequence']
+                ? computeLongestPureSegmentRepeatCount(row['ReferenceRepeatSequence'], row['ReferenceMotif'])
+                : null
         }
         return row['NumRepeatsInReference']
     }
@@ -7232,7 +7242,7 @@ gtag('config', 'G-6R8FPBQRFH');
 
 
     // The columns the search page asks for to fill the polymorphism columns and their dialog. They leave out the Asm305
-    // histograms, which only the locus page draws (see ALLELE_HISTOGRAM_CHART_COLUMNS).
+    // total length histograms, which only the locus page draws (see ALLELE_HISTOGRAM_CHART_COLUMNS).
     const REQUIRED_DATA_COLUMNS_FOR_POLYMORPHISM_COLUMN = [
         'LocusId',
         'ReferenceRegion',
@@ -7240,6 +7250,10 @@ gtag('config', 'G-6R8FPBQRFH');
         'ReferenceMotif',
         ...ALL_STDEV_COLUMNS,
         'AlleleFrequenciesFromIllumina174k',
+        'Asm305_AlleleHistogram',
+        'Asm305_BiallelicHistogram',
+        // Where the Asm305 LPS charts mark the reference, which is counted from its sequence
+        'ReferenceRepeatSequence',
         'HPRC256_AlleleHistogram',
         'HPRC256_BiallelicHistogram',
         'HPRC256_AlleleSizeAndPurityDistribution',
@@ -8784,7 +8798,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         </a>
     </div>
     <div class="seven wide column" id="header-nav" style="min-width: 700px">
-        <a href="#" id="whats-new-link" style="white-space: nowrap">What's New<span style="font-size: calc(1em - 2px); padding-left: 10px">(12/5/2026)</span></a>
+        <a href="#" id="whats-new-link" style="white-space: nowrap">What's New<span style="font-size: calc(1em - 2px); padding-left: 10px">(12/7/2026)</span></a>
         <a href="#" id="about-link" style="padding-left: 40px">About</a>
         <a href="#" id="faq-link">FAQ</a>
         <a href="#" id="downloads-link">Downloads</a>
@@ -10715,6 +10729,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
 
         'polymorphism',
 
+        'Asm305_AlleleHistogram',
         'HPRC256_AlleleHistogram',
         'HPRC256TotalLength_AlleleHistogram',
         'TenK10K_AlleleHistogram',
@@ -10763,10 +10778,10 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         'AoU1_Stdev',
         'AoU2Mid_Stdev',
         'AoU2High_Stdev',
-        'HPRC256_Stdev',
-        'HPRC256_AlleleHistogram',
+        'Asm305_Stdev',
+        'Asm305_AlleleHistogram',
         'VamosMotifFrequencies',
-        'HPRC256_MotifFrequencies',
+        'Asm305_MotifFrequencies',
         'CentromereAndSatelliteRegion',
         //'NonCodingAnnotations',
     ].join(SHOW_COLUMNS_VALUE_DELIMITER)
@@ -10818,6 +10833,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
             'Asm305_MotifFrequencies',
             'polymorphism',
 
+            'Asm305_AlleleHistogram',
             'HPRC256_AlleleHistogram',
             'HPRC256TotalLength_AlleleHistogram',
             'TenK10K_AlleleHistogram',
@@ -11359,7 +11375,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
             // Load saved export column selections from localStorage, or fall back to the columns the visible table columns
             // need. Selections saved before December 2026 can name AoU1 columns by their old AoU1027 names. The fallback
             // checks an Asm305 column only when a visible Asm305 column needs it. This leaves out, on purpose, the
-            // Asm305_Stdev and Asm305TotalLength_Stdev columns that the polymorphism columns need for their popups, so
+            // Asm305 standard deviation and LPS histogram columns that the polymorphism columns need for their popups, so
             // that the export dialog starts with no Asm305 column checked unless the results table shows one.
             const savedSelections = localStorage.getItem('exportColumnSelections')
             const preSelectedExportColumns = savedSelections
@@ -12691,8 +12707,8 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
                 $('#igv-row')[0].scrollIntoView({ behavior: 'smooth' })
 
                 // Enable the "TRExplorer genome-wide catalog" track if it's not already enabled
-                const wasCatalogTrackOff = !GLOBAL_PAGE_STATE['igv_tr_explorer_catalog_v2']
-                GLOBAL_PAGE_STATE['igv_tr_explorer_catalog_v2'] = 1
+                const wasCatalogTrackOff = !GLOBAL_PAGE_STATE['igv_tr_explorer_catalog_v2_1']
+                GLOBAL_PAGE_STATE['igv_tr_explorer_catalog_v2_1'] = 1
 
                 // Navigate to the locus. Then a browser that doesn't exist yet, or that lacks the catalog track, is
                 // created or updated at the locus that navigateIgvToResult saved in GLOBAL_PAGE_STATE['igvLoc'].
@@ -13253,12 +13269,8 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         }
 
         // The catalog dropdown lives in the advanced filter panel, so while that panel is
-        // hidden the search scopes itself to the default catalog (v2) instead of querying
-        // the whole table, which also holds the v2.1 draft loci.
-        if (!isAdvancedSearchPanelOpen) {
-            conditions.push(SOURCE_CATALOG_SQL_CONDITIONS[DEFAULT_GLOBAL_PAGE_STATE['sourceCatalog']])
-        }
-
+        // hidden the search covers the default catalog (the v2.1 draft), which is the whole
+        // table and so needs no condition.
         if (isAdvancedSearchPanelOpen) {
 
             // Add source catalog condition

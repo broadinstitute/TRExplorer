@@ -215,6 +215,44 @@ def test_the_four_asm305_charts_follow_the_matching_hprc256_charts_and_show_the_
     assert_no_unexpected_requests_and_no_errors(events)
 
 
+def test_the_asm305_lps_charts_mark_no_reference_allele_when_the_row_has_no_reference_sequence(open_search_page):
+    """A search result of a locus over 10 kb comes without its reference sequence. Its Asm305 LPS charts then mark no
+    reference allele, in the results table cell and in the polymorphism dialog, rather than the reference's total
+    repeat count. With the sequence, they mark its strict LPS. The HPRC256 total length chart still marks the total
+    repeat count."""
+    page, state = open_search_page("")
+    page.wait_for_function("() => typeof generatePolymorphismDialogContent === 'function'")
+    charts = page.evaluate("""() => {
+        const row = {LocusId: '1-100-112-CAG', ReferenceRegion: 'chr1:100-112', ReferenceMotif: 'CAG',
+                     NumRepeatsInReference: 441, ReferenceRepeatSequence: null,
+                     Asm305_AlleleHistogram: '2x:10,3x:600', Asm305_BiallelicHistogram: '2/3:5,3/3:300',
+                     HPRC256TotalLength_AlleleHistogram: '440x:10,441x:500'}
+        const readReferenceAlleleSizes = (row) => {
+            const dialogEl = document.createElement('div')
+            dialogEl.innerHTML = generatePolymorphismDialogContent(row)
+            const cellEl = document.createElement('div')
+            cellEl.innerHTML = TABLE_COLUMNS.Asm305_AlleleHistogram.getValue(row)
+            return {
+                dialog: Object.fromEntries([...dialogEl.querySelectorAll('canvas')].map(
+                    canvas => [canvas.dataset.frequenciesColumn, $(canvas).data('ref-allele-size')])),
+                resultsTableCell: $(cellEl.querySelector('canvas')).data('ref-allele-size'),
+            }
+        }
+        return {withoutSequence: readReferenceAlleleSizes(row),
+                withSequence: readReferenceAlleleSizes({...row, ReferenceRepeatSequence: 'CAGCAGCAACAG'})}
+    }""")
+    assert charts["withoutSequence"] == {
+        "dialog": {"Asm305_AlleleHistogram": None, "Asm305_BiallelicHistogram": None,
+                   "HPRC256TotalLength_AlleleHistogram": 441},
+        "resultsTableCell": None}
+    assert charts["withSequence"] == {
+        "dialog": {"Asm305_AlleleHistogram": 2, "Asm305_BiallelicHistogram": 2,
+                   "HPRC256TotalLength_AlleleHistogram": 441},
+        "resultsTableCell": 2}
+    assert not state["pageErrors"], state["pageErrors"]
+    assert not state["networkRequests"]["escaped"], state["networkRequests"]["escaped"]
+
+
 def test_the_page_copy_of_the_strict_lps_count_matches_the_python_one(open_locus_page):
     """computeLongestPureSegmentRepeatCount, which gives the Asm305 LPS charts' reference allele, counts the same
     consecutive exact motif copies as bigquery-proxy/longest_pure_segment_utils.py, including runs that start mid-motif,
@@ -567,8 +605,8 @@ def open_search_page(browser, base_url):
 def test_the_sigma_asm305_search_columns_show_rank_coloring_and_ask_for_their_ranks(open_search_page):
     """The σAsm305:LPS and σAsm305:Length search columns show each standard deviation with its rank tier, colored like
     the other σ columns, and the search asks for their rank columns. They're in the column chooser and the polymorphism
-    filter choices, but not among the columns shown by default. The search columns, the column chooser and the filter
-    choices no longer include the T2T histogram or σT2T."""
+    filter choices, and σAsm305:LPS (but not σAsm305:Length) is among the columns shown by default. The search columns,
+    the column chooser and the filter choices no longer include the T2T histogram or σT2T."""
     page, state = open_search_page(f"showRs=1&showColumns={urllib.parse.quote('ReferenceRegion,Asm305_Stdev,Asm305TotalLength_Stdev')}")
     page.locator("#results-table tbody tr").first.wait_for(timeout=30000)
     headers = [text.strip() for text in page.locator("#results-table thead th.results-table-sortable-header").all_inner_texts()]
@@ -589,7 +627,8 @@ def test_the_sigma_asm305_search_columns_show_rank_coloring_and_ask_for_their_ra
         helpText: TABLE_COLUMNS.Asm305_Stdev.helpText,
     })""")
     assert {"Asm305_Stdev", "Asm305TotalLength_Stdev"} <= set(column_lists["columnChooser"])
-    assert not {"Asm305_Stdev", "Asm305TotalLength_Stdev"} & set(column_lists["shownByDefault"])
+    assert {"Asm305_Stdev", "Asm305_AlleleHistogram"} <= set(column_lists["shownByDefault"])
+    assert not {"Asm305TotalLength_Stdev", "HPRC256_Stdev", "HPRC256_AlleleHistogram"} & set(column_lists["shownByDefault"])
     for choice in [["sigma_Asm305", "Asm305_Stdev"], ["sigma_Asm305TotalLength", "Asm305TotalLength_Stdev"],
                    ["pctile_Asm305", "Asm305_StdevRankPercentile"],
                    ["pctile_Asm305TotalLength", "Asm305TotalLength_StdevRankPercentile"]]:
@@ -676,15 +715,24 @@ def read_columns_checked_in_the_export_dialog(page):
 
 def test_the_export_dialog_checks_an_asm305_column_only_for_a_shown_asm305_column(open_search_page):
     """For a visitor with no saved export selection, the Export dialog checks the columns that the shown table columns
-    need, but with the default columns no Asm305 column, although the default Allele Distribution column needs the
-    Asm305 standard deviations for its popups. With the σAsm305:LPS column shown, it checks Asm305_Stdev, and still not
-    Asm305TotalLength_Stdev, which only the Allele Distribution column needs."""
+    need. With the default columns, which show the Asm305 Allele Distribution column, those include the Asm305 columns
+    that column needs. With an HPRC256 Allele Distribution column and no Asm305 column shown, it checks no Asm305
+    column, although that column needs the Asm305 standard deviations and LPS histograms for its popups. With the
+    σAsm305:LPS column shown too, it checks Asm305_Stdev, and still not Asm305TotalLength_Stdev, which only the Allele
+    Distribution column needs."""
     page, state = open_search_page("")
     page.wait_for_function("() => typeof showExportOptionsDialog === 'function' && !!GLOBAL_PAGE_STATE['showColumns']")
     assert page.evaluate("() => localStorage.getItem('exportColumnSelections')") is None
     checked_columns = read_columns_checked_in_the_export_dialog(page)
+    assert {"Asm305_Stdev", "Asm305_AlleleHistogram"} <= set(checked_columns)
+
+    page1, state1 = open_search_page(f"showColumns={urllib.parse.quote('ReferenceRegion,HPRC256_AlleleHistogram')}")
+    page1.wait_for_function("() => typeof showExportOptionsDialog === 'function' && !!GLOBAL_PAGE_STATE['showColumns']")
+    checked_columns = read_columns_checked_in_the_export_dialog(page1)
     assert {"HPRC256_Stdev", "HPRC256_AlleleHistogram"} <= set(checked_columns)
     assert [column for column in checked_columns if column.startswith("Asm305")] == []
+    assert not state1["pageErrors"], state1["pageErrors"]
+    assert not state1["networkRequests"]["escaped"]
 
     page2, state2 = open_search_page(
         f"showColumns={urllib.parse.quote('ReferenceRegion,HPRC256_AlleleHistogram,Asm305_Stdev')}")
@@ -696,14 +744,16 @@ def test_the_export_dialog_checks_an_asm305_column_only_for_a_shown_asm305_colum
     assert not state["networkRequests"]["escaped"] and not state2["networkRequests"]["escaped"]
 
 
-def test_the_search_page_polymorphism_dialog_lists_the_asm305_sigmas_but_draws_no_asm305_charts(open_search_page):
-    """The search asks for the Asm305 standard deviations but not the Asm305 histograms, so the polymorphism dialog of
-    the example locus's recorded search row lists σAsm305:LPS and σAsm305:Length and draws the HPRC256 charts, but no
-    Asm305 chart and no Asm305 chart title."""
+def test_the_search_page_polymorphism_dialog_lists_the_asm305_sigmas_and_draws_only_the_asm305_lps_charts(open_search_page):
+    """The search asks for the Asm305 standard deviations and the Asm305 LPS histograms, but not the Asm305 total
+    length histograms, so the polymorphism dialog of the example locus's recorded search row lists σAsm305:LPS and
+    σAsm305:Length and draws the HPRC256 charts and the two Asm305 LPS charts, each right after the HPRC256 LPS chart
+    of its kind, but no Asm305 total length chart."""
     page, state = open_search_page("")
     page.wait_for_function("() => typeof generatePolymorphismDialogContent === 'function'")
     search_row = read_recorded_row(build_search_page_recording_path(EXAMPLE_LOCUS_ID))
-    assert search_row["Asm305_Stdev"] is not None and "Asm305_AlleleHistogram" not in search_row
+    assert search_row["Asm305_Stdev"] is not None and search_row["Asm305_AlleleHistogram"]
+    assert search_row["Asm305_BiallelicHistogram"] and "Asm305TotalLength_AlleleHistogram" not in search_row
     dialog = page.evaluate("""(row) => {
         const dialogEl = document.createElement('div')
         dialogEl.innerHTML = generatePolymorphismDialogContent(row)
@@ -714,10 +764,16 @@ def test_the_search_page_polymorphism_dialog_lists_the_asm305_sigmas_but_draws_n
             sigmaSubscripts: [...dialogEl.querySelectorAll('table sub')].map(sub => sub.textContent),
         }
     }""", search_row)
-    assert dialog["requiredAsm305Columns"] == ["Asm305_Stdev", "Asm305TotalLength_Stdev"]
-    assert "HPRC256_AlleleHistogram" in dialog["chartColumns"]
-    assert [column for column in dialog["chartColumns"] if column.startswith("Asm305")] == []
-    assert [text for text in dialog["boldTexts"] if "Asm305" in text] == []
+    assert dialog["requiredAsm305Columns"] == ["Asm305_Stdev", "Asm305TotalLength_Stdev", "Asm305_AlleleHistogram",
+                                               "Asm305_BiallelicHistogram"]
+    assert [column for column in dialog["chartColumns"] if column.startswith("Asm305")] == [
+        "Asm305_AlleleHistogram", "Asm305_BiallelicHistogram"]
+    for hprc256_column, asm305_column in [("HPRC256_AlleleHistogram", "Asm305_AlleleHistogram"),
+                                          ("HPRC256_BiallelicHistogram", "Asm305_BiallelicHistogram")]:
+        assert dialog["chartColumns"][dialog["chartColumns"].index(hprc256_column) + 1] == asm305_column
+    assert [text for text in dialog["boldTexts"] if "Asm305" in text] == [
+        "Allele Frequencies (LPS) from 305 diploid haplotype-resolved assemblies (Asm305)",
+        "Genotype Heatmap (LPS) from 305 diploid haplotype-resolved assemblies (Asm305)"]
     assert {"Asm305:LPS", "Asm305:Length"} <= set(dialog["sigmaSubscripts"])
     assert not state["pageErrors"], state["pageErrors"]
     assert not state["networkRequests"]["escaped"], state["networkRequests"]["escaped"]
