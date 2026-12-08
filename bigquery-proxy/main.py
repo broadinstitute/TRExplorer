@@ -13,11 +13,12 @@ from google.cloud import bigquery, storage
 BIGQUERY_PROJECT = "cmg-analysis"
 BIGQUERY_DATASET = "tandem_repeat_explorer"
 
-# Cap bytes scanned per query to 10 GB (the catalog table is ~5 GB, so a full-table read
-# fits within this cap; bounds cost-drain attacks even if the SQL gate is bypassed). The
-# largest single query the site issued over the preceding 30 days scanned 5.93 GB, so this
-# leaves ~1.7x headroom over observed real usage.
-MAX_BYTES_BILLED = 10 * 1024 ** 3
+# Cap bytes scanned per query to 20 GiB (bounds cost-drain attacks even if the SQL gate is
+# bypassed; the 2 TiB per user per day quota on cmg-analysis is what limits total spend). On
+# 2026-12-08 the catalog table catalog_20261202_171722 was 12.98 GiB, and an export of every
+# exportable column of a search that isn't limited to a chromosome or region read 11.41 GiB,
+# which the previous 10 GiB cap refused. 20 GiB also leaves room for planned new columns.
+MAX_BYTES_BILLED = 20 * 1024 ** 3
 
 # Cache the SA email + signing-capable credentials across invocations of the
 # warm Cloud Function instance.

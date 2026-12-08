@@ -4600,6 +4600,13 @@ gtag('config', 'G-6R8FPBQRFH');
             if (`${detail}`.includes('QueryUsagePerUserPerDay')) {
                 throw new Error('Your usage exceeded the usage quota per user per day.')
             }
+            // BigQuery refuses a query that would read more than the proxy's per-query limit (MAX_BYTES_BILLED in
+            // bigquery-proxy/main.py), and its message for that gives only byte counts
+            if (`${detail}`.includes('bytesBilledLimitExceeded')) {
+                throw new Error('This request would read more data than the site allows for one query. Please select ' +
+                    'fewer columns, or limit the search to a chromosome, region or gene. The full catalog with all ' +
+                    'columns can also be downloaded from the Downloads page.')
+            }
             throw new Error(`BigQuery API error (HTTP ${response.status}): ${detail}`)
         }
 
