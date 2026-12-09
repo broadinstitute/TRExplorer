@@ -818,14 +818,10 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "type": "STRING",
         "name": "PfamDomains",
         "description": (
-            "The Pfam matches of the protein in PfamAndMobiDBLiteProteinId whose coding bases overlap the TR locus, "
-            "as computed by Ensembl 116 (GENCODE v50) with Pfam 37.4. Each is listed as its Pfam accession, short "
-            "name, Pfam type in brackets and amino acid range, e.g. PF20926 Htt_N-HEAT_1 [Repeat] (aa 132-282), and "
-            "several are joined with “; ” in order of their start on the protein. Short names and types are from "
-            "Pfam 39.0; the types are Domain, Family, Repeat, Motif, Coiled-coil and Disordered. A match whose "
-            "accession is no longer in Pfam 39.0 has Ensembl's short name and no type. To find loci in one type, "
-            "filter with e.g. LIKE '%[Domain]%'. Empty if the "
-            "locus is outside every Pfam match of its protein, or has no protein (see PfamAndMobiDBLiteProteinId)."),
+            "Pfam domains that overlap the TR locus, shown as their Pfam accession, short name, type (in square "
+            "brackets), and amino acid range. For example: PF20926 Htt_N-HEAT_1 [Repeat] (aa 132-282). Multiple "
+            "domains are separated by ; and listed in order of their start positions in the protein. The possible "
+            "types are Domain, Family, Repeat, Motif, Coiled-coil, and Disordered."),
         "displayName": "Pfam Domains",
         "allowCustomFilter": True,
         "allowExport": True,
@@ -836,11 +832,9 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "type": "STRING",
         "name": "MobiDBLiteDisorderedRegions",
         "description": (
-            "The disordered regions of the protein in PfamAndMobiDBLiteProteinId whose coding bases overlap the TR "
-            "locus, as predicted by MobiDB-lite (its consensus of several disorder predictors) and provided by "
-            "Ensembl 116 (GENCODE v50). Each is listed as its amino acid range, e.g. aa 14-85, and several are joined "
-            "with “; ”. Regions that overlap each other are merged. Empty if the locus is outside every disordered "
-            "region of its protein, or has no protein (see PfamAndMobiDBLiteProteinId)."),
+            "Disordered regions that overlap the TR locus based on MobiDB-lite, which combines the results of several "
+            "disorder predictors. Each region is listed by its amino acid range (for example, aa 14-85). Multiple "
+            "regions are separated by ; while overlapping regions are merged into a single range."),
         "displayName": "Disordered Regions",
         "allowCustomFilter": True,
         "allowExport": True,
@@ -851,15 +845,12 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "type": "STRING",
         "name": "PfamAndMobiDBLiteProteinId",
         "description": (
-            "The Ensembl protein that the Pfam Domains and Disordered Regions columns describe, and the rule that chose it, "
-            "e.g. ENSP00000347184 (MANE Select). The gene is the one in MANE Gene Name if MANE Gene Region is CDS, "
-            "else the one in Gencode Gene Name if Gencode Gene Region is CDS. Among that gene's GENCODE v50 "
-            "transcripts of type protein_coding with a coding base in the locus, the protein is the MANE Select one, "
-            "else a MANE Plus Clinical one, else the Ensembl canonical one, else the longest (longest isoform). "
-            "Empty if the locus isn't in coding exons, or if its coding exons belong only to transcripts of other "
-            "types (e.g. nonsense-mediated decay, or immunoglobulin and T cell receptor genes), which is the case "
-            "for about 1,500 of the 53,000 loci in coding exons. The MANE tags are those of GENCODE v50, so for a "
-            "few loci they differ from the MANE v1.4 columns."),
+            "The Ensembl protein used to annotate the Pfam Domains and Disordered Regions, along with why this protein "
+            "was selected out of the set of proteins produced by the given gene. For example: ENSP00000347184 (MANE "
+            "Select). The protein is chosen from among the gene's GENCODE v50 protein-coding regions which overlap the "
+            "TR locus. The selection follows this priority:"
+            "<ul><li>MANE Select</li><li>MANE Plus Clinical</li><li>Ensembl canonical</li>"
+            "<li>Longest protein isoform</li></ul>"),
         "displayName": "Pfam/MobiDB Protein",
         "allowCustomFilter": True,
         "allowExport": True,

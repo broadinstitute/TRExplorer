@@ -87,7 +87,7 @@ def test_the_columns_are_in_the_columns_dialog_but_not_shown_by_default(page, ba
         igvTracks: REFERENCE_TRACKS.filter(t => ['igv_pfam', 'igv_mobidblite'].includes(t[0])).map(t => t[1]),
     })""", COLUMN_NAMES)
     assert result == {"inDialog": [True] * 3, "shownByDefault": [False] * 3, "inCustomFilters": [True] * 3,
-                      "igvTracks": ["Pfam (Ensembl 116)", "MobiDB-lite Disordered Regions (Ensembl 116)"]}
+                      "igvTracks": ["Pfam Domains (Ensembl 116)", "Disordered Regions (Ensembl 116)"]}
 
 
 def test_the_igv_track_popups_are_built_from_the_transcript_features_gtf_attributes(page, base_url):
