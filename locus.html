@@ -1013,6 +1013,52 @@ gtag('config', 'G-6R8FPBQRFH');
         <tr><td><div class="ui checkbox igv-track-checkbox" style="${checkboxStyle}"><input type="checkbox" name="${rt[0]}" ${GLOBAL_PAGE_STATE[rt[0]] ? 'checked' : ''}><label>${rt[1]}</label></div>${rt[4] ? '<i class="question circle icon link" data-html="' + rt[4] + '"></i>' : ''}</td><td class="igv-number-of-loci-column">${rt[3].toLocaleString()}</td></tr>
     `
 
+    // The IGV track selection dialog's two tissue expression dropdowns: each one's page state key (whose value lists the
+    // keys of the selected tracks, comma-separated), its element, and its tracks (GTEX_V8_COVERAGE_IGV_TRACKS or
+    // ENCODE_READ_DEPTH_IGV_TRACKS, each with a key, label and trackId). A function, since those lists are defined after
+    // this file.
+    const getTissueExpressionIgvTrackDropdowns = () => [
+        {pageStateKey: 'igv_gtex_v8_coverage_tracks', selector: '#igv-gtex-v8-coverage-tracks-dropdown', tracks: GTEX_V8_COVERAGE_IGV_TRACKS},
+        {pageStateKey: 'igv_encode_read_depth_tracks', selector: '#igv-encode-read-depth-tracks-dropdown', tracks: ENCODE_READ_DEPTH_IGV_TRACKS},
+    ]
+
+    // The keys of a tissue expression dropdown's selected tracks, from the page state
+    const getSelectedIgvTrackKeys = (pageStateKey) => String(GLOBAL_PAGE_STATE[pageStateKey] || '').split(',').filter(Boolean)
+
+    // Sets the tissue expression dropdowns of the IGV track selection dialog from GLOBAL_PAGE_STATE
+    const setTissueExpressionIgvTrackDropdownsFromPageState = () => {
+        getTissueExpressionIgvTrackDropdowns().forEach(({pageStateKey, selector}) => {
+            $(selector).dropdown('set exactly', getSelectedIgvTrackKeys(pageStateKey))
+        })
+    }
+
+    // A hex color (eg. #EEEE00) with each channel multiplied by factor (below 1 for a darker shade)
+    const scaleHexColor = (hexColor, factor) => '#' + [1, 3, 5].map(i =>
+        Math.round(parseInt(hexColor.slice(i, i + 2), 16) * factor).toString(16).padStart(2, '0')).join('')
+
+    // The IGV track of a GTEx v8 coverage track (see GTEX_V8_COVERAGE_IGV_TRACKS)
+    const buildGtexV8CoverageIgvTrack = (track) => ({
+        id: track.trackId,
+        name: `GTEx v8 ${track.label}: coverage per sample`,
+        type: 'wig',
+        format: 'bigwig',
+        url: track.url,
+        height: 80,
+    })
+
+    // The IGV track of an ENCODE read depth track (see ENCODE_READ_DEPTH_IGV_TRACKS): one merged track of its plus strand
+    // bigWig, in its category's color, and its minus strand bigWig, whose negative values draw downward in a darker shade
+    const buildEncodeReadDepthIgvTrack = (track) => ({
+        id: track.trackId,
+        name: track.trackName,
+        type: 'merged',
+        height: 100,
+        tracks: [
+            {type: 'wig', format: 'bigwig', url: track.plusStrandUrl, color: track.color},
+            {type: 'wig', format: 'bigwig', url: track.minusStrandUrl, color: scaleHexColor(track.color, 0.6)},
+        ],
+    })
+
     // Whether an IGV track was loaded from the URL in custom track slot slotNumber (1-3) of the page state
     const isTrackFromCustomTrackSlot = (track, slotNumber) =>
         !!track.url && track.url === (GLOBAL_PAGE_STATE[`igv_custom_track_url_${slotNumber}`] || '').trim()
@@ -1194,6 +1240,13 @@ gtag('config', 'G-6R8FPBQRFH');
 
             })
 
+            const selectedGtexKeys = getSelectedIgvTrackKeys('igv_gtex_v8_coverage_tracks')
+            GTEX_V8_COVERAGE_IGV_TRACKS.filter(track => selectedGtexKeys.includes(track.key))
+                .forEach(track => tracks.push(buildGtexV8CoverageIgvTrack(track)))
+            const selectedEncodeKeys = getSelectedIgvTrackKeys('igv_encode_read_depth_tracks')
+            ENCODE_READ_DEPTH_IGV_TRACKS.filter(track => selectedEncodeKeys.includes(track.key))
+                .forEach(track => tracks.push(buildEncodeReadDepthIgvTrack(track)))
+
             // Add custom tracks if they have URLs. The URL comes from the page URL, which anyone can craft, and IGV shows
             // the track name and description (by default, the URL) as HTML, so both are given here, escaped.
             for (let i = 1; i <= 3; i++) {
@@ -1244,6 +1297,15 @@ gtag('config', 'G-6R8FPBQRFH');
                         const trackName = rt[0]
                         $(`input[name="${trackName}"]`).prop('checked', false)
                         GLOBAL_PAGE_STATE[trackName] = 0
+                        writePersistentPageStateToUrl()
+                    }
+                })
+                // a GTEx or ENCODE tissue expression track: unselect it in its dropdown
+                getTissueExpressionIgvTrackDropdowns().forEach(({pageStateKey, selector, tracks}) => {
+                    const removedTrack = tracks.find(t => t.trackId === track.id)
+                    if (removedTrack) {
+                        GLOBAL_PAGE_STATE[pageStateKey] = getSelectedIgvTrackKeys(pageStateKey).filter(key => key !== removedTrack.key).join(',')
+                        $(selector).dropdown('remove selected', removedTrack.key)
                         writePersistentPageStateToUrl()
                     }
                 })
@@ -1346,6 +1408,14 @@ gtag('config', 'G-6R8FPBQRFH');
             // The inputs didn't exist when the page state was restored, so fill them in now
             setCustomTrackUrlInputsFromPageState()
 
+            // The tissue expression dropdowns: a search box over their tracks, any number of which can be selected
+            getTissueExpressionIgvTrackDropdowns().forEach(({selector, tracks}) => {
+                $(`${selector} .menu`).html(tracks.map(track =>
+                    `<div class="item" data-value="${escapeHtmlText(track.key)}">${escapeHtmlText(track.label)}</div>`).join(''))
+                $(selector).dropdown({fullTextSearch: true, clearable: true})
+            })
+            setTissueExpressionIgvTrackDropdownsFromPageState()
+
             // Only the checkboxes added above: initializing others again would reset their settings (e.g. onChange)
             $('#igv-track-selection-dialog .ui.checkbox').checkbox()
 
@@ -1369,6 +1439,7 @@ gtag('config', 'G-6R8FPBQRFH');
                     $(`input[name="${trackName}"]`).prop('checked', isChecked)
                 })
                 setCustomTrackUrlInputsFromPageState()
+                setTissueExpressionIgvTrackDropdownsFromPageState()
 
                 $('#igv-track-selection-dialog').modal('show')
                 $('.question').popup({ on: 'click' })
@@ -1377,6 +1448,7 @@ gtag('config', 'G-6R8FPBQRFH');
             $('#igv-tracks-clear-all').click((e) => {
                 e.preventDefault()
                 $('#igv-track-selection-dialog .igv-track-checkbox').checkbox('uncheck')
+                getTissueExpressionIgvTrackDropdowns().forEach(({selector}) => $(selector).dropdown('clear'))
             })
 
             $('#igv-tracks-modal-apply-button').click(async() => {
@@ -1392,6 +1464,12 @@ gtag('config', 'G-6R8FPBQRFH');
                     const url = $(`#igv-custom-track-url-${i}`).val()
                     GLOBAL_PAGE_STATE[`igv_custom_track_url_${i}`] = url || ''
                 }
+
+                // update the selected tissue expression tracks
+                getTissueExpressionIgvTrackDropdowns().forEach(({pageStateKey, selector}) => {
+                    // 'get values' gives '' rather than an empty list when nothing is selected
+                    GLOBAL_PAGE_STATE[pageStateKey] = [].concat($(selector).dropdown('get values') || []).join(',')
+                })
 
                 writePersistentPageStateToUrl()
                 await updateIgv()
@@ -3921,6 +3999,53 @@ gtag('config', 'G-6R8FPBQRFH');
             `${PROTEIN_DOMAINS_BASE_URL}/MobiDBLite_disordered_regions.Ensembl116.hg38.gtf.gz`],
     ]
 
+    // The tissue categories in their fixed order, each {name, color}, from
+    // data-prep/tissue_expression/tissue_to_tissue_category.tsv. Used by the locus page's ENCODE plots and the ENCODE
+    // read depth IGV tracks.
+    const TISSUE_CATEGORIES_WITH_COLORS = [{"color": "#EEEE00", "name": "Brain"}, {"color": "#FFD700", "name": "Nerve"}, {"color": "#AAAAFF", "name": "Muscle"}, {"color": "#9900FF", "name": "Heart"}, {"color": "#FF5555", "name": "Vessels"}, {"color": "#7777FF", "name": "Skin"}, {"color": "#CC9955", "name": "DigestiveTract"}, {"color": "#995522", "name": "SecretoryGlands"}, {"color": "#33DD33", "name": "HormoneGlands"}, {"color": "#AABB66", "name": "Liver"}, {"color": "#99FF00", "name": "Lung"}, {"color": "#22FFDD", "name": "Kidney"}, {"color": "#FF6600", "name": "Adipose"}, {"color": "#FF00BB", "name": "Blood"}, {"color": "#778855", "name": "Spleen"}, {"color": "#AAAAAA", "name": "Testis"}, {"color": "#FFAAFF", "name": "Ovary"}, {"color": "#AAEEFF", "name": "Fibroblasts"}, {"color": "#CC66FF", "name": "Lymphocytes"}, {"color": "#D2A06E", "name": "Placenta"}]
+
+    // The GTEx v8 coverage IGV tracks, chosen in the IGV track selection dialog's GTEx dropdown: each one's key (in the
+    // igv_gtex_v8_coverage_tracks page state value), label, and bigWig file of the read coverage of the tissue's samples
+    // divided by the number of samples (the files that SpliceAI-lookup's GTEx tracks show)
+    const GTEX_V8_COVERAGE_IGV_TRACKS = [
+        ['blood', 'Whole Blood (755 samples)', 'GTEX_blood.755_samples'],
+        ['brain_cortex', 'Brain - Cortex (255 samples)', 'GTEX_brain_cortex.255_samples'],
+        ['fibroblasts', 'Cultured fibroblasts (504 samples)', 'GTEX_fibs.504_samples'],
+        ['frontal_cortex', 'Brain - Frontal Cortex (209 samples)', 'GTEX_frontal_cortex.209_samples'],
+        ['lymphocytes', 'EBV-transformed lymphocytes (174 samples)', 'GTEX_lymphocytes.174_samples'],
+        ['muscle', 'Skeletal Muscle (803 samples)', 'GTEX_muscle.803_samples'],
+    ].map(([key, label, filenamePrefix]) => ({
+        key, label, trackId: `igv_gtex_v8_coverage_${key}`,
+        url: `${REFERENCE_BASE_URL}/gtex_v8/${filenamePrefix}.normalized.bigWig`,
+    }))
+
+    // The ENCODE read depth IGV tracks, chosen in the IGV track selection dialog's ENCODE dropdown: one per tissue
+    // category, whose plus and minus strand bigWigs hold the median, over the category's experiments, of each
+    // experiment's read depth in TPM (the minus strand as negative values, so it draws downward). The number of
+    // experiments of each category is the number the tracks' medians were taken over, as printed by
+    // ../data-prep/tissue_expression/combine_encode_read_depth_bigwigs_by_tissue_category.py, which leaves out the one
+    // experiment with only an unstranded signal file (a Muscle one).
+    const ENCODE_READ_DEPTH_IGV_TRACKS_BASE_URL = 'https://storage.googleapis.com/tandem-repeat-explorer/tissue_expression_igv_tracks/2026_12_09'
+    const ENCODE_READ_DEPTH_IGV_TRACKS_NUM_EXPERIMENTS_BY_TISSUE_CATEGORY = {
+        Brain: 128, Nerve: 5, Muscle: 10, Heart: 34, Vessels: 7, Skin: 9, DigestiveTract: 22, SecretoryGlands: 10,
+        HormoneGlands: 14, Liver: 9, Lung: 15, Kidney: 2, Adipose: 9, Spleen: 8, Testis: 2, Ovary: 7, Placenta: 13,
+    }
+    const ENCODE_READ_DEPTH_IGV_TRACKS = TISSUE_CATEGORIES_WITH_COLORS
+        .filter(category => category.name in ENCODE_READ_DEPTH_IGV_TRACKS_NUM_EXPERIMENTS_BY_TISSUE_CATEGORY)
+        .map(category => {
+            const numExperiments = ENCODE_READ_DEPTH_IGV_TRACKS_NUM_EXPERIMENTS_BY_TISSUE_CATEGORY[category.name]
+            const urlPrefix = `${ENCODE_READ_DEPTH_IGV_TRACKS_BASE_URL}/ENCODE_total_RNA_read_depth_TPM_median_of_experiments.${category.name}`
+            return {
+                key: category.name,
+                label: `${category.name} (${numExperiments} experiment${numExperiments === 1 ? '' : 's'})`,
+                trackId: `igv_encode_read_depth_${category.name}`,
+                trackName: `ENCODE ${category.name} read depth (TPM, median of ${numExperiments} experiment${numExperiments === 1 ? '' : 's'})`,
+                color: category.color,
+                plusStrandUrl: `${urlPrefix}.plus_strand.bigWig`,
+                minusStrandUrl: `${urlPrefix}.minus_strand.bigWig`,
+            }
+        })
+
     const ALL_AVAILABLE_TRACKS = [
         ...TR_EXPLORER_SOURCE_CATALOGS,
         ...TR_EXPLORER_CATALOG,
@@ -4471,6 +4596,11 @@ gtag('config', 'G-6R8FPBQRFH');
         igv_custom_track_url_1: '',
         igv_custom_track_url_2: '',
         igv_custom_track_url_3: '',
+
+        // The keys of the selected GTEx v8 coverage and ENCODE read depth IGV tracks (see GTEX_V8_COVERAGE_IGV_TRACKS and
+        // ENCODE_READ_DEPTH_IGV_TRACKS), comma-separated
+        igv_gtex_v8_coverage_tracks: '',
+        igv_encode_read_depth_tracks: '',
     }
 
     // The population and sex selected in each HPRC256 stratified chart's dropdowns
@@ -4521,6 +4651,8 @@ gtag('config', 'G-6R8FPBQRFH');
         'igv_custom_track_url_1': 'igv_ct_url1',
         'igv_custom_track_url_2': 'igv_ct_url2',
         'igv_custom_track_url_3': 'igv_ct_url3',
+        'igv_gtex_v8_coverage_tracks': 'igv_gtex',
+        'igv_encode_read_depth_tracks': 'igv_encode',
         'hprc256_allele_pop':      'hprc256ap',
         'hprc256_allele_sex':      'hprc256as',
         'hprc256_biallelic_pop':   'hprc256bp',
@@ -8538,6 +8670,39 @@ gtag('config', 'G-6R8FPBQRFH');
                 </tr>
                 <tr>
                     <td colspan="2" style="padding: 10px 25px !important">
+                        <!-- The dropdowns' options are added by updateIgv (utils_for_igv.html) -->
+                        <table class="igv-checkbox-container-table" style="width: 100%;">
+                            <tr>
+                                <th class="igv-checkbox-container-header-row" colspan="2">Tissue Expression Tracks <i class="question circle icon link" style="margin-left: 15px;" data-html="A GTEx v8 coverage track shows the RNA-seq read coverage at each position, summed over all of the tissue's samples and divided by the number of samples. An ENCODE coverage track shows, for one tissue category, the median over its total RNA-seq experiments of each experiment's read depth, converted to TPM-equivalents (transcripts per million). Reads from the plus strand are drawn upward, and reads from the minus strand downward in a darker color."></i></th>
+                            </tr>
+                            <tr>
+                                <!-- width: 1% keeps the label column as narrow as its text (the dialog's cells are 100% wide) -->
+                                <td style="width: 1%; white-space: nowrap; vertical-align: middle; padding: 5px 15px 5px 0px !important;">Select GTEx v8 coverage track:</td>
+                                <td style="width: 100%;">
+                                    <div class="ui fluid multiple search selection dropdown" id="igv-gtex-v8-coverage-tracks-dropdown">
+                                        <input type="hidden">
+                                        <i class="dropdown icon"></i>
+                                        <div class="default text">Type to search the GTEx tissues</div>
+                                        <div class="menu"></div>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td style="width: 1%; white-space: nowrap; vertical-align: middle; padding: 5px 15px 5px 0px !important;">Select ENCODE coverage track:</td>
+                                <td style="width: 100%;">
+                                    <div class="ui fluid multiple search selection dropdown" id="igv-encode-read-depth-tracks-dropdown">
+                                        <input type="hidden">
+                                        <i class="dropdown icon"></i>
+                                        <div class="default text">Type to search the ENCODE tissue categories</div>
+                                        <div class="menu"></div>
+                                    </div>
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                </tr>
+                <tr>
+                    <td colspan="2" style="padding: 10px 25px !important">
                         <table class="igv-checkbox-container-table" id="igv-custom-tracks" style="width: 100%;">
                             <tr>
                                 <th class="igv-checkbox-container-header-row">Custom Tracks <i class="question circle icon link" style="margin-left: 15px;" data-html="These inputs allow you to load your own custom tracks into IGV.js. They accept BED, BAM, VCF, GFF, BigWig, or any other IGV.js-compatible data format. The data file (and index) just have to be online at a publicly-accessible &nbsp;https://, &nbsp;gs://, &nbsp;or s3:// &nbsp; URL."></i></th>
@@ -8807,10 +8972,9 @@ gtag('config', 'G-6R8FPBQRFH');
     // data-prep/tissue_expression/tissue_to_tissue_category.tsv
     const GTEX_V10_TISSUE_BY_ID = Object.fromEntries([{"category": "Adipose", "color": "#FF6600", "display_name": "Adipose - Subcutaneous", "tissue": "Adipose_Subcutaneous"}, {"category": "Adipose", "color": "#FFAA00", "display_name": "Adipose - Visceral (Omentum)", "tissue": "Adipose_Visceral_Omentum"}, {"category": "HormoneGlands", "color": "#33DD33", "display_name": "Adrenal Gland", "tissue": "AdrenalGland"}, {"category": "Vessels", "color": "#FF5555", "display_name": "Artery - Aorta", "tissue": "Artery_Aorta"}, {"category": "Vessels", "color": "#FFAA99", "display_name": "Artery - Coronary", "tissue": "Artery_Coronary"}, {"category": "Vessels", "color": "#FF0000", "display_name": "Artery - Tibial", "tissue": "Artery_Tibial"}, {"category": "", "color": "#AA0000", "display_name": "Bladder", "tissue": "Bladder"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Amygdala", "tissue": "Brain_Amygdala"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Anterior cingulate cortex (BA24)", "tissue": "Brain_Anteriorcingulatecortex_BA24"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Caudate (basal ganglia)", "tissue": "Brain_Caudate_basalganglia"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Cerebellar Hemisphere", "tissue": "Brain_CerebellarHemisphere"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Cerebellum", "tissue": "Brain_Cerebellum"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Cortex", "tissue": "Brain_Cortex"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Frontal Cortex (BA9)", "tissue": "Brain_FrontalCortex_BA9"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Hippocampus", "tissue": "Brain_Hippocampus"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Hypothalamus", "tissue": "Brain_Hypothalamus"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Nucleus accumbens (basal ganglia)", "tissue": "Brain_Nucleusaccumbens_basalganglia"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Putamen (basal ganglia)", "tissue": "Brain_Putamen_basalganglia"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Spinal cord (cervical c-1)", "tissue": "Brain_Spinalcord_cervicalc_1"}, {"category": "Brain", "color": "#EEEE00", "display_name": "Brain - Substantia nigra", "tissue": "Brain_Substantianigra"}, {"category": "", "color": "#33CCCC", "display_name": "Breast - Mammary Tissue", "tissue": "Breast_MammaryTissue"}, {"category": "Fibroblasts", "color": "#AAEEFF", "display_name": "Cells - Cultured fibroblasts", "tissue": "Cells_Culturedfibroblasts"}, {"category": "Lymphocytes", "color": "#CC66FF", "display_name": "Cells - EBV-transformed lymphocytes", "tissue": "Cells_EBV_transformedlymphocytes"}, {"category": "", "color": "#FFCCCC", "display_name": "Cervix - Ectocervix", "tissue": "Cervix_Ectocervix"}, {"category": "", "color": "#CCAADD", "display_name": "Cervix - Endocervix", "tissue": "Cervix_Endocervix"}, {"category": "", "color": "#EEBB77", "display_name": "Colon - Sigmoid", "tissue": "Colon_Sigmoid"}, {"category": "DigestiveTract", "color": "#CC9955", "display_name": "Colon - Transverse", "tissue": "Colon_Transverse"}, {"category": "", "color": "#8B7355", "display_name": "Esophagus - Gastroesophageal Junction", "tissue": "Esophagus_GastroesophagealJunction"}, {"category": "DigestiveTract", "color": "#552200", "display_name": "Esophagus - Mucosa", "tissue": "Esophagus_Mucosa"}, {"category": "", "color": "#BB9988", "display_name": "Esophagus - Muscularis", "tissue": "Esophagus_Muscularis"}, {"category": "", "color": "#FFCCCC", "display_name": "Fallopian Tube", "tissue": "FallopianTube"}, {"category": "Heart", "color": "#9900FF", "display_name": "Heart - Atrial Appendage", "tissue": "Heart_AtrialAppendage"}, {"category": "Heart", "color": "#660099", "display_name": "Heart - Left Ventricle", "tissue": "Heart_LeftVentricle"}, {"category": "Kidney", "color": "#22FFDD", "display_name": "Kidney - Cortex", "tissue": "Kidney_Cortex"}, {"category": "", "color": "#33FFC2", "display_name": "Kidney - Medulla", "tissue": "Kidney_Medulla"}, {"category": "Liver", "color": "#AABB66", "display_name": "Liver", "tissue": "Liver"}, {"category": "Lung", "color": "#99FF00", "display_name": "Lung", "tissue": "Lung"}, {"category": "SecretoryGlands", "color": "#99BB88", "display_name": "Minor Salivary Gland", "tissue": "MinorSalivaryGland"}, {"category": "Muscle", "color": "#AAAAFF", "display_name": "Muscle - Skeletal", "tissue": "Muscle_Skeletal"}, {"category": "Nerve", "color": "#FFD700", "display_name": "Nerve - Tibial", "tissue": "Nerve_Tibial"}, {"category": "Ovary", "color": "#FFAAFF", "display_name": "Ovary", "tissue": "Ovary"}, {"category": "SecretoryGlands", "color": "#995522", "display_name": "Pancreas", "tissue": "Pancreas"}, {"category": "HormoneGlands", "color": "#AAFF99", "display_name": "Pituitary", "tissue": "Pituitary"}, {"category": "SecretoryGlands", "color": "#DDDDDD", "display_name": "Prostate", "tissue": "Prostate"}, {"category": "Skin", "color": "#0000FF", "display_name": "Skin - Not Sun Exposed (Suprapubic)", "tissue": "Skin_NotSunExposed_Suprapubic"}, {"category": "Skin", "color": "#7777FF", "display_name": "Skin - Sun Exposed (Lower leg)", "tissue": "Skin_SunExposed_Lowerleg"}, {"category": "DigestiveTract", "color": "#555522", "display_name": "Small Intestine - Terminal Ileum", "tissue": "SmallIntestine_TerminalIleum"}, {"category": "Spleen", "color": "#778855", "display_name": "Spleen", "tissue": "Spleen"}, {"category": "DigestiveTract", "color": "#FFDD99", "display_name": "Stomach", "tissue": "Stomach"}, {"category": "Testis", "color": "#AAAAAA", "display_name": "Testis", "tissue": "Testis"}, {"category": "HormoneGlands", "color": "#006600", "display_name": "Thyroid", "tissue": "Thyroid"}, {"category": "", "color": "#FF66FF", "display_name": "Uterus", "tissue": "Uterus"}, {"category": "", "color": "#FF5599", "display_name": "Vagina", "tissue": "Vagina"}, {"category": "Blood", "color": "#FF00BB", "display_name": "Whole Blood", "tissue": "WholeBlood"}].map(tissue => [tissue.tissue, tissue]))
 
-    // The tissue categories in their fixed order, each {name, color}, and the category of each ENCODE tissue group (eg.
-    // 'adrenal gland (embryonic)' => 'HormoneGlands', or '' for a group that feeds no search page column). From
-    // data-prep/tissue_expression/tissue_to_tissue_category.tsv
-    const TISSUE_CATEGORIES_WITH_COLORS = [{"color": "#EEEE00", "name": "Brain"}, {"color": "#FFD700", "name": "Nerve"}, {"color": "#AAAAFF", "name": "Muscle"}, {"color": "#9900FF", "name": "Heart"}, {"color": "#FF5555", "name": "Vessels"}, {"color": "#7777FF", "name": "Skin"}, {"color": "#CC9955", "name": "DigestiveTract"}, {"color": "#995522", "name": "SecretoryGlands"}, {"color": "#33DD33", "name": "HormoneGlands"}, {"color": "#AABB66", "name": "Liver"}, {"color": "#99FF00", "name": "Lung"}, {"color": "#22FFDD", "name": "Kidney"}, {"color": "#FF6600", "name": "Adipose"}, {"color": "#FF00BB", "name": "Blood"}, {"color": "#778855", "name": "Spleen"}, {"color": "#AAAAAA", "name": "Testis"}, {"color": "#FFAAFF", "name": "Ovary"}, {"color": "#AAEEFF", "name": "Fibroblasts"}, {"color": "#CC66FF", "name": "Lymphocytes"}, {"color": "#D2A06E", "name": "Placenta"}]
+    // The category of each ENCODE tissue group (eg. 'adrenal gland (embryonic)' => 'HormoneGlands', or '' for a group
+    // that feeds no search page column), from data-prep/tissue_expression/tissue_to_tissue_category.tsv. The categories
+    // themselves are TISSUE_CATEGORIES_WITH_COLORS (header_template.html).
     const ENCODE_TOTAL_RNA_TISSUE_CATEGORY_BY_TISSUE_GROUP = {"Peyer\u0027s patch (postnatal)": "", "Right ventricle myocardium inferior (postnatal)": "Heart", "Right ventricle myocardium superior (postnatal)": "Heart", "adrenal gland (embryonic)": "HormoneGlands", "adrenal gland (postnatal)": "HormoneGlands", "aorta (postnatal)": "Vessels", "ascending aorta (postnatal)": "Vessels", "body of pancreas (postnatal)": "SecretoryGlands", "breast epithelium (postnatal)": "", "camera-type eye (embryonic)": "", "cardiac septum (postnatal)": "Heart", "cerebellum (embryonic)": "Brain", "colonic mucosa (postnatal)": "DigestiveTract", "diencephalon (embryonic)": "Brain", "dorsolateral prefrontal cortex (postnatal)": "Brain", "esophagus mucosa (postnatal)": "DigestiveTract", "esophagus muscularis mucosa (postnatal)": "", "esophagus squamous epithelium (postnatal)": "DigestiveTract", "frontal cortex (embryonic)": "Brain", "gastrocnemius medialis (postnatal)": "Muscle", "gastroesophageal sphincter (postnatal)": "", "heart (embryonic)": "Heart", "heart (postnatal)": "Heart", "heart left ventricle (postnatal)": "Heart", "heart right ventricle (postnatal)": "Heart", "kidney (postnatal)": "Kidney", "left cardiac atrium (postnatal)": "Heart", "left colon (postnatal)": "DigestiveTract", "left lobe of liver (postnatal)": "Liver", "left lung (postnatal)": "Lung", "left ventricle myocardium inferior (postnatal)": "Heart", "left ventricle myocardium superior (postnatal)": "Heart", "liver (embryonic)": "Liver", "liver (postnatal)": "Liver", "lower leg skin (postnatal)": "Skin", "lower lobe of left lung (postnatal)": "Lung", "lower lobe of right lung (postnatal)": "Lung", "lung (embryonic)": "Lung", "lung (postnatal)": "Lung", "mesenteric fat pad (postnatal)": "Adipose", "metanephros (embryonic)": "Kidney", "mucosa of descending colon (postnatal)": "DigestiveTract", "mucosa of gallbladder (postnatal)": "DigestiveTract", "muscle of leg (embryonic)": "Muscle", "muscle of trunk (embryonic)": "Muscle", "occipital lobe (embryonic)": "Brain", "omental fat pad (postnatal)": "Adipose", "ovary (postnatal)": "Ovary", "pancreas (postnatal)": "SecretoryGlands", "parietal lobe (embryonic)": "Brain", "placenta (embryonic)": "Placenta", "posterior vena cava (postnatal)": "Vessels", "prostate gland (postnatal)": "SecretoryGlands", "psoas muscle (postnatal)": "Muscle", "right atrium auricular region (postnatal)": "Heart", "right cardiac atrium (postnatal)": "Heart", "right lobe of liver (postnatal)": "Liver", "sciatic nerve (postnatal)": "Nerve", "sigmoid colon (postnatal)": "", "skeletal muscle tissue (embryonic)": "Muscle", "skin of body (embryonic)": "Skin", "spinal cord (embryonic)": "Brain", "spleen (postnatal)": "Spleen", "stomach (embryonic)": "DigestiveTract", "stomach (postnatal)": "DigestiveTract", "subcutaneous adipose tissue (postnatal)": "Adipose", "suprapubic skin (postnatal)": "Skin", "temporal lobe (embryonic)": "Brain", "testis (postnatal)": "Testis", "thoracic aorta (postnatal)": "Vessels", "thymus (embryonic)": "", "thyroid gland (embryonic)": "HormoneGlands", "thyroid gland (postnatal)": "HormoneGlands", "tibial nerve (postnatal)": "Nerve", "tongue (embryonic)": "", "transverse colon (postnatal)": "DigestiveTract", "umbilical cord (embryonic)": "", "upper lobe of left lung (postnatal)": "Lung", "upper lobe of right lung (postnatal)": "Lung", "ureter (postnatal)": "", "urinary bladder (embryonic)": "", "uterus (embryonic)": "", "uterus (postnatal)": "", "vagina (postnatal)": ""}
 
     // The color of the ENCODE plot's dots for a tissue group that feeds no search page column

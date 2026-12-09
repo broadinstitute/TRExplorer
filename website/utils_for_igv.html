@@ -6,6 +6,52 @@
         <tr><td><div class="ui checkbox igv-track-checkbox" style="${checkboxStyle}"><input type="checkbox" name="${rt[0]}" ${GLOBAL_PAGE_STATE[rt[0]] ? 'checked' : ''}><label>${rt[1]}</label></div>${rt[4] ? '<i class="question circle icon link" data-html="' + rt[4] + '"></i>' : ''}</td><td class="igv-number-of-loci-column">${rt[3].toLocaleString()}</td></tr>
     `
 
+    // The IGV track selection dialog's two tissue expression dropdowns: each one's page state key (whose value lists the
+    // keys of the selected tracks, comma-separated), its element, and its tracks (GTEX_V8_COVERAGE_IGV_TRACKS or
+    // ENCODE_READ_DEPTH_IGV_TRACKS, each with a key, label and trackId). A function, since those lists are defined after
+    // this file.
+    const getTissueExpressionIgvTrackDropdowns = () => [
+        {pageStateKey: 'igv_gtex_v8_coverage_tracks', selector: '#igv-gtex-v8-coverage-tracks-dropdown', tracks: GTEX_V8_COVERAGE_IGV_TRACKS},
+        {pageStateKey: 'igv_encode_read_depth_tracks', selector: '#igv-encode-read-depth-tracks-dropdown', tracks: ENCODE_READ_DEPTH_IGV_TRACKS},
+    ]
+
+    // The keys of a tissue expression dropdown's selected tracks, from the page state
+    const getSelectedIgvTrackKeys = (pageStateKey) => String(GLOBAL_PAGE_STATE[pageStateKey] || '').split(',').filter(Boolean)
+
+    // Sets the tissue expression dropdowns of the IGV track selection dialog from GLOBAL_PAGE_STATE
+    const setTissueExpressionIgvTrackDropdownsFromPageState = () => {
+        getTissueExpressionIgvTrackDropdowns().forEach(({pageStateKey, selector}) => {
+            $(selector).dropdown('set exactly', getSelectedIgvTrackKeys(pageStateKey))
+        })
+    }
+
+    // A hex color (eg. #EEEE00) with each channel multiplied by factor (below 1 for a darker shade)
+    const scaleHexColor = (hexColor, factor) => '#' + [1, 3, 5].map(i =>
+        Math.round(parseInt(hexColor.slice(i, i + 2), 16) * factor).toString(16).padStart(2, '0')).join('')
+
+    // The IGV track of a GTEx v8 coverage track (see GTEX_V8_COVERAGE_IGV_TRACKS)
+    const buildGtexV8CoverageIgvTrack = (track) => ({
+        id: track.trackId,
+        name: `GTEx v8 ${track.label}: coverage per sample`,
+        type: 'wig',
+        format: 'bigwig',
+        url: track.url,
+        height: 80,
+    })
+
+    // The IGV track of an ENCODE read depth track (see ENCODE_READ_DEPTH_IGV_TRACKS): one merged track of its plus strand
+    // bigWig, in its category's color, and its minus strand bigWig, whose negative values draw downward in a darker shade
+    const buildEncodeReadDepthIgvTrack = (track) => ({
+        id: track.trackId,
+        name: track.trackName,
+        type: 'merged',
+        height: 100,
+        tracks: [
+            {type: 'wig', format: 'bigwig', url: track.plusStrandUrl, color: track.color},
+            {type: 'wig', format: 'bigwig', url: track.minusStrandUrl, color: scaleHexColor(track.color, 0.6)},
+        ],
+    })
+
     // Whether an IGV track was loaded from the URL in custom track slot slotNumber (1-3) of the page state
     const isTrackFromCustomTrackSlot = (track, slotNumber) =>
         !!track.url && track.url === (GLOBAL_PAGE_STATE[`igv_custom_track_url_${slotNumber}`] || '').trim()
@@ -187,6 +233,13 @@
 
             })
 
+            const selectedGtexKeys = getSelectedIgvTrackKeys('igv_gtex_v8_coverage_tracks')
+            GTEX_V8_COVERAGE_IGV_TRACKS.filter(track => selectedGtexKeys.includes(track.key))
+                .forEach(track => tracks.push(buildGtexV8CoverageIgvTrack(track)))
+            const selectedEncodeKeys = getSelectedIgvTrackKeys('igv_encode_read_depth_tracks')
+            ENCODE_READ_DEPTH_IGV_TRACKS.filter(track => selectedEncodeKeys.includes(track.key))
+                .forEach(track => tracks.push(buildEncodeReadDepthIgvTrack(track)))
+
             // Add custom tracks if they have URLs. The URL comes from the page URL, which anyone can craft, and IGV shows
             // the track name and description (by default, the URL) as HTML, so both are given here, escaped.
             for (let i = 1; i <= 3; i++) {
@@ -237,6 +290,15 @@
                         const trackName = rt[0]
                         $(`input[name="${trackName}"]`).prop('checked', false)
                         GLOBAL_PAGE_STATE[trackName] = 0
+                        writePersistentPageStateToUrl()
+                    }
+                })
+                // a GTEx or ENCODE tissue expression track: unselect it in its dropdown
+                getTissueExpressionIgvTrackDropdowns().forEach(({pageStateKey, selector, tracks}) => {
+                    const removedTrack = tracks.find(t => t.trackId === track.id)
+                    if (removedTrack) {
+                        GLOBAL_PAGE_STATE[pageStateKey] = getSelectedIgvTrackKeys(pageStateKey).filter(key => key !== removedTrack.key).join(',')
+                        $(selector).dropdown('remove selected', removedTrack.key)
                         writePersistentPageStateToUrl()
                     }
                 })
@@ -339,6 +401,14 @@
             // The inputs didn't exist when the page state was restored, so fill them in now
             setCustomTrackUrlInputsFromPageState()
 
+            // The tissue expression dropdowns: a search box over their tracks, any number of which can be selected
+            getTissueExpressionIgvTrackDropdowns().forEach(({selector, tracks}) => {
+                $(`${selector} .menu`).html(tracks.map(track =>
+                    `<div class="item" data-value="${escapeHtmlText(track.key)}">${escapeHtmlText(track.label)}</div>`).join(''))
+                $(selector).dropdown({fullTextSearch: true, clearable: true})
+            })
+            setTissueExpressionIgvTrackDropdownsFromPageState()
+
             // Only the checkboxes added above: initializing others again would reset their settings (e.g. onChange)
             $('#igv-track-selection-dialog .ui.checkbox').checkbox()
 
@@ -362,6 +432,7 @@
                     $(`input[name="${trackName}"]`).prop('checked', isChecked)
                 })
                 setCustomTrackUrlInputsFromPageState()
+                setTissueExpressionIgvTrackDropdownsFromPageState()
 
                 $('#igv-track-selection-dialog').modal('show')
                 $('.question').popup({ on: 'click' })
@@ -370,6 +441,7 @@
             $('#igv-tracks-clear-all').click((e) => {
                 e.preventDefault()
                 $('#igv-track-selection-dialog .igv-track-checkbox').checkbox('uncheck')
+                getTissueExpressionIgvTrackDropdowns().forEach(({selector}) => $(selector).dropdown('clear'))
             })
 
             $('#igv-tracks-modal-apply-button').click(async() => {
@@ -385,6 +457,12 @@
                     const url = $(`#igv-custom-track-url-${i}`).val()
                     GLOBAL_PAGE_STATE[`igv_custom_track_url_${i}`] = url || ''
                 }
+
+                // update the selected tissue expression tracks
+                getTissueExpressionIgvTrackDropdowns().forEach(({pageStateKey, selector}) => {
+                    // 'get values' gives '' rather than an empty list when nothing is selected
+                    GLOBAL_PAGE_STATE[pageStateKey] = [].concat($(selector).dropdown('get values') || []).join(',')
+                })
 
                 writePersistentPageStateToUrl()
                 await updateIgv()

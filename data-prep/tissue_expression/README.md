@@ -97,6 +97,11 @@ with `--tissue-group` and the local last step) calls the two scripts below and k
   `ENCODE_total_RNA_read_depth_TPM_in_each_experiment_for_each_catalog_locus.tsv.gz` and its row index
   (`.row_offsets.tsv.gz` and `.tbi`), in the lookup service's row id table format, with the LocusId as the row id.
   Both print each replicate's multiplier and check and list the flagged replicates.
+* `combine_encode_read_depth_bigwigs_by_tissue_category.py` builds the IGV tracks: for one tissue category and strand,
+  the per-bin median of its experiments' 25 bp bigWigs (minus strand as negative values),
+  `ENCODE_total_RNA_read_depth_TPM_median_of_experiments.{category}.{plus_strand,minus_strand}.bigWig`.
+  `run_encode_read_depth_igv_tracks_on_modal.py` runs it on Modal for the 17 ENCODE categories and documents the
+  upload to `gs://tandem-repeat-explorer/tissue_expression_igv_tracks/2026_12_09/`.
 
 The read depth table, its row index and `.tbi` are then uploaded next to the other lookup files (`UPLOAD_DIR` in
 `run.sh`), with the same checksum and public access checks as `run.sh`'s upload loop, before the lookup service is

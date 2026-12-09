@@ -65,6 +65,39 @@
                 </tr>
                 <tr>
                     <td colspan="2" style="padding: 10px 25px !important">
+                        <!-- The dropdowns' options are added by updateIgv (utils_for_igv.html) -->
+                        <table class="igv-checkbox-container-table" style="width: 100%;">
+                            <tr>
+                                <th class="igv-checkbox-container-header-row" colspan="2">Tissue Expression Tracks <i class="question circle icon link" style="margin-left: 15px;" data-html="A GTEx v8 coverage track shows the RNA-seq read coverage at each position, summed over all of the tissue's samples and divided by the number of samples. An ENCODE coverage track shows, for one tissue category, the median over its total RNA-seq experiments of each experiment's read depth, converted to TPM-equivalents (transcripts per million). Reads from the plus strand are drawn upward, and reads from the minus strand downward in a darker color."></i></th>
+                            </tr>
+                            <tr>
+                                <!-- width: 1% keeps the label column as narrow as its text (the dialog's cells are 100% wide) -->
+                                <td style="width: 1%; white-space: nowrap; vertical-align: middle; padding: 5px 15px 5px 0px !important;">Select GTEx v8 coverage track:</td>
+                                <td style="width: 100%;">
+                                    <div class="ui fluid multiple search selection dropdown" id="igv-gtex-v8-coverage-tracks-dropdown">
+                                        <input type="hidden">
+                                        <i class="dropdown icon"></i>
+                                        <div class="default text">Type to search the GTEx tissues</div>
+                                        <div class="menu"></div>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr>
+                                <td style="width: 1%; white-space: nowrap; vertical-align: middle; padding: 5px 15px 5px 0px !important;">Select ENCODE coverage track:</td>
+                                <td style="width: 100%;">
+                                    <div class="ui fluid multiple search selection dropdown" id="igv-encode-read-depth-tracks-dropdown">
+                                        <input type="hidden">
+                                        <i class="dropdown icon"></i>
+                                        <div class="default text">Type to search the ENCODE tissue categories</div>
+                                        <div class="menu"></div>
+                                    </div>
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                </tr>
+                <tr>
+                    <td colspan="2" style="padding: 10px 25px !important">
                         <table class="igv-checkbox-container-table" id="igv-custom-tracks" style="width: 100%;">
                             <tr>
                                 <th class="igv-checkbox-container-header-row">Custom Tracks <i class="question circle icon link" style="margin-left: 15px;" data-html="These inputs allow you to load your own custom tracks into IGV.js. They accept BED, BAM, VCF, GFF, BigWig, or any other IGV.js-compatible data format. The data file (and index) just have to be online at a publicly-accessible &nbsp;https://, &nbsp;gs://, &nbsp;or s3:// &nbsp; URL."></i></th>

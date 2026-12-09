@@ -152,6 +152,53 @@ gtag('config', 'G-6R8FPBQRFH');
             `${PROTEIN_DOMAINS_BASE_URL}/MobiDBLite_disordered_regions.Ensembl116.hg38.gtf.gz`],
     ]
 
+    // The tissue categories in their fixed order, each {name, color}, from
+    // data-prep/tissue_expression/tissue_to_tissue_category.tsv. Used by the locus page's ENCODE plots and the ENCODE
+    // read depth IGV tracks.
+    const TISSUE_CATEGORIES_WITH_COLORS = {{ tissue_categories_with_colors | tojson }}
+
+    // The GTEx v8 coverage IGV tracks, chosen in the IGV track selection dialog's GTEx dropdown: each one's key (in the
+    // igv_gtex_v8_coverage_tracks page state value), label, and bigWig file of the read coverage of the tissue's samples
+    // divided by the number of samples (the files that SpliceAI-lookup's GTEx tracks show)
+    const GTEX_V8_COVERAGE_IGV_TRACKS = [
+        ['blood', 'Whole Blood (755 samples)', 'GTEX_blood.755_samples'],
+        ['brain_cortex', 'Brain - Cortex (255 samples)', 'GTEX_brain_cortex.255_samples'],
+        ['fibroblasts', 'Cultured fibroblasts (504 samples)', 'GTEX_fibs.504_samples'],
+        ['frontal_cortex', 'Brain - Frontal Cortex (209 samples)', 'GTEX_frontal_cortex.209_samples'],
+        ['lymphocytes', 'EBV-transformed lymphocytes (174 samples)', 'GTEX_lymphocytes.174_samples'],
+        ['muscle', 'Skeletal Muscle (803 samples)', 'GTEX_muscle.803_samples'],
+    ].map(([key, label, filenamePrefix]) => ({
+        key, label, trackId: `igv_gtex_v8_coverage_${key}`,
+        url: `${REFERENCE_BASE_URL}/gtex_v8/${filenamePrefix}.normalized.bigWig`,
+    }))
+
+    // The ENCODE read depth IGV tracks, chosen in the IGV track selection dialog's ENCODE dropdown: one per tissue
+    // category, whose plus and minus strand bigWigs hold the median, over the category's experiments, of each
+    // experiment's read depth in TPM (the minus strand as negative values, so it draws downward). The number of
+    // experiments of each category is the number the tracks' medians were taken over, as printed by
+    // ../data-prep/tissue_expression/combine_encode_read_depth_bigwigs_by_tissue_category.py, which leaves out the one
+    // experiment with only an unstranded signal file (a Muscle one).
+    const ENCODE_READ_DEPTH_IGV_TRACKS_BASE_URL = 'https://storage.googleapis.com/tandem-repeat-explorer/tissue_expression_igv_tracks/2026_12_09'
+    const ENCODE_READ_DEPTH_IGV_TRACKS_NUM_EXPERIMENTS_BY_TISSUE_CATEGORY = {
+        Brain: 128, Nerve: 5, Muscle: 10, Heart: 34, Vessels: 7, Skin: 9, DigestiveTract: 22, SecretoryGlands: 10,
+        HormoneGlands: 14, Liver: 9, Lung: 15, Kidney: 2, Adipose: 9, Spleen: 8, Testis: 2, Ovary: 7, Placenta: 13,
+    }
+    const ENCODE_READ_DEPTH_IGV_TRACKS = TISSUE_CATEGORIES_WITH_COLORS
+        .filter(category => category.name in ENCODE_READ_DEPTH_IGV_TRACKS_NUM_EXPERIMENTS_BY_TISSUE_CATEGORY)
+        .map(category => {
+            const numExperiments = ENCODE_READ_DEPTH_IGV_TRACKS_NUM_EXPERIMENTS_BY_TISSUE_CATEGORY[category.name]
+            const urlPrefix = `${ENCODE_READ_DEPTH_IGV_TRACKS_BASE_URL}/ENCODE_total_RNA_read_depth_TPM_median_of_experiments.${category.name}`
+            return {
+                key: category.name,
+                label: `${category.name} (${numExperiments} experiment${numExperiments === 1 ? '' : 's'})`,
+                trackId: `igv_encode_read_depth_${category.name}`,
+                trackName: `ENCODE ${category.name} read depth (TPM, median of ${numExperiments} experiment${numExperiments === 1 ? '' : 's'})`,
+                color: category.color,
+                plusStrandUrl: `${urlPrefix}.plus_strand.bigWig`,
+                minusStrandUrl: `${urlPrefix}.minus_strand.bigWig`,
+            }
+        })
+
     const ALL_AVAILABLE_TRACKS = [
         ...TR_EXPLORER_SOURCE_CATALOGS,
         ...TR_EXPLORER_CATALOG,
@@ -702,6 +749,11 @@ gtag('config', 'G-6R8FPBQRFH');
         igv_custom_track_url_1: '',
         igv_custom_track_url_2: '',
         igv_custom_track_url_3: '',
+
+        // The keys of the selected GTEx v8 coverage and ENCODE read depth IGV tracks (see GTEX_V8_COVERAGE_IGV_TRACKS and
+        // ENCODE_READ_DEPTH_IGV_TRACKS), comma-separated
+        igv_gtex_v8_coverage_tracks: '',
+        igv_encode_read_depth_tracks: '',
     }
 
     // The population and sex selected in each HPRC256 stratified chart's dropdowns
@@ -752,6 +804,8 @@ gtag('config', 'G-6R8FPBQRFH');
         'igv_custom_track_url_1': 'igv_ct_url1',
         'igv_custom_track_url_2': 'igv_ct_url2',
         'igv_custom_track_url_3': 'igv_ct_url3',
+        'igv_gtex_v8_coverage_tracks': 'igv_gtex',
+        'igv_encode_read_depth_tracks': 'igv_encode',
         'hprc256_allele_pop':      'hprc256ap',
         'hprc256_allele_sex':      'hprc256as',
         'hprc256_biallelic_pop':   'hprc256bp',

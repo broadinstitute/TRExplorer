@@ -17,7 +17,9 @@ HEADER_WHATS_NEW_DATE_REGEX = re.compile(r'id="whats-new-link"[^>]*>What\'s New<
 # The tissue expression data that generate_website.py writes into the pages' scripts
 TISSUE_CATEGORY_NAME_BY_CODE_REGEX = re.compile(r"const TISSUE_CATEGORY_NAME_BY_CODE = (\{.*\})\n")
 GTEX_V10_TISSUES_REGEX = re.compile(r"const GTEX_V10_TISSUE_BY_ID = Object\.fromEntries\((\[.*\])\.map\(")
-TISSUE_CATEGORIES_WITH_COLORS_REGEX = re.compile(r"const TISSUE_CATEGORIES_WITH_COLORS = (\[.*\])\n")
+ENCODE_READ_DEPTH_IGV_TRACKS_NUM_EXPERIMENTS_BY_TISSUE_CATEGORY_REGEX = re.compile(
+    r"const ENCODE_READ_DEPTH_IGV_TRACKS_NUM_EXPERIMENTS_BY_TISSUE_CATEGORY = \{([^}]*)\}")
+TISSUE_CATEGORIES_WITH_COLORS_REGEX =re.compile(r"const TISSUE_CATEGORIES_WITH_COLORS = (\[.*\])\n")
 ENCODE_TOTAL_RNA_TISSUE_CATEGORY_BY_TISSUE_GROUP_REGEX = re.compile(
     r"const ENCODE_TOTAL_RNA_TISSUE_CATEGORY_BY_TISSUE_GROUP = (\{.*\})\n")
 MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED_REGEX = re.compile(r"const MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED = (.*)\n")
@@ -63,20 +65,33 @@ class GeneratedPagesTests(unittest.TestCase):
                 self.assertEqual(
                     [json.loads(m) for m in TISSUE_CATEGORY_NAME_BY_CODE_REGEX.findall((REPO_ROOT / page_name).read_text())],
                     [{r["tissue_category_code"]: r["tissue_category"] for r in rows if r["source"] == "TissueCategory"}])
+                # Both pages have the IGV track selection dialog, whose ENCODE read depth tracks use the categories
+                self.assertEqual(
+                    [json.loads(m) for m in TISSUE_CATEGORIES_WITH_COLORS_REGEX.findall((REPO_ROOT / page_name).read_text())],
+                    [[{"name": r["tissue_category"], "color": r["display_color"]}
+                      for r in rows if r["source"] == "TissueCategory"]])
 
         locus_page_html = (REPO_ROOT / "locus.html").read_text()
         self.assertEqual([json.loads(m) for m in GTEX_V10_TISSUES_REGEX.findall(locus_page_html)],
                          [[{"tissue": r["tissue"], "display_name": r["tissue_display_name"],
                             "category": r["tissue_category"], "color": r["display_color"]}
                            for r in rows if r["source"] == "GTExV10"]])
-        self.assertEqual([json.loads(m) for m in TISSUE_CATEGORIES_WITH_COLORS_REGEX.findall(locus_page_html)],
-                         [[{"name": r["tissue_category"], "color": r["display_color"]}
-                           for r in rows if r["source"] == "TissueCategory"]])
         self.assertEqual(
             [json.loads(m) for m in ENCODE_TOTAL_RNA_TISSUE_CATEGORY_BY_TISSUE_GROUP_REGEX.findall(locus_page_html)],
             [{r["tissue"]: r["tissue_category"] for r in rows if r["source"] == "ENCODETotalRNA"}])
         self.assertEqual([json.loads(m) for m in MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED_REGEX.findall(locus_page_html)],
                          [MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED])
+
+    def test_encode_read_depth_igv_tracks_cover_the_categories_with_encode_tissue_groups(self):
+        """Fails when a tissue category gains or loses its ENCODE tissue groups in tissue_to_tissue_category.tsv without
+        ENCODE_READ_DEPTH_IGV_TRACKS_NUM_EXPERIMENTS_BY_TISSUE_CATEGORY in header_template.html being updated."""
+        with open(TISSUE_TO_TISSUE_CATEGORY_TSV) as f:
+            categories_with_encode_tissue_groups = {
+                r["tissue_category"] for r in csv.DictReader(f, delimiter="\t")
+                if r["source"] == "ENCODETotalRNA" and r["tissue_category"]}
+        object_text = ENCODE_READ_DEPTH_IGV_TRACKS_NUM_EXPERIMENTS_BY_TISSUE_CATEGORY_REGEX.search(
+            (pathlib.Path(__file__).parent / "header_template.html").read_text()).group(1)
+        self.assertEqual(set(re.findall(r"(\w+):\s*\d+", object_text)), categories_with_encode_tissue_groups)
 
 
 if __name__ == "__main__":

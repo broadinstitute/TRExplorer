@@ -9,10 +9,9 @@
     // data-prep/tissue_expression/tissue_to_tissue_category.tsv
     const GTEX_V10_TISSUE_BY_ID = Object.fromEntries({{ gtex_v10_tissues | tojson }}.map(tissue => [tissue.tissue, tissue]))
 
-    // The tissue categories in their fixed order, each {name, color}, and the category of each ENCODE tissue group (eg.
-    // 'adrenal gland (embryonic)' => 'HormoneGlands', or '' for a group that feeds no search page column). From
-    // data-prep/tissue_expression/tissue_to_tissue_category.tsv
-    const TISSUE_CATEGORIES_WITH_COLORS = {{ tissue_categories_with_colors | tojson }}
+    // The category of each ENCODE tissue group (eg. 'adrenal gland (embryonic)' => 'HormoneGlands', or '' for a group
+    // that feeds no search page column), from data-prep/tissue_expression/tissue_to_tissue_category.tsv. The categories
+    // themselves are TISSUE_CATEGORIES_WITH_COLORS (header_template.html).
     const ENCODE_TOTAL_RNA_TISSUE_CATEGORY_BY_TISSUE_GROUP = {{ encode_total_rna_tissue_category_by_tissue_group | tojson }}
 
     // The color of the ENCODE plot's dots for a tissue group that feeds no search page column
