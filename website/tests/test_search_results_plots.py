@@ -239,6 +239,10 @@ def test_captions_name_only_the_drawn_bars_that_cant_be_clicked(index_page):
         ("t:bar,x:KnownDiseaseAssociatedLocus,c:MotifSize,n:4,o:1,m:1",
          'This works for any bar except for the "Other" and "Missing" bars (which also include empty values), since no single filter selects their loci.'),
         ("t:box,x:GencodeGeneRegion,y:MotifSize,n:2,o:1", 'This works for any box except for the "Other" boxes, since no single filter selects their loci.'),
+        ("t:bar,x:RepeatMaskerIntervals",
+         'This works for any bar except for the "Empty" bars (which include both missing and empty values), since no single filter selects their loci.'),
+        ("t:bar,x:KnownDiseaseAssociatedLocus,c:RepeatMaskerIntervals,m:1",
+         'This works for any bar except for the "Missing" and "Empty" bars (which include both missing and empty values), since no single filter selects their loci.'),
     ]
     open_search_with_plots(index_page, MULTI_PAGE_REGION_QUERY, ";".join(plot for plot, _ in plots_and_unclickable_bars_sentences))
     captions = index_page.locator(".search-results-plot-caption").all_inner_texts()
@@ -403,6 +407,25 @@ def test_other_and_missing_categories_have_no_click_filter(index_page):
         "getCustomFiltersForClickedPlotElement(s, {xLabel: '0', rawStart: 0.04, rawEnd: 0.050200000000000001, isFirstBin: true, isLastBin: false, isIntegerBins: false}, '')",
         {"type": "bar", "x": "HPRC256_Stdev", "xScale": "log"})
     assert [[f["operator"], f["value"]] for f in first_log_bin] == [[">", "0"], ["<", "0.0502"]]
+
+
+def test_empty_or_not_columns_are_two_categories_and_only_not_empty_can_be_clicked(index_page):
+    """A list column such as PfamDomains is plotted as Empty (missing or blank) or Not empty. A click on Not empty adds a
+    filter for values of at least one character; no single filter selects the Empty loci. Such a column can't be a
+    numerical axis."""
+    settings = {"type": "bar", "x": "PfamDomains", "color": "MobiDBLiteDisorderedRegions"}
+    assert index_page.evaluate("plotCategoryExpression(SEARCH_RESULTS_PLOT_COLUMNS_BY_NAME.PfamDomains)") == \
+        "IF(IFNULL(PfamDomains, '') = '', 'Empty', 'Not empty')"
+    not_empty = evaluate_with_settings(
+        index_page, "getCustomFiltersForClickedPlotElement(s, {xLabel: 'Not empty'}, 'Not empty')", settings)
+    assert [[f["column"], f["operator"], f["value"]] for f in not_empty] == [
+        ["PfamDomains", "LIKE", "_%"], ["MobiDBLiteDisorderedRegions", "LIKE", "_%"]]
+    assert evaluate_with_settings(
+        index_page, "getCustomFiltersForClickedPlotElement(s, {xLabel: 'Empty'}, 'Not empty')", settings) is None
+    assert index_page.evaluate("""() => [
+        canColumnBeCategoricalPlotAxis(SEARCH_RESULTS_PLOT_COLUMNS_BY_NAME.PfamDomains),
+        canColumnBeNumericalPlotAxis(SEARCH_RESULTS_PLOT_COLUMNS_BY_NAME.PfamDomains),
+        isHistogramPlot({type: 'bar', x: 'PfamDomains', xMode: 'bins'})]""") == [True, False, False]
 
 
 def test_small_scatter_plot_is_drawn_as_points(index_page):

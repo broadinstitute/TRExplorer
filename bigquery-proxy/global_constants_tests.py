@@ -1,7 +1,8 @@
 import unittest
 
 from global_constants import MAIN_BIGQUERY_TABLE_COLUMNS, GROUP_ROWS_IN_COLUMN_DIALOGS, PLOT_AXIS_TYPE_CATEGORICAL, \
-    PLOT_AXIS_TYPE_CATEGORICAL_OR_NUMERICAL, PLOT_AXIS_TYPE_NUMERICAL, find_problems_in_column_descriptions_shown_on_website, \
+    PLOT_AXIS_TYPE_CATEGORICAL_OR_NUMERICAL, PLOT_AXIS_TYPE_EMPTY_OR_NOT, PLOT_AXIS_TYPE_NUMERICAL, \
+    find_problems_in_column_descriptions_shown_on_website, \
     get_column_descriptions, get_custom_filter_columns, get_exportable_columns, get_plot_columns, ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_STDEV_RANK_COLUMN_NAMES, GROUP_POLYMORPHISM_ASM305, \
     GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH, GROUP_POLYMORPHISM_HPRC256, GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH, \
     HPRC256_LPS_COLUMN_NAMES
@@ -125,6 +126,13 @@ class GetPlotColumnsTests(unittest.TestCase):
         self.assertEqual(axis_types["MotifSize"], PLOT_AXIS_TYPE_CATEGORICAL_OR_NUMERICAL)
         self.assertEqual(axis_types["GencodeGeneRegion"], PLOT_AXIS_TYPE_CATEGORICAL)
         self.assertEqual(axis_types["HPRC256_Stdev"], PLOT_AXIS_TYPE_NUMERICAL)
+
+    def test_text_columns_with_too_many_values_can_be_plotted_as_empty_or_not(self):
+        axis_types = {c["name"]: c["plotAxisType"] for c in get_plot_columns()}
+        for column_name in ["PfamDomains", "MobiDBLiteDisorderedRegions", "RepeatMaskerIntervals", "VariationCluster"]:
+            self.assertEqual(axis_types[column_name], PLOT_AXIS_TYPE_EMPTY_OR_NOT, column_name)
+        self.assertEqual([c["name"] for c in get_plot_columns()
+                          if c["plotAxisType"] == PLOT_AXIS_TYPE_EMPTY_OR_NOT and c["type"] != "STRING"], [])
 
 
 class ColumnsShownAsPercentagesOnTheWebsiteTests(unittest.TestCase):

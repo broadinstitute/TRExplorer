@@ -604,7 +604,7 @@
             ['MANE Transcript Id', 'ManeTranscriptId'],
             // Only loci in coding exons have a Pfam/MobiDB-lite protein, and so these rows
             ...(row['PfamAndMobiDBLiteProteinId'] ? [
-                ['Pfam', 'PfamDomains', noProteinFeatureHtml],
+                ['Pfam Domains', 'PfamDomains', noProteinFeatureHtml],
                 ['Disordered Regions', 'MobiDBLiteDisorderedRegions', noProteinFeatureHtml],
                 ['Pfam/MobiDB-lite Protein', 'PfamAndMobiDBLiteProteinId'],
             ] : []),

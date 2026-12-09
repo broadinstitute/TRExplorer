@@ -46,11 +46,13 @@ GROUP_ROWS_IN_COLUMN_DIALOGS = [
 
 # How the search results plots can use a column: as a categorical axis (one bar, box or color per value, keeping the
 # most frequent values) or as a numerical axis (scatter plot axes, histogram bins, and the values that bar heights and
-# boxes summarize). A column's "plotAxisType" key overrides the default for its type, and None keeps the column out of
-# the plot dialog (identifiers, sequences, and comma-separated lists of values).
+# boxes summarize). A column's "plotAxisType" key overrides the default for its type. PLOT_AXIS_TYPE_EMPTY_OR_NOT plots a
+# text column whose values are too varied to be categories (e.g. lists of values) as two categories, Empty and Not
+# empty. None keeps the column out of the plot dialog (identifiers and sequences, which every locus has).
 PLOT_AXIS_TYPE_CATEGORICAL = "categorical"
 PLOT_AXIS_TYPE_NUMERICAL = "numerical"
 PLOT_AXIS_TYPE_CATEGORICAL_OR_NUMERICAL = "categorical_or_numerical"
+PLOT_AXIS_TYPE_EMPTY_OR_NOT = "empty_or_not"
 DEFAULT_PLOT_AXIS_TYPE_BY_COLUMN_TYPE = {
     "STRING": PLOT_AXIS_TYPE_CATEGORICAL,
     "INTEGER": PLOT_AXIS_TYPE_CATEGORICAL_OR_NUMERICAL,
@@ -621,7 +623,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "VariationCluster",
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "description": (
             "Genomic interval of the variation cluster containing this locus, if any. "
             "Variation Clusters (VCs) are genomic intervals that contain one or more TRs "
@@ -635,7 +637,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "VariationClusterId",
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "description": "Comma-separated list of locus IDs of all TR loci in the variation cluster.",
         "displayName": "Variation Cluster ID",
         "allowCustomFilter": True,
@@ -645,7 +647,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "VariationClusterMotifs",
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "description": "Comma-separated list of unique motifs of TR loci in the variation cluster.",
         "displayName": "Variation Cluster Motifs",
         "allowCustomFilter": True,
@@ -824,10 +826,10 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
             "accession is no longer in Pfam 39.0 has Ensembl's short name and no type. To find loci in one type, "
             "filter with e.g. LIKE '%[Domain]%'. Empty if the "
             "locus is outside every Pfam match of its protein, or has no protein (see PfamAndMobiDBLiteProteinId)."),
-        "displayName": "Pfam",
+        "displayName": "Pfam Domains",
         "allowCustomFilter": True,
         "allowExport": True,
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "group": GROUP_GENE_ANNOTATIONS,
     },
     {
@@ -842,7 +844,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "displayName": "Disordered Regions",
         "allowCustomFilter": True,
         "allowExport": True,
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "group": GROUP_GENE_ANNOTATIONS,
     },
     {
@@ -861,7 +863,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "displayName": "Pfam/MobiDB-lite Protein",
         "allowCustomFilter": True,
         "allowExport": True,
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "group": GROUP_GENE_ANNOTATIONS,
     },
     {
@@ -1401,7 +1403,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "RepeatMaskerIntervals",
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "description": "UCSC Repeat Masker intervals that overlap the TR locus",
         "displayName": "RepeatMasker Intervals",
         "allowCustomFilter": True,
@@ -1411,7 +1413,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "NonCodingAnnotations",
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "description": "Non-coding annotations from various sources collected by the Talkowski Lab",
         "displayName": "Non-coding Annotations",
         "allowCustomFilter": True,
@@ -1532,7 +1534,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "Tanudisastro2024_SignificantCellTypes",
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "description": "Comma-separated list of the immune cell types in which this TR's length is associated with the expression of a nearby gene (a single-cell expression TR locus, or sc-eTR), most significant first, from Tanudisastro et al. 2026 (Nature), which tested 28 immune cell types from 1,925 individuals in the TenK10K cohort. Includes the associations with gene-level FDR < 5% in the paper's Supplementary Table 1, and the fine-mapped associations in its Supplementary Table 6.",
         "displayName": "sc-eTRs: Cell Types",
         "allowCustomFilter": True,
@@ -1559,7 +1561,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "Manigbas2024_AssociatedTraits",
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "description": "Comma-separated list of human traits with fine-mapped causal associations from Manigbas et al. 2024 UK Biobank PheWAS. Empty string indicates locus was tested but had no significant associations.",
         "displayName": "PheWAS: Traits",
         "allowCustomFilter": True,
@@ -1773,7 +1775,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "ENCODE4_and_IGVF_CRISPR_or_MPRA_validated_elements",
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "description": "Comma-separated data source:assay:biosample type triples (e.g. ENCODE:MPRA:HepG2,IGVF:CRISPR:HCT116) in which an element that overlaps the locus was called functional: ENCODE CRISPR screen elements marked significant, ENCODE MPRA elements with log2 fold change > 0 and FDR < 0.05, and IGVF CRISPR screen elements called by each lab's published rule. Empty does not mean the locus was tested; most loci were not.",
         "displayName": "ENCODE4/IGVF: Validated Elements",
         "allowCustomFilter": True,
@@ -1891,7 +1893,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
     {
         "type": "STRING",
         "name": "Tanudisastro2024_ChromatinAccessibilityCellTypes",
-        "plotAxisType": None,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
         "description": "Comma-separated list of the immune cell types in which this sc-eTR's length is also associated with chromatin accessibility at a scATAC-seq peak within 10 kb (a chromatin accessibility QTL, or caQTL, at FDR < 5%), most significant first, from Tanudisastro et al. 2026 (Supplementary Table 4, based on 922 individuals).",
         "displayName": "sc-eTRs: caQTL Cell Types",
         "allowCustomFilter": True,
