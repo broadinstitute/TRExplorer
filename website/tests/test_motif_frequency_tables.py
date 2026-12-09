@@ -996,7 +996,7 @@ def test_search_columns_are_defined_and_listed_after_each_other(site):
 
 def test_asm305_search_column_follows_the_hprc256_column_in_the_column_lists_and_is_the_one_shown_by_default(site):
     """The "Motifs (Asm305)" column is defined like "Motifs (HPRC256)" and follows it in the column list and in the
-    column chooser. Of the two, it is the one shown by default, right after "Motifs (Vamos)"."""
+    column chooser. Of the three motif columns (Vamos, HPRC256 and Asm305), it is the only one shown by default."""
     columns = site["index_page"].evaluate("""() => ({
         asm305: {displayName: TABLE_COLUMNS.Asm305_MotifFrequencies.displayName,
                  defaultSortDirection: TABLE_COLUMNS.Asm305_MotifFrequencies.defaultSortDirection,
@@ -1018,8 +1018,8 @@ def test_asm305_search_column_follows_the_hprc256_column_in_the_column_lists_and
         hprc256_column_index = column_names.index("HPRC256_MotifFrequencies")
         assert column_names[hprc256_column_index + 1] == "Asm305_MotifFrequencies"
     assert "HPRC256_MotifFrequencies" not in columns["columnsShownByDefault"]
-    vamos_column_index = columns["columnsShownByDefault"].index("VamosMotifFrequencies")
-    assert columns["columnsShownByDefault"][vamos_column_index + 1] == "Asm305_MotifFrequencies"
+    assert "VamosMotifFrequencies" not in columns["columnsShownByDefault"]
+    assert "Asm305_MotifFrequencies" in columns["columnsShownByDefault"]
 
 
 def open_search_page_and_read_its_motif_columns(site, show_columns, num_cells_to_read, column_of_the_search_query):

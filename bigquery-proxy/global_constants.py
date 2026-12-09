@@ -31,6 +31,8 @@ GROUP_POLYMORPHISM_TENK10K = "Polymorphism (TenK10K)"
 # columns, PseudoautosomalRegion, the Zhang 2025 STR MPRA, ENCODE4/IGVF and SpliceAI columns, the Garg 2019 and Garg 2020 DMR
 # columns, and the sc-eTR fine-mapping and caQTL columns), grouped together so they're easy to find
 GROUP_COLUMNS_ADDED_2026_10 = "New Columns (10-11/2026)"
+GROUP_TISSUE_EXPRESSION_GTEX_V10 = "Tissue Expression (GTEx v10)"
+GROUP_TISSUE_EXPRESSION_ENCODE_TOTAL_RNA = "Tissue Expression (ENCODE)"
 
 # The export and custom filter dialogs show the column groups as boxes; each inner list is one row of boxes, and a row
 # has room for 3 (website/styles_for_all_pages.html). The custom filter and plot column menus list the groups in this
@@ -42,6 +44,7 @@ GROUP_ROWS_IN_COLUMN_DIALOGS = [
     [GROUP_POLYMORPHISM_ASM305, GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH],
     [GROUP_POLYMORPHISM_AOU2_MID, GROUP_POLYMORPHISM_AOU2_MID_TOTAL_LENGTH, GROUP_POLYMORPHISM_TENK10K],
     [GROUP_POLYMORPHISM_AOU2_HIGH, GROUP_POLYMORPHISM_AOU2_HIGH_TOTAL_LENGTH],
+    [GROUP_TISSUE_EXPRESSION_GTEX_V10, GROUP_TISSUE_EXPRESSION_ENCODE_TOTAL_RNA],
 ]
 
 # How the search results plots can use a column: as a categorical axis (one bar, box or color per value, keeping the
@@ -371,6 +374,168 @@ SEGDUP_MAX_SEQUENCE_IDENTITY_DEFINITION = (
     "Segdups are duplicated regions, mostly 1 kb or longer, whose copies are at least 90% identical. The identity is the fraction of aligned bases that match between the two copies, not counting indels. "
     "The closer it is to 1, the harder it is to tell which copy a sequencing read came from, especially for short "
     "reads. NULL if the TR locus doesn't overlap a segdup. Range: 0.9 to 1.")
+
+# The tissue categories of the tissue expression columns, in their fixed order, as (2-letter code, name). The list
+# columns (eg. GTExV10_ExpressedTissueCategoryCodes) hold the codes. The same list, with each source's tissues, is in
+# ../data-prep/tissue_expression/tissue_to_tissue_category.tsv; global_constants_tests checks that they match.
+TISSUE_CATEGORIES = [
+    ("BR", "Brain"), ("NE", "Nerve"), ("MU", "Muscle"), ("HE", "Heart"), ("VE", "Vessels"), ("SK", "Skin"),
+    ("DT", "DigestiveTract"), ("SG", "SecretoryGlands"), ("HG", "HormoneGlands"), ("LI", "Liver"), ("LU", "Lung"),
+    ("KI", "Kidney"), ("AD", "Adipose"), ("BL", "Blood"), ("SP", "Spleen"), ("TE", "Testis"), ("OV", "Ovary"),
+    ("FB", "Fibroblasts"), ("LY", "Lymphocytes"), ("PL", "Placenta"),
+]
+
+# The cutoff behind the list and count columns of every tissue expression source
+MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED = 0.3
+
+# The GTEx v10 tissues of each tissue category (GTEx's tissue names), from tissue_to_tissue_category.tsv
+GTEX_V10_TISSUES_BY_TISSUE_CATEGORY = {
+    "Brain": ["Brain - Amygdala", "Brain - Anterior cingulate cortex (BA24)", "Brain - Caudate (basal ganglia)",
+              "Brain - Cerebellar Hemisphere", "Brain - Cerebellum", "Brain - Cortex", "Brain - Frontal Cortex (BA9)",
+              "Brain - Hippocampus", "Brain - Hypothalamus", "Brain - Nucleus accumbens (basal ganglia)",
+              "Brain - Putamen (basal ganglia)", "Brain - Spinal cord (cervical c-1)", "Brain - Substantia nigra"],
+    "Nerve": ["Nerve - Tibial"],
+    "Muscle": ["Muscle - Skeletal"],
+    "Heart": ["Heart - Atrial Appendage", "Heart - Left Ventricle"],
+    "Vessels": ["Artery - Aorta", "Artery - Coronary", "Artery - Tibial"],
+    "Skin": ["Skin - Not Sun Exposed (Suprapubic)", "Skin - Sun Exposed (Lower leg)"],
+    "DigestiveTract": ["Colon - Transverse", "Esophagus - Mucosa", "Small Intestine - Terminal Ileum", "Stomach"],
+    "SecretoryGlands": ["Minor Salivary Gland", "Pancreas", "Prostate"],
+    "HormoneGlands": ["Adrenal Gland", "Pituitary", "Thyroid"],
+    "Liver": ["Liver"],
+    "Lung": ["Lung"],
+    "Kidney": ["Kidney - Cortex"],
+    "Adipose": ["Adipose - Subcutaneous", "Adipose - Visceral (Omentum)"],
+    "Blood": ["Whole Blood"],
+    "Spleen": ["Spleen"],
+    "Testis": ["Testis"],
+    "Ovary": ["Ovary"],
+    "Fibroblasts": ["Cells - Cultured fibroblasts"],
+    "Lymphocytes": ["Cells - EBV-transformed lymphocytes"],
+}
+
+# The ENCODE total RNA-seq tissue groups of each tissue category, from tissue_to_tissue_category.tsv, as (tissue
+# group, number of experiments, number of donors), from
+# ../data-prep/tissue_expression/select_encode_total_rna_seq_tissue_files.py
+ENCODE_TOTAL_RNA_TISSUE_GROUPS_BY_TISSUE_CATEGORY = {
+    "Brain": [("dorsolateral prefrontal cortex (postnatal)", 120, 118), ("spinal cord (embryonic)", 2, 3),
+              ("cerebellum (embryonic)", 1, 2), ("diencephalon (embryonic)", 1, 2), ("frontal cortex (embryonic)", 1, 2),
+              ("occipital lobe (embryonic)", 1, 2), ("parietal lobe (embryonic)", 1, 2),
+              ("temporal lobe (embryonic)", 1, 2)],
+    "Nerve": [("tibial nerve (postnatal)", 4, 4), ("sciatic nerve (postnatal)", 1, 1)],
+    "Muscle": [("gastrocnemius medialis (postnatal)", 4, 4), ("psoas muscle (postnatal)", 4, 4),
+               ("muscle of leg (embryonic)", 1, 1), ("muscle of trunk (embryonic)", 1, 1),
+               ("skeletal muscle tissue (embryonic)", 1, 2)],
+    "Heart": [("heart right ventricle (postnatal)", 10, 10), ("heart left ventricle (postnatal)", 9, 9),
+              ("right cardiac atrium (postnatal)", 4, 4), ("left cardiac atrium (postnatal)", 2, 2),
+              ("right atrium auricular region (postnatal)", 2, 2), ("cardiac septum (postnatal)", 1, 1),
+              ("heart (embryonic)", 1, 2), ("heart (postnatal)", 1, 1),
+              ("left ventricle myocardium inferior (postnatal)", 1, 1),
+              ("left ventricle myocardium superior (postnatal)", 1, 1),
+              ("Right ventricle myocardium inferior (postnatal)", 1, 1),
+              ("Right ventricle myocardium superior (postnatal)", 1, 1)],
+    "Vessels": [("aorta (postnatal)", 2, 2), ("posterior vena cava (postnatal)", 2, 2), ("thoracic aorta (postnatal)", 2, 2),
+                ("ascending aorta (postnatal)", 1, 1)],
+    "Skin": [("lower leg skin (postnatal)", 4, 4), ("suprapubic skin (postnatal)", 4, 4), ("skin of body (embryonic)", 1, 2)],
+    "DigestiveTract": [("esophagus squamous epithelium (postnatal)", 4, 4), ("stomach (postnatal)", 4, 4),
+                       ("transverse colon (postnatal)", 4, 4), ("mucosa of descending colon (postnatal)", 3, 3),
+                       ("colonic mucosa (postnatal)", 2, 2), ("left colon (postnatal)", 2, 2),
+                       ("esophagus mucosa (postnatal)", 1, 1), ("mucosa of gallbladder (postnatal)", 1, 1),
+                       ("stomach (embryonic)", 1, 2)],
+    "SecretoryGlands": [("pancreas (postnatal)", 6, 6), ("body of pancreas (postnatal)", 2, 2),
+                        ("prostate gland (postnatal)", 2, 2)],
+    "HormoneGlands": [("adrenal gland (postnatal)", 8, 8), ("thyroid gland (postnatal)", 4, 4),
+                      ("adrenal gland (embryonic)", 1, 1), ("thyroid gland (embryonic)", 1, 2)],
+    "Liver": [("right lobe of liver (postnatal)", 6, 5), ("left lobe of liver (postnatal)", 1, 1), ("liver (embryonic)", 1, 2),
+              ("liver (postnatal)", 1, 2)],
+    "Lung": [("upper lobe of left lung (postnatal)", 6, 6), ("lower lobe of left lung (postnatal)", 3, 3),
+             ("left lung (postnatal)", 2, 2), ("lower lobe of right lung (postnatal)", 1, 1), ("lung (embryonic)", 1, 2),
+             ("lung (postnatal)", 1, 1), ("upper lobe of right lung (postnatal)", 1, 1)],
+    "Kidney": [("kidney (postnatal)", 1, 1), ("metanephros (embryonic)", 1, 2)],
+    "Adipose": [("omental fat pad (postnatal)", 4, 4), ("subcutaneous adipose tissue (postnatal)", 4, 4),
+                ("mesenteric fat pad (postnatal)", 1, 1)],
+    "Spleen": [("spleen (postnatal)", 8, 8)],
+    "Testis": [("testis (postnatal)", 2, 2)],
+    "Ovary": [("ovary (postnatal)", 7, 7)],
+    "Placenta": [("placenta (embryonic)", 13, 12)],
+}
+
+ENCODE_TOTAL_RNA_TISSUE_EXPRESSION_METRIC_DESCRIPTION = (
+    "Based on ENCODE total RNA-seq of 305 human tissue experiments (those in tissue groups assigned to a category, of "
+    "ENCODE's 335), from each experiment's own per-transcript TPM "
+    "tables (RSEM, GENCODE v29 transcript models): the total TPM (transcripts per million) of every transcript, of any "
+    "gene and either strand, whose span extended 1,000 bp upstream of its start overlaps the TR locus, as in the GTEx "
+    "v10 columns. An experiment's value is the mean of its replicates, and a tissue group's (a tissue, embryonic or "
+    "postnatal) the median of its experiments; many tissue groups have a single experiment. ENCODE's TPM values run "
+    "lower than GTEx's for the same gene, because total RNA libraries spend much of their TPM on a few abundant "
+    "non-coding RNAs: a gene at 1 TPM in GTEx typically reads about 0.73 (brain) or 0.59 (heart) in ENCODE. NULL for a "
+    "locus with no transcript overlapping it or starting within 1,000 bp downstream of it.")
+
+GTEX_V10_TISSUE_EXPRESSION_METRIC_DESCRIPTION = (
+    "Based on GTEx v10 RNA-seq (GENCODE v39 transcript models): the total TPM (transcripts per million) of every "
+    "transcript, of any gene and either strand, whose span extended 1,000 bp upstream of its start overlaps the TR "
+    "locus. It is the same metric for exonic, intronic and promoter loci, so an intronic locus gets the expression of "
+    "the transcripts it lies in, and a promoter locus that of the transcripts that start within 1,000 bp downstream of "
+    "it. For each tissue, this total is computed per sample and the median is taken across the tissue's samples "
+    "(tissues with at least 50 samples). NULL for a locus with no transcript overlapping it or starting within 1,000 "
+    "bp downstream of it.")
+
+TISSUE_EXPRESSION_LIST_COLUMN_FILTER_HELP = (
+    "To find loci expressed in a category, filter this column with LIKE and the category's code followed by a colon, "
+    "for example LIKE %BR:% for Brain (case-sensitive: %br:% and %Brain% find nothing). For two categories, add a "
+    "second LIKE condition on this column, or use the categories' number columns with ≥ {cutoff}. For “not expressed "
+    "in Brain”, use the Brain number column &lt; {cutoff} rather than NOT LIKE, which also skips loci whose list is "
+    "empty.")
+
+
+def build_tissue_expression_columns(column_prefix, dataset_label, group, metric_description, tissues_by_category,
+                                    tissue_unit_description):
+    """Returns the MAIN_BIGQUERY_TABLE_COLUMNS entries of one tissue expression source: the list of codes of the
+    expressed tissue categories, their count, and one number column per category that has tissues in the source.
+
+    Args:
+        column_prefix: prefix of the column names, eg. "GTExV10".
+        dataset_label: the source's label on the website, eg. "GTEx v10", which starts each display name.
+        group: the column group of the export and custom filter dialogs.
+        metric_description: the description of the metric, shared by all the columns.
+        tissues_by_category: {category name: the source's tissues in that category}, in TISSUE_CATEGORIES order.
+        tissue_unit_description: what a category's tissues are, eg. "tissues" or "tissue groups".
+    """
+    codes = [code for code, name in TISSUE_CATEGORIES if name in tissues_by_category]
+    code_table = ", ".join(f"{code} = {name}" for code, name in TISSUE_CATEGORIES if name in tissues_by_category)
+    cutoff = MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED
+    list_column = {
+        "type": "STRING",
+        "name": f"{column_prefix}_ExpressedTissueCategoryCodes",
+        "description": (
+            f"The tissue categories in which this TR locus is expressed (its {dataset_label} number column for that "
+            f"category is at least {cutoff} TPM), as 2-letter codes each followed by a colon, in the fixed order "
+            f"{':'.join(codes)}:, for example {codes[0]}:{codes[1]}:{codes[2]}:. The codes: {code_table}. "
+            f"Empty both for a locus with no transcript overlapping it or starting within 1,000 bp downstream, and for "
+            f"one expressed in no category; "
+            f"{column_prefix}_NumExpressedTissueCategories tells them apart. "
+            + TISSUE_EXPRESSION_LIST_COLUMN_FILTER_HELP.format(cutoff=cutoff) + " " + metric_description),
+        "displayName": f"{dataset_label} Expressed Tissue Categories",
+        "allowCustomFilter": True,
+        "allowExport": True,
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
+        "group": group,
+    }
+    other_columns = [
+        ("INTEGER", "_NumExpressedTissueCategories", "Num Expressed Tissue Categories",
+         f"The number of tissue categories in which this TR locus is expressed: those listed in "
+         f"{column_prefix}_ExpressedTissueCategoryCodes, whose number column is at least {cutoff} TPM. 0 to "
+         f"{len(codes)}. NULL for a locus with no transcript overlapping it or starting within 1,000 bp downstream, so "
+         f"0 means the locus is in or near transcripts that are below {cutoff} TPM in every category. "
+         + metric_description),
+    ] + [
+        ("FLOAT", f"_{name}_TranscriptsSpanningLocusTPM", f"{name} TPM",
+         f"The highest value among the {name} category's {tissue_unit_description} ({'; '.join(tissues)}). "
+         + metric_description)
+        for name, tissues in tissues_by_category.items()
+    ]
+    return [list_column] + build_exportable_column_entries_from_tuples(
+        column_prefix, dataset_label, group, other_columns, name_suffixes_of_columns_without_custom_filter=[])
 
 MAIN_BIGQUERY_TABLE_COLUMNS = [
     # Core locus identifiers
@@ -1520,6 +1685,30 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "group": GROUP_ADDITIONAL_LAYERS2,
     },
 
+    # The best matching gnomAD long-read (gnomAD-LR) locus, from the TSV written by
+    # ../data-prep/gnomad_lr_locus_matching/match_catalog_loci_to_gnomad_lr_loci.py, which load_bigquery_main_table.py
+    # loads (--gnomad-locus-id-tsv) and add_gnomad_locus_id_column_to_catalog_table.py fills in an existing table. The
+    # locus page selects this column for every locus, so the table the website queries must have it before the website
+    # pages that use it are published.
+    {
+        "type": "STRING",
+        "name": "GnomADLocusId",
+        "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,
+        "description": (
+            "Id of the gnomAD long-read (gnomAD-LR) tandem repeat locus that best matches this TR locus, for linking "
+            "to its page in the gnomAD-LR browser. The gnomAD-LR loci are the tandem repeat calls in the All of Us "
+            "cohort of gnomAD-LR release 0.1, which came from the TRExplorer v1.0.1 and Vamos v2.1 catalogs. A "
+            "gnomAD-LR locus matches when the Jaccard index of the two intervals (their overlap divided by their "
+            "combined span) is above 0.66, and their motifs have the same canonical form (motifs up to 6 bp) or the "
+            "same length (longer motifs). When several match, the one with the same id is chosen, otherwise the one "
+            "with the highest Jaccard index. Where gnomAD-LR genotyped several adjacent loci together, the id lists "
+            "all of them, joined with +. NULL if no gnomAD-LR locus matches."),
+        "displayName": "gnomAD-LR Locus ID",
+        "allowCustomFilter": True,
+        "allowExport": True,
+        "group": GROUP_ADDITIONAL_LAYERS2,
+    },
+
     # sc-eTRs from Tanudisastro et al. 2026 (Nature), from ../data-prep/literature_review/Tanudisastro_2024/. The column
     # names keep the year of the paper's first preprint (2024) so that existing links, filters and exports still work.
     {
@@ -1891,7 +2080,34 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "allowExport": True,
         "group": GROUP_COLUMNS_ADDED_2026_10,
     },
+
+    # Tissue expression columns, filled by add_or_update_gtex_v10_tissue_expression_columns_in_catalog_table.py from
+    # the table written by ../data-prep/tissue_expression/compute_gtex_tpm_of_transcripts_spanning_catalog_loci.py
+    *build_tissue_expression_columns(
+        "GTExV10", "GTEx v10", GROUP_TISSUE_EXPRESSION_GTEX_V10, GTEX_V10_TISSUE_EXPRESSION_METRIC_DESCRIPTION,
+        GTEX_V10_TISSUES_BY_TISSUE_CATEGORY, "tissues"),
+    # Filled by add_or_update_encode_total_rna_tissue_expression_columns_in_catalog_table.py from the table written by
+    # ../data-prep/tissue_expression/compute_encode_tpm_of_transcripts_spanning_catalog_loci.py
+    *build_tissue_expression_columns(
+        "ENCODETotalRNA", "ENCODE", GROUP_TISSUE_EXPRESSION_ENCODE_TOTAL_RNA,
+        ENCODE_TOTAL_RNA_TISSUE_EXPRESSION_METRIC_DESCRIPTION,
+        {category: [f"{group}: {n_experiments} experiment{'s' if n_experiments > 1 else ''}, {n_donors} "
+                    f"donor{'s' if n_donors > 1 else ''}" for group, n_experiments, n_donors in groups]
+         for category, groups in ENCODE_TOTAL_RNA_TISSUE_GROUPS_BY_TISSUE_CATEGORY.items()},
+        "tissue groups"),
 ]
+
+# The GTExV10 tissue expression columns, in the order of the table written by
+# ../data-prep/tissue_expression/compute_gtex_tpm_of_transcripts_spanning_catalog_loci.py, which
+# add_or_update_gtex_v10_tissue_expression_columns_in_catalog_table.py fills in an existing table
+GTEX_V10_TISSUE_EXPRESSION_COLUMN_NAMES = [
+    c["name"] for c in MAIN_BIGQUERY_TABLE_COLUMNS if c.get("group") == GROUP_TISSUE_EXPRESSION_GTEX_V10]
+
+# The ENCODETotalRNA tissue expression columns, in the order of the table written by
+# ../data-prep/tissue_expression/compute_encode_tpm_of_transcripts_spanning_catalog_loci.py, which
+# add_or_update_encode_total_rna_tissue_expression_columns_in_catalog_table.py fills in an existing table
+ENCODE_TOTAL_RNA_TISSUE_EXPRESSION_COLUMN_NAMES = [
+    c["name"] for c in MAIN_BIGQUERY_TABLE_COLUMNS if c.get("group") == GROUP_TISSUE_EXPRESSION_ENCODE_TOTAL_RNA]
 
 # The names of the SpliceAI_* columns, which add_spliceai_columns_to_catalog_table.py fills in an existing table
 SPLICEAI_COLUMN_NAMES = [c["name"] for c in MAIN_BIGQUERY_TABLE_COLUMNS if c["name"].startswith("SpliceAI_")]
@@ -1912,6 +2128,11 @@ ZHANG_2025_COLUMN_NAMES = [c["name"] for c in MAIN_BIGQUERY_TABLE_COLUMNS if c["
 PFAM_AND_MOBIDBLITE_COLUMN_NAMES = [
     "PfamDomains", "MobiDBLiteDisorderedRegions", "PfamAndMobiDBLiteProteinId", "PfamDomainDetails",
     "MobiDBLiteDisorderedRegionDetails"]
+
+# The column of the TSV written by ../data-prep/gnomad_lr_locus_matching/match_catalog_loci_to_gnomad_lr_loci.py,
+# which load_bigquery_main_table.py loads (--gnomad-locus-id-tsv) and add_gnomad_locus_id_column_to_catalog_table.py
+# fills in an existing table
+GNOMAD_LOCUS_ID_COLUMN_NAMES = ["GnomADLocusId"]
 
 # The names of the Garg2019_* and Garg2020_* columns, which add_or_update_garg_2019_and_2020_columns_in_catalog_table.py
 # fills in an existing table

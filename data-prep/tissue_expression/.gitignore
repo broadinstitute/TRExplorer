@@ -1,0 +1,6 @@
+# Downloaded inputs, per-chromosome work arrays, trial runs and logs. The repo-level .gitignore already covers *.tsv.gz
+# and *.tbi.
+downloads/
+work_*/
+trial_*/
+*.log

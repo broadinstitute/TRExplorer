@@ -1,0 +1,159 @@
+source	tissue	tissue_display_name	tissue_category	tissue_category_code	display_color
+TissueCategory	Brain	Brain	Brain	BR	#EEEE00
+TissueCategory	Nerve	Nerve	Nerve	NE	#FFD700
+TissueCategory	Muscle	Muscle	Muscle	MU	#AAAAFF
+TissueCategory	Heart	Heart	Heart	HE	#9900FF
+TissueCategory	Vessels	Vessels	Vessels	VE	#FF5555
+TissueCategory	Skin	Skin	Skin	SK	#7777FF
+TissueCategory	DigestiveTract	DigestiveTract	DigestiveTract	DT	#CC9955
+TissueCategory	SecretoryGlands	SecretoryGlands	SecretoryGlands	SG	#995522
+TissueCategory	HormoneGlands	HormoneGlands	HormoneGlands	HG	#33DD33
+TissueCategory	Liver	Liver	Liver	LI	#AABB66
+TissueCategory	Lung	Lung	Lung	LU	#99FF00
+TissueCategory	Kidney	Kidney	Kidney	KI	#22FFDD
+TissueCategory	Adipose	Adipose	Adipose	AD	#FF6600
+TissueCategory	Blood	Blood	Blood	BL	#FF00BB
+TissueCategory	Spleen	Spleen	Spleen	SP	#778855
+TissueCategory	Testis	Testis	Testis	TE	#AAAAAA
+TissueCategory	Ovary	Ovary	Ovary	OV	#FFAAFF
+TissueCategory	Fibroblasts	Fibroblasts	Fibroblasts	FB	#AAEEFF
+TissueCategory	Lymphocytes	Lymphocytes	Lymphocytes	LY	#CC66FF
+TissueCategory	Placenta	Placenta	Placenta	PL	#D2A06E
+GTExV10	Adipose_Subcutaneous	Adipose - Subcutaneous	Adipose	AD	#FF6600
+GTExV10	Adipose_Visceral_Omentum	Adipose - Visceral (Omentum)	Adipose	AD	#FFAA00
+GTExV10	AdrenalGland	Adrenal Gland	HormoneGlands	HG	#33DD33
+GTExV10	Artery_Aorta	Artery - Aorta	Vessels	VE	#FF5555
+GTExV10	Artery_Coronary	Artery - Coronary	Vessels	VE	#FFAA99
+GTExV10	Artery_Tibial	Artery - Tibial	Vessels	VE	#FF0000
+GTExV10	Bladder	Bladder			#AA0000
+GTExV10	Brain_Amygdala	Brain - Amygdala	Brain	BR	#EEEE00
+GTExV10	Brain_Anteriorcingulatecortex_BA24	Brain - Anterior cingulate cortex (BA24)	Brain	BR	#EEEE00
+GTExV10	Brain_Caudate_basalganglia	Brain - Caudate (basal ganglia)	Brain	BR	#EEEE00
+GTExV10	Brain_CerebellarHemisphere	Brain - Cerebellar Hemisphere	Brain	BR	#EEEE00
+GTExV10	Brain_Cerebellum	Brain - Cerebellum	Brain	BR	#EEEE00
+GTExV10	Brain_Cortex	Brain - Cortex	Brain	BR	#EEEE00
+GTExV10	Brain_FrontalCortex_BA9	Brain - Frontal Cortex (BA9)	Brain	BR	#EEEE00
+GTExV10	Brain_Hippocampus	Brain - Hippocampus	Brain	BR	#EEEE00
+GTExV10	Brain_Hypothalamus	Brain - Hypothalamus	Brain	BR	#EEEE00
+GTExV10	Brain_Nucleusaccumbens_basalganglia	Brain - Nucleus accumbens (basal ganglia)	Brain	BR	#EEEE00
+GTExV10	Brain_Putamen_basalganglia	Brain - Putamen (basal ganglia)	Brain	BR	#EEEE00
+GTExV10	Brain_Spinalcord_cervicalc_1	Brain - Spinal cord (cervical c-1)	Brain	BR	#EEEE00
+GTExV10	Brain_Substantianigra	Brain - Substantia nigra	Brain	BR	#EEEE00
+GTExV10	Breast_MammaryTissue	Breast - Mammary Tissue			#33CCCC
+GTExV10	Cells_Culturedfibroblasts	Cells - Cultured fibroblasts	Fibroblasts	FB	#AAEEFF
+GTExV10	Cells_EBV_transformedlymphocytes	Cells - EBV-transformed lymphocytes	Lymphocytes	LY	#CC66FF
+GTExV10	Cervix_Ectocervix	Cervix - Ectocervix			#FFCCCC
+GTExV10	Cervix_Endocervix	Cervix - Endocervix			#CCAADD
+GTExV10	Colon_Sigmoid	Colon - Sigmoid			#EEBB77
+GTExV10	Colon_Transverse	Colon - Transverse	DigestiveTract	DT	#CC9955
+GTExV10	Esophagus_GastroesophagealJunction	Esophagus - Gastroesophageal Junction			#8B7355
+GTExV10	Esophagus_Mucosa	Esophagus - Mucosa	DigestiveTract	DT	#552200
+GTExV10	Esophagus_Muscularis	Esophagus - Muscularis			#BB9988
+GTExV10	FallopianTube	Fallopian Tube			#FFCCCC
+GTExV10	Heart_AtrialAppendage	Heart - Atrial Appendage	Heart	HE	#9900FF
+GTExV10	Heart_LeftVentricle	Heart - Left Ventricle	Heart	HE	#660099
+GTExV10	Kidney_Cortex	Kidney - Cortex	Kidney	KI	#22FFDD
+GTExV10	Kidney_Medulla	Kidney - Medulla			#33FFC2
+GTExV10	Liver	Liver	Liver	LI	#AABB66
+GTExV10	Lung	Lung	Lung	LU	#99FF00
+GTExV10	MinorSalivaryGland	Minor Salivary Gland	SecretoryGlands	SG	#99BB88
+GTExV10	Muscle_Skeletal	Muscle - Skeletal	Muscle	MU	#AAAAFF
+GTExV10	Nerve_Tibial	Nerve - Tibial	Nerve	NE	#FFD700
+GTExV10	Ovary	Ovary	Ovary	OV	#FFAAFF
+GTExV10	Pancreas	Pancreas	SecretoryGlands	SG	#995522
+GTExV10	Pituitary	Pituitary	HormoneGlands	HG	#AAFF99
+GTExV10	Prostate	Prostate	SecretoryGlands	SG	#DDDDDD
+GTExV10	Skin_NotSunExposed_Suprapubic	Skin - Not Sun Exposed (Suprapubic)	Skin	SK	#0000FF
+GTExV10	Skin_SunExposed_Lowerleg	Skin - Sun Exposed (Lower leg)	Skin	SK	#7777FF
+GTExV10	SmallIntestine_TerminalIleum	Small Intestine - Terminal Ileum	DigestiveTract	DT	#555522
+GTExV10	Spleen	Spleen	Spleen	SP	#778855
+GTExV10	Stomach	Stomach	DigestiveTract	DT	#FFDD99
+GTExV10	Testis	Testis	Testis	TE	#AAAAAA
+GTExV10	Thyroid	Thyroid	HormoneGlands	HG	#006600
+GTExV10	Uterus	Uterus			#FF66FF
+GTExV10	Vagina	Vagina			#FF5599
+GTExV10	WholeBlood	Whole Blood	Blood	BL	#FF00BB
+ENCODETotalRNA	adrenal gland (embryonic)	adrenal gland (embryonic)	HormoneGlands	HG	
+ENCODETotalRNA	adrenal gland (postnatal)	adrenal gland (postnatal)	HormoneGlands	HG	
+ENCODETotalRNA	aorta (postnatal)	aorta (postnatal)	Vessels	VE	
+ENCODETotalRNA	ascending aorta (postnatal)	ascending aorta (postnatal)	Vessels	VE	
+ENCODETotalRNA	body of pancreas (postnatal)	body of pancreas (postnatal)	SecretoryGlands	SG	
+ENCODETotalRNA	breast epithelium (postnatal)	breast epithelium (postnatal)			
+ENCODETotalRNA	camera-type eye (embryonic)	camera-type eye (embryonic)			
+ENCODETotalRNA	cardiac septum (postnatal)	cardiac septum (postnatal)	Heart	HE	
+ENCODETotalRNA	cerebellum (embryonic)	cerebellum (embryonic)	Brain	BR	
+ENCODETotalRNA	colonic mucosa (postnatal)	colonic mucosa (postnatal)	DigestiveTract	DT	
+ENCODETotalRNA	diencephalon (embryonic)	diencephalon (embryonic)	Brain	BR	
+ENCODETotalRNA	dorsolateral prefrontal cortex (postnatal)	dorsolateral prefrontal cortex (postnatal)	Brain	BR	
+ENCODETotalRNA	esophagus mucosa (postnatal)	esophagus mucosa (postnatal)	DigestiveTract	DT	
+ENCODETotalRNA	esophagus muscularis mucosa (postnatal)	esophagus muscularis mucosa (postnatal)			
+ENCODETotalRNA	esophagus squamous epithelium (postnatal)	esophagus squamous epithelium (postnatal)	DigestiveTract	DT	
+ENCODETotalRNA	frontal cortex (embryonic)	frontal cortex (embryonic)	Brain	BR	
+ENCODETotalRNA	gastrocnemius medialis (postnatal)	gastrocnemius medialis (postnatal)	Muscle	MU	
+ENCODETotalRNA	gastroesophageal sphincter (postnatal)	gastroesophageal sphincter (postnatal)			
+ENCODETotalRNA	heart (embryonic)	heart (embryonic)	Heart	HE	
+ENCODETotalRNA	heart (postnatal)	heart (postnatal)	Heart	HE	
+ENCODETotalRNA	heart left ventricle (postnatal)	heart left ventricle (postnatal)	Heart	HE	
+ENCODETotalRNA	heart right ventricle (postnatal)	heart right ventricle (postnatal)	Heart	HE	
+ENCODETotalRNA	kidney (postnatal)	kidney (postnatal)	Kidney	KI	
+ENCODETotalRNA	left cardiac atrium (postnatal)	left cardiac atrium (postnatal)	Heart	HE	
+ENCODETotalRNA	left colon (postnatal)	left colon (postnatal)	DigestiveTract	DT	
+ENCODETotalRNA	left lobe of liver (postnatal)	left lobe of liver (postnatal)	Liver	LI	
+ENCODETotalRNA	left lung (postnatal)	left lung (postnatal)	Lung	LU	
+ENCODETotalRNA	left ventricle myocardium inferior (postnatal)	left ventricle myocardium inferior (postnatal)	Heart	HE	
+ENCODETotalRNA	left ventricle myocardium superior (postnatal)	left ventricle myocardium superior (postnatal)	Heart	HE	
+ENCODETotalRNA	liver (embryonic)	liver (embryonic)	Liver	LI	
+ENCODETotalRNA	liver (postnatal)	liver (postnatal)	Liver	LI	
+ENCODETotalRNA	lower leg skin (postnatal)	lower leg skin (postnatal)	Skin	SK	
+ENCODETotalRNA	lower lobe of left lung (postnatal)	lower lobe of left lung (postnatal)	Lung	LU	
+ENCODETotalRNA	lower lobe of right lung (postnatal)	lower lobe of right lung (postnatal)	Lung	LU	
+ENCODETotalRNA	lung (embryonic)	lung (embryonic)	Lung	LU	
+ENCODETotalRNA	lung (postnatal)	lung (postnatal)	Lung	LU	
+ENCODETotalRNA	mesenteric fat pad (postnatal)	mesenteric fat pad (postnatal)	Adipose	AD	
+ENCODETotalRNA	metanephros (embryonic)	metanephros (embryonic)	Kidney	KI	
+ENCODETotalRNA	mucosa of descending colon (postnatal)	mucosa of descending colon (postnatal)	DigestiveTract	DT	
+ENCODETotalRNA	mucosa of gallbladder (postnatal)	mucosa of gallbladder (postnatal)	DigestiveTract	DT	
+ENCODETotalRNA	muscle of leg (embryonic)	muscle of leg (embryonic)	Muscle	MU	
+ENCODETotalRNA	muscle of trunk (embryonic)	muscle of trunk (embryonic)	Muscle	MU	
+ENCODETotalRNA	occipital lobe (embryonic)	occipital lobe (embryonic)	Brain	BR	
+ENCODETotalRNA	omental fat pad (postnatal)	omental fat pad (postnatal)	Adipose	AD	
+ENCODETotalRNA	ovary (postnatal)	ovary (postnatal)	Ovary	OV	
+ENCODETotalRNA	pancreas (postnatal)	pancreas (postnatal)	SecretoryGlands	SG	
+ENCODETotalRNA	parietal lobe (embryonic)	parietal lobe (embryonic)	Brain	BR	
+ENCODETotalRNA	Peyer's patch (postnatal)	Peyer's patch (postnatal)			
+ENCODETotalRNA	placenta (embryonic)	placenta (embryonic)	Placenta	PL	
+ENCODETotalRNA	posterior vena cava (postnatal)	posterior vena cava (postnatal)	Vessels	VE	
+ENCODETotalRNA	prostate gland (postnatal)	prostate gland (postnatal)	SecretoryGlands	SG	
+ENCODETotalRNA	psoas muscle (postnatal)	psoas muscle (postnatal)	Muscle	MU	
+ENCODETotalRNA	right atrium auricular region (postnatal)	right atrium auricular region (postnatal)	Heart	HE	
+ENCODETotalRNA	right cardiac atrium (postnatal)	right cardiac atrium (postnatal)	Heart	HE	
+ENCODETotalRNA	right lobe of liver (postnatal)	right lobe of liver (postnatal)	Liver	LI	
+ENCODETotalRNA	Right ventricle myocardium inferior (postnatal)	Right ventricle myocardium inferior (postnatal)	Heart	HE	
+ENCODETotalRNA	Right ventricle myocardium superior (postnatal)	Right ventricle myocardium superior (postnatal)	Heart	HE	
+ENCODETotalRNA	sciatic nerve (postnatal)	sciatic nerve (postnatal)	Nerve	NE	
+ENCODETotalRNA	sigmoid colon (postnatal)	sigmoid colon (postnatal)			
+ENCODETotalRNA	skeletal muscle tissue (embryonic)	skeletal muscle tissue (embryonic)	Muscle	MU	
+ENCODETotalRNA	skin of body (embryonic)	skin of body (embryonic)	Skin	SK	
+ENCODETotalRNA	spinal cord (embryonic)	spinal cord (embryonic)	Brain	BR	
+ENCODETotalRNA	spleen (postnatal)	spleen (postnatal)	Spleen	SP	
+ENCODETotalRNA	stomach (embryonic)	stomach (embryonic)	DigestiveTract	DT	
+ENCODETotalRNA	stomach (postnatal)	stomach (postnatal)	DigestiveTract	DT	
+ENCODETotalRNA	subcutaneous adipose tissue (postnatal)	subcutaneous adipose tissue (postnatal)	Adipose	AD	
+ENCODETotalRNA	suprapubic skin (postnatal)	suprapubic skin (postnatal)	Skin	SK	
+ENCODETotalRNA	temporal lobe (embryonic)	temporal lobe (embryonic)	Brain	BR	
+ENCODETotalRNA	testis (postnatal)	testis (postnatal)	Testis	TE	
+ENCODETotalRNA	thoracic aorta (postnatal)	thoracic aorta (postnatal)	Vessels	VE	
+ENCODETotalRNA	thymus (embryonic)	thymus (embryonic)			
+ENCODETotalRNA	thyroid gland (embryonic)	thyroid gland (embryonic)	HormoneGlands	HG	
+ENCODETotalRNA	thyroid gland (postnatal)	thyroid gland (postnatal)	HormoneGlands	HG	
+ENCODETotalRNA	tibial nerve (postnatal)	tibial nerve (postnatal)	Nerve	NE	
+ENCODETotalRNA	tongue (embryonic)	tongue (embryonic)			
+ENCODETotalRNA	transverse colon (postnatal)	transverse colon (postnatal)	DigestiveTract	DT	
+ENCODETotalRNA	umbilical cord (embryonic)	umbilical cord (embryonic)			
+ENCODETotalRNA	upper lobe of left lung (postnatal)	upper lobe of left lung (postnatal)	Lung	LU	
+ENCODETotalRNA	upper lobe of right lung (postnatal)	upper lobe of right lung (postnatal)	Lung	LU	
+ENCODETotalRNA	ureter (postnatal)	ureter (postnatal)			
+ENCODETotalRNA	urinary bladder (embryonic)	urinary bladder (embryonic)			
+ENCODETotalRNA	uterus (embryonic)	uterus (embryonic)			
+ENCODETotalRNA	uterus (postnatal)	uterus (postnatal)			
+ENCODETotalRNA	vagina (postnatal)	vagina (postnatal)			

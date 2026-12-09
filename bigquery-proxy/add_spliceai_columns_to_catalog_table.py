@@ -12,6 +12,7 @@ instead, without a rebuild:
      missing from the TSV end up NULL, even after an earlier fill); being one statement, it either applies fully or
      leaves the table unchanged
   4. deletes the staging table
+  5. checks that the table's count of non-NULL values in each column matches the TSV's
 
 The TSV comes from summarize_full_run_spliceai_scores_per_locus.py in ../data-prep/splicing_prediction/
 (see the README.md there). After
@@ -19,7 +20,7 @@ filling the columns, regenerate the website (`cd ../website && python3 generate_
 filters and export dialog list them.
 
 With --check-only, nothing is changed: the script only reports how many of the TSV's first
-CHECK_ONLY_MAX_LOCI LocusIds are in the table.
+10,000 LocusIds are in the table, and the table's current counts.
 
 Usage:
     python3 add_spliceai_columns_to_catalog_table.py TRExplorer_SpliceAI_summary.basic.tsv.gz --check-only
@@ -27,75 +28,8 @@ Usage:
     python3 add_spliceai_columns_to_catalog_table.py TRExplorer_SpliceAI_summary.basic.tsv.gz --table-id catalog_20260918_132438
 """
 
-import argparse
-import gzip
-import os
-import shutil
-import tempfile
-
-from google.cloud import bigquery
-
-from bigquery_loader_utils import DATASET_ID, PROJECT_ID, count_locus_ids_in_catalog_table, \
-    fill_catalog_table_columns_from_tsv, read_website_table_id
+from bigquery_loader_utils import run_script_that_fills_catalog_table_columns_from_tsv
 from global_constants import SPLICEAI_COLUMN_NAMES
 
-CHECK_ONLY_MAX_LOCI = 10000
-
-
-def read_tsv_locus_ids(tsv_path, max_loci=None):
-    """Returns the TSV's LocusIds (the first max_loci of them, if given), checking its header names every SpliceAI column."""
-    fopen = gzip.open if tsv_path.endswith("gz") else open
-    with fopen(tsv_path, "rt") as f:
-        header = f.readline().rstrip("\n").split("\t")
-        if header != ["LocusId"] + SPLICEAI_COLUMN_NAMES:
-            raise SystemExit(f"{tsv_path} header {header} does not match LocusId + {SPLICEAI_COLUMN_NAMES}")
-        locus_ids = []
-        for line in f:
-            locus_ids.append(line.split("\t", 1)[0])
-            if max_loci and len(locus_ids) >= max_loci:
-                break
-    return locus_ids
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("tsv", help="Per-locus SpliceAI summary TSV (LocusId plus the SpliceAI_* columns)")
-    parser.add_argument("--table-id", help="catalog table to fill (default: the one the website queries, i.e. the "
-                                           "TABLE_ID in ../website/header_template.html)")
-    parser.add_argument("--check-only", action="store_true", help="Only report how many of the TSV's LocusIds are in the table")
-    args = parser.parse_args()
-
-    tsv_path = os.path.expanduser(args.tsv)
-    client = bigquery.Client(project=PROJECT_ID)
-    dataset_ref = f"{PROJECT_ID}.{DATASET_ID}"
-    table_id = args.table_id or read_website_table_id()
-    catalog_table = f"{dataset_ref}.{table_id}"
-    print(f"Catalog table: {catalog_table}")
-
-    if args.check_only:
-        locus_ids = read_tsv_locus_ids(tsv_path, CHECK_ONLY_MAX_LOCI)
-        n_found, gb_scanned = count_locus_ids_in_catalog_table(client, catalog_table, locus_ids)
-        print(f"{n_found:,} of the TSV's first {len(locus_ids):,} LocusIds are in {table_id} "
-              f"({gb_scanned:.2f} GB scanned); nothing was changed")
-        return
-
-    n_tsv_loci = len(read_tsv_locus_ids(tsv_path))
-    with tempfile.NamedTemporaryFile(suffix=".tsv") as uncompressed:
-        fopen = gzip.open if tsv_path.endswith("gz") else open
-        with fopen(tsv_path, "rb") as f:
-            shutil.copyfileobj(f, uncompressed)
-        uncompressed.flush()
-        fill_catalog_table_columns_from_tsv(client, catalog_table, uncompressed.name, n_tsv_loci, SPLICEAI_COLUMN_NAMES,
-                                            "spliceai_summary_staging")
-
-    # SpliceAI_MaxDeltaScore is never empty in the TSV, so it is non-NULL exactly in the rows that were filled.
-    n_filled = list(client.query(
-        f"SELECT COUNTIF(SpliceAI_MaxDeltaScore IS NOT NULL) AS n FROM `{catalog_table}`").result())[0]["n"]
-    print(f"Filled the SpliceAI columns of {n_filled:,} rows of {table_id} and set them to NULL in the rest "
-          f"(the TSV has {n_tsv_loci:,} loci; a difference means some LocusIds are not in the table)")
-    print("Next: regenerate the website so its filters and export dialog list the new columns: "
-          "cd ../website && python3 generate_website.py")
-
-
 if __name__ == "__main__":
-    main()
+    run_script_that_fills_catalog_table_columns_from_tsv(__doc__, SPLICEAI_COLUMN_NAMES, "spliceai_summary_staging")

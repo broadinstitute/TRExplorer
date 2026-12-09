@@ -1,15 +1,26 @@
 """Tests for generate_website.py. Run from the website/ directory with: python3 -m unittest generate_website_tests"""
 
+import csv
+import json
 import pathlib
 import re
 import unittest
 
-from generate_website import find_latest_entry_date_in_whats_new
+from generate_website import MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED, TISSUE_TO_TISSUE_CATEGORY_TSV, \
+    find_latest_entry_date_in_whats_new
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # The date the generated pages show in the header's "What's New (date)" link
 HEADER_WHATS_NEW_DATE_REGEX = re.compile(r'id="whats-new-link"[^>]*>What\'s New<span[^>]*>\(([^)]*)\)</span>')
+
+# The tissue expression data that generate_website.py writes into the pages' scripts
+TISSUE_CATEGORY_NAME_BY_CODE_REGEX = re.compile(r"const TISSUE_CATEGORY_NAME_BY_CODE = (\{.*\})\n")
+GTEX_V10_TISSUES_REGEX = re.compile(r"const GTEX_V10_TISSUE_BY_ID = Object\.fromEntries\((\[.*\])\.map\(")
+TISSUE_CATEGORIES_WITH_COLORS_REGEX = re.compile(r"const TISSUE_CATEGORIES_WITH_COLORS = (\[.*\])\n")
+ENCODE_TOTAL_RNA_TISSUE_CATEGORY_BY_TISSUE_GROUP_REGEX = re.compile(
+    r"const ENCODE_TOTAL_RNA_TISSUE_CATEGORY_BY_TISSUE_GROUP = (\{.*\})\n")
+MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED_REGEX = re.compile(r"const MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED = (.*)\n")
 
 
 class FindLatestEntryDateInWhatsNewTests(unittest.TestCase):
@@ -42,6 +53,30 @@ class GeneratedPagesTests(unittest.TestCase):
                     HEADER_WHATS_NEW_DATE_REGEX.findall((REPO_ROOT / page_name).read_text()),
                     [latest_whats_new_date],
                     f"The header date in {page_name} doesn't match whats_new.html. Rerun generate_website.py.")
+
+    def test_tissue_expression_data_matches_the_tissue_to_tissue_category_file(self):
+        """Fails when tissue_to_tissue_category.tsv was edited without rerunning generate_website.py."""
+        with open(TISSUE_TO_TISSUE_CATEGORY_TSV) as f:
+            rows = list(csv.DictReader(f, delimiter="\t"))
+        for page_name in ["index.html", "locus.html"]:
+            with self.subTest(page_name=page_name):
+                self.assertEqual(
+                    [json.loads(m) for m in TISSUE_CATEGORY_NAME_BY_CODE_REGEX.findall((REPO_ROOT / page_name).read_text())],
+                    [{r["tissue_category_code"]: r["tissue_category"] for r in rows if r["source"] == "TissueCategory"}])
+
+        locus_page_html = (REPO_ROOT / "locus.html").read_text()
+        self.assertEqual([json.loads(m) for m in GTEX_V10_TISSUES_REGEX.findall(locus_page_html)],
+                         [[{"tissue": r["tissue"], "display_name": r["tissue_display_name"],
+                            "category": r["tissue_category"], "color": r["display_color"]}
+                           for r in rows if r["source"] == "GTExV10"]])
+        self.assertEqual([json.loads(m) for m in TISSUE_CATEGORIES_WITH_COLORS_REGEX.findall(locus_page_html)],
+                         [[{"name": r["tissue_category"], "color": r["display_color"]}
+                           for r in rows if r["source"] == "TissueCategory"]])
+        self.assertEqual(
+            [json.loads(m) for m in ENCODE_TOTAL_RNA_TISSUE_CATEGORY_BY_TISSUE_GROUP_REGEX.findall(locus_page_html)],
+            [{r["tissue"]: r["tissue_category"] for r in rows if r["source"] == "ENCODETotalRNA"}])
+        self.assertEqual([json.loads(m) for m in MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED_REGEX.findall(locus_page_html)],
+                         [MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED])
 
 
 if __name__ == "__main__":

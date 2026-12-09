@@ -1,11 +1,17 @@
 import unittest
+from pathlib import Path
 
+from global_constants import ENCODE_TOTAL_RNA_TISSUE_EXPRESSION_COLUMN_NAMES, \
+    ENCODE_TOTAL_RNA_TISSUE_GROUPS_BY_TISSUE_CATEGORY, GTEX_V10_TISSUE_EXPRESSION_COLUMN_NAMES, \
+    GTEX_V10_TISSUES_BY_TISSUE_CATEGORY, TISSUE_CATEGORIES
 from global_constants import MAIN_BIGQUERY_TABLE_COLUMNS, GROUP_ROWS_IN_COLUMN_DIALOGS, PLOT_AXIS_TYPE_CATEGORICAL, \
     PLOT_AXIS_TYPE_CATEGORICAL_OR_NUMERICAL, PLOT_AXIS_TYPE_EMPTY_OR_NOT, PLOT_AXIS_TYPE_NUMERICAL, \
     find_problems_in_column_descriptions_shown_on_website, \
     get_column_descriptions, get_custom_filter_columns, get_exportable_columns, get_plot_columns, ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_STDEV_RANK_COLUMN_NAMES, GROUP_POLYMORPHISM_ASM305, \
     GROUP_POLYMORPHISM_ASM305_TOTAL_LENGTH, GROUP_POLYMORPHISM_HPRC256, GROUP_POLYMORPHISM_HPRC256_TOTAL_LENGTH, \
     HPRC256_LPS_COLUMN_NAMES
+
+TISSUE_TO_TISSUE_CATEGORY_TSV = Path(__file__).parent.parent / "data-prep" / "tissue_expression" / "tissue_to_tissue_category.tsv"
 
 
 def column(description):
@@ -152,6 +158,73 @@ class ColumnsShownAsPercentagesOnTheWebsiteTests(unittest.TestCase):
 
     def test_other_columns_are_shown_as_they_are_stored(self):
         self.assertFalse(next(c for c in get_custom_filter_columns() if c["name"] == "MotifSize")["displayAsPercentage"])
+
+
+class TissueExpressionColumnsTests(unittest.TestCase):
+
+    def setUp(self):
+        self.tissue_file_rows = []
+        with open(TISSUE_TO_TISSUE_CATEGORY_TSV) as f:
+            header = f.readline().rstrip("\n").split("\t")
+            for line in f:
+                self.tissue_file_rows.append(dict(zip(header, line.rstrip("\n").split("\t"))))
+
+    def test_categories_and_codes_match_the_tissue_to_tissue_category_file(self):
+        self.assertEqual(TISSUE_CATEGORIES, [(r["tissue_category_code"], r["tissue_category"])
+                                             for r in self.tissue_file_rows if r["source"] == "TissueCategory"])
+        codes = [code for code, _ in TISSUE_CATEGORIES]
+        self.assertEqual(len(set(codes)), len(codes))
+        self.assertTrue(all(len(code) == 2 and code.isalpha() and code.isupper() for code in codes))
+
+    def test_gtex_tissues_match_the_tissue_to_tissue_category_file(self):
+        tissues_by_category = {}
+        for r in self.tissue_file_rows:
+            if r["source"] == "GTExV10" and r["tissue_category"]:
+                tissues_by_category.setdefault(r["tissue_category"], []).append(r["tissue_display_name"])
+        self.assertEqual({c: sorted(t) for c, t in tissues_by_category.items()},
+                         {c: sorted(t) for c, t in GTEX_V10_TISSUES_BY_TISSUE_CATEGORY.items()})
+        self.assertEqual(list(GTEX_V10_TISSUES_BY_TISSUE_CATEGORY),
+                         [name for _, name in TISSUE_CATEGORIES if name in GTEX_V10_TISSUES_BY_TISSUE_CATEGORY])
+
+    def test_gtex_columns(self):
+        self.assertEqual(len(GTEX_V10_TISSUE_EXPRESSION_COLUMN_NAMES), 21)
+        self.assertEqual(GTEX_V10_TISSUE_EXPRESSION_COLUMN_NAMES[:3], [
+            "GTExV10_ExpressedTissueCategoryCodes", "GTExV10_NumExpressedTissueCategories",
+            "GTExV10_Brain_TranscriptsSpanningLocusTPM"])
+        columns = {c["name"]: c for c in MAIN_BIGQUERY_TABLE_COLUMNS}
+        list_column = columns["GTExV10_ExpressedTissueCategoryCodes"]
+        for code, name in TISSUE_CATEGORIES:
+            if name in GTEX_V10_TISSUES_BY_TISSUE_CATEGORY:
+                self.assertIn(f"{code} = {name}", list_column["description"])
+        self.assertNotIn("PL = Placenta", list_column["description"])
+        # The list column is plotted only as Empty or Not empty, not as its many distinct combinations of codes
+        self.assertEqual(list_column["plotAxisType"], PLOT_AXIS_TYPE_EMPTY_OR_NOT)
+        self.assertEqual(columns["GTExV10_NumExpressedTissueCategories"]["type"], "INTEGER")
+        self.assertIn("Brain - Substantia nigra", columns["GTExV10_Brain_TranscriptsSpanningLocusTPM"]["description"])
+        self.assertTrue(all(columns[n].get("allowCustomFilter") and columns[n]["allowExport"]
+                            for n in GTEX_V10_TISSUE_EXPRESSION_COLUMN_NAMES))
+
+    def test_encode_tissue_groups_match_the_tissue_to_tissue_category_file(self):
+        tissue_groups_by_category = {}
+        for r in self.tissue_file_rows:
+            if r["source"] == "ENCODETotalRNA" and r["tissue_category"]:
+                tissue_groups_by_category.setdefault(r["tissue_category"], []).append(r["tissue"])
+        self.assertEqual({c: sorted(g) for c, g in tissue_groups_by_category.items()},
+                         {c: sorted(group for group, _, _ in groups)
+                          for c, groups in ENCODE_TOTAL_RNA_TISSUE_GROUPS_BY_TISSUE_CATEGORY.items()})
+        self.assertEqual(list(ENCODE_TOTAL_RNA_TISSUE_GROUPS_BY_TISSUE_CATEGORY),
+                         [name for _, name in TISSUE_CATEGORIES if name in ENCODE_TOTAL_RNA_TISSUE_GROUPS_BY_TISSUE_CATEGORY])
+
+    def test_encode_columns(self):
+        self.assertEqual(len(ENCODE_TOTAL_RNA_TISSUE_EXPRESSION_COLUMN_NAMES), 19)
+        columns = {c["name"]: c for c in MAIN_BIGQUERY_TABLE_COLUMNS}
+        list_description = columns["ENCODETotalRNA_ExpressedTissueCategoryCodes"]["description"]
+        self.assertIn("PL = Placenta", list_description)
+        self.assertNotIn("BL = Blood", list_description)
+        self.assertIn("dorsolateral prefrontal cortex (postnatal): 120 experiments, 118 donors",
+                      columns["ENCODETotalRNA_Brain_TranscriptsSpanningLocusTPM"]["description"])
+        self.assertIn("kidney (postnatal): 1 experiment, 1 donor;",
+                      columns["ENCODETotalRNA_Kidney_TranscriptsSpanningLocusTPM"]["description"])
 
 
 if __name__ == "__main__":

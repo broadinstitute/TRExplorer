@@ -24,8 +24,9 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 
 import { acceptEncodingAllowsGzip, createLocusLookupServer } from './index.js'
 import {
-    ASM305_TABLE_SETTINGS, HPRC256_TABLE_SETTINGS, createLocusTable, lookupLocus, parseLocusIdParam,
-    parseSampleIdsInCodeOrderFromHeader, readSampleIdsInCodeOrder,
+    ASM305_TABLE_SETTINGS, HPRC256_TABLE_SETTINGS, createLocusTable, createRowIdTable, lookupLocus,
+    lookupTissueExpression, parseLocusIdParam, parseSampleIdsInCodeOrderFromHeader, readRowIdTablePart,
+    readSampleIdsInCodeOrder,
 } from './lookup.js'
 
 const EXAMPLE_LOCUS_ID = '4-93448788-93448861-CCCTT'
@@ -1008,5 +1009,127 @@ describe('Asm305 table', { skip: !realAsm305TableLocation && 'set ASM305_TABLE_P
         assert.deepEqual(entries.map((entry) => entry.split('|').length), Array(305).fill(8))
         assert.deepEqual(entries.map((entry) => entry.split('|')[0]),
             body.sampleIdsInCodeOrder.map((_, position) => position.toString(16).padStart(3, '0')))
+    })
+})
+
+const ROW_ID_TABLE_HEADER_TEXT = [
+    '##tissues=Liver,Lung',
+    '##tissue_sample_counts=3,2',
+    '#chrom\tstart_0based\tend\tLocusId\ttranscript_set_id\trow_byte_offset\trow_compressed_byte_length\tpext_gene_name',
+    '',
+].join('\n')
+
+/* A stand-in for a table read the second way (readRowIdTablePart): dataRows are { rowId, text } (text
+ * is the row after its id), and indexLines are [chrom, start, end, LocusId, rowId, pextGeneName]. A
+ * row index line can be given a wrong row id with wrongRowIdOfLocusId. */
+const fakeRowIdTable = ({ dataRows, indexLines, headerText = ROW_ID_TABLE_HEADER_TEXT, linesError, wrongRowIdOfLocusId } = {}) => {
+    const members = [gzipSync('#transcript_set_id\tgene_names\tLiver\tLung\n')]
+    const rowByteRange = {}
+    let offset = members[0].length
+    for (const { rowId, text } of dataRows) {
+        const member = gzipSync(`${rowId}\t${text}\n`)
+        rowByteRange[rowId] = [offset, member.length]
+        offset += member.length
+        members.push(member)
+    }
+    const dataFileBytes = Buffer.concat(members)
+    const lines = indexLines.map(([chrom, start, end, locusId, rowId, pextGeneName]) => [
+        chrom, String(start), String(end), locusId, locusId === wrongRowIdOfLocusId ? `${rowId}9` : rowId,
+        String(rowByteRange[rowId][0]), String(rowByteRange[rowId][1]), pextGeneName])
+    return {
+        rowIndexFile: {
+            getHeader: async () => headerText,
+            getLines: async (chrom, start, end, { lineCallback }) => {
+                if (linesError) {
+                    throw linesError
+                }
+                for (const fields of lines) {
+                    if (fields[0] === chrom && Number(fields[1]) < end && Number(fields[2]) > start) {
+                        lineCallback(fields.join('\t'))
+                    }
+                }
+            },
+        },
+        readDataFileBytes: async (offset, length) => dataFileBytes.subarray(offset, offset + length),
+    }
+}
+
+const GENE1_ROW = { rowId: '1', text: 'GENE1\t1,2.5,0\t0,3' }
+const GENE2_ROW = { rowId: '2', text: 'GENE2,GENE3\t5,5,5\t0,0' }
+// Two loci share row 1, and two loci start at the same base with rows 1 and 2
+const ROW_ID_TABLE_INDEX_LINES = [
+    ['1', 100, 110, '1-100-110-CAG', '1', 'GENE1'],
+    ['1', 500, 530, '1-500-530-CAG', '1', ''],
+    ['1', 500, 520, '1-500-520-AG', '2', ''],
+]
+const locusOf = (locusId) => parseLocusIdParam(locusId).locus
+
+describe('tissue expression tables', () => {
+    test('a found locus returns the header values, its own row index columns and its data row', async () => {
+        const table = fakeRowIdTable({ dataRows: [GENE1_ROW, GENE2_ROW], indexLines: ROW_ID_TABLE_INDEX_LINES })
+        assert.deepEqual(await readRowIdTablePart(table, locusOf('1-100-110-CAG')), {
+            found: true,
+            headerValues: { tissues: 'Liver,Lung', tissue_sample_counts: '3,2' },
+            rowIndexColumns: { pext_gene_name: 'GENE1' },
+            row: ['1', 'GENE1', '1,2.5,0', '0,3'],
+        })
+    })
+
+    test('loci that share a row, and loci that start at the same base, each get their own line', async () => {
+        const table = fakeRowIdTable({ dataRows: [GENE1_ROW, GENE2_ROW], indexLines: ROW_ID_TABLE_INDEX_LINES })
+        assert.deepEqual((await readRowIdTablePart(table, locusOf('1-500-530-CAG'))).row[0], '1')
+        assert.deepEqual((await readRowIdTablePart(table, locusOf('1-500-520-AG'))).row, ['2', 'GENE2,GENE3', '5,5,5', '0,0'])
+        assert.deepEqual((await readRowIdTablePart(table, locusOf('1-500-530-CAG'))).rowIndexColumns, { pext_gene_name: '' })
+    })
+
+    test('a locus without a row index line is not found', async () => {
+        const table = fakeRowIdTable({ dataRows: [GENE1_ROW], indexLines: ROW_ID_TABLE_INDEX_LINES.slice(0, 1) })
+        assert.deepEqual(await readRowIdTablePart(table, locusOf('1-100-110-CA')), { found: false })
+        assert.deepEqual(await readRowIdTablePart(table, locusOf('2-100-110-CAG')), { found: false })
+    })
+
+    test('a data row whose id does not match its row index line is an error', async () => {
+        const table = fakeRowIdTable({
+            dataRows: [GENE1_ROW], indexLines: ROW_ID_TABLE_INDEX_LINES.slice(0, 1), wrongRowIdOfLocusId: '1-100-110-CAG',
+        })
+        await assert.rejects(readRowIdTablePart(table, locusOf('1-100-110-CAG')), /do not hold row 19 of 1-100-110-CAG/)
+    })
+
+    test('a header without a #chrom line is an error', async () => {
+        const table = fakeRowIdTable({ dataRows: [GENE1_ROW], indexLines: [], headerText: '##tissues=Liver\n' })
+        await assert.rejects(readRowIdTablePart(table, locusOf('1-100-110-CAG')), /no #chrom line/)
+    })
+
+    test('lookupTissueExpression answers each part on its own, including a part with no row and a failed part', async () => {
+        const tables = {
+            gtexTpm: fakeRowIdTable({ dataRows: [GENE1_ROW], indexLines: ROW_ID_TABLE_INDEX_LINES.slice(0, 1) }),
+            encodeTpm: fakeRowIdTable({ dataRows: [GENE1_ROW], indexLines: [] }),
+            encodeReadDepth: fakeRowIdTable({ dataRows: [], indexLines: [], linesError: new Error('stalled') }),
+        }
+        const body = await lookupTissueExpression(tables, locusOf('1-100-110-CAG'))
+        assert.equal(body.locusId, '1-100-110-CAG')
+        assert.equal(body.gtexTpm.found, true)
+        assert.deepEqual(body.encodeTpm, { found: false })
+        assert.match(body.encodeReadDepth.error, /encodeReadDepth table for 1-100-110-CAG failed: stalled/)
+        assert.deepEqual(body.errors, [body.encodeReadDepth.error])
+    })
+
+    test('createRowIdTable leaves out a table that has no location', () => {
+        const settings = { dataFileUrlEnvironmentVariableName: 'TEST_URL', dataFilePathEnvironmentVariableName: 'TEST_PATH', dataFilePublicUrl: undefined }
+        assert.equal(createRowIdTable({}, settings), null)
+        assert.ok(createRowIdTable({ TEST_PATH: '/tmp/table.tsv.gz' }, settings).rowIndexFile)
+    })
+
+    test('the server answers source=tissue_expression from a lookup function, not caching an answer with an error', async () => {
+        const goodTables = { gtexTpm: fakeRowIdTable({ dataRows: [GENE1_ROW], indexLines: ROW_ID_TABLE_INDEX_LINES.slice(0, 1) }) }
+        const failingTables = { gtexTpm: fakeRowIdTable({ dataRows: [], indexLines: [], linesError: new Error('stalled') }) }
+        for (const [tables, cacheControl] of [[goodTables, 'public, max-age=3600'], [failingTables, 'no-store']]) {
+            await withLocusLookupServer({ tissue_expression: (locus) => lookupTissueExpression(tables, locus) }, async (baseUrl) => {
+                const response = await sendHttpRequest(`${baseUrl}/?locusId=1-100-110-CAG&source=tissue_expression`)
+                assert.equal(response.statusCode, 200)
+                assert.equal(response.headers['cache-control'], cacheControl)
+                assert.equal(parseJsonBody(response).locusId, '1-100-110-CAG')
+            })
+        }
     })
 })

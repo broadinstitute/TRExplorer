@@ -8,6 +8,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/semantic-ui/2.5.0/semantic.min.js" integrity="sha384-J90C/4H4FEvN97dzFx745RBJDfRe8Lt+DQaL3uLYunPE2dagUsllBeEn5aZa4w8M" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js" integrity="sha384-Emf5ZVIUiarAdhkgtqK+5/Z5qIvM6QoVrS+qAVtfyZVuD5lIHrac0me485+Antp0" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-matrix@2.1.1/dist/chartjs-chart-matrix.min.js" integrity="sha384-1F0fhFjxtd37WkZThr/GLGd2DOt6mD75iIOalHTjrs81mR3tCsjVz+GmPMUOvPpL" crossorigin="anonymous"></script>
+<!-- The box plot and violin chart types of the locus page's tissue expression plots -->
+<script src="https://cdn.jsdelivr.net/npm/@sgratzl/chartjs-chart-boxplot@4.4.5/build/index.umd.min.js" integrity="sha384-gdbF/I+Cr4dfXk+jVTKN97eXIQvJRSzhLVYTbyQEH2vXtmgEl1jeoY7PDpf4ka3A" crossorigin="anonymous"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/igv@3.4.0/dist/igv.min.js" integrity="sha384-J21zKGdBhzZpn51sPRNDOJ3M4Qy2FSjQ9aHKq5GmTf04u8xNCfx0svchjQea5Dyd" crossorigin="anonymous"></script>
 
@@ -604,6 +606,10 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // The column groups, one list per row of group boxes in the export and custom filter dialogs
     const BIGQUERY_COLUMN_GROUP_ROWS = {{ column_group_rows | tojson }}
+
+    // The full name of each tissue category by its 2-letter code (eg. BR => Brain), the codes that the tissue expression
+    // list columns (eg. GTExV10_ExpressedTissueCategoryCodes) hold. From data-prep/tissue_expression/tissue_to_tissue_category.tsv
+    const TISSUE_CATEGORY_NAME_BY_CODE = {{ tissue_category_name_by_code | tojson }}
 
     // Escapes text for use in HTML, as element content or as an attribute value. Help texts and popups are HTML that a
     // Semantic UI popup renders from an element's data-html attribute, and escaping that HTML with this gives the popup
@@ -2114,6 +2120,19 @@ gtag('config', 'G-6R8FPBQRFH');
             + escapeHtmlText(row['PfamAndMobiDBLiteProteinId'].slice(proteinId.length))
     }
 
+    // A tissue expression source's count of expressed tissue categories followed by their full names, from its
+    // <columnPrefix>_NumExpressedTissueCategories and <columnPrefix>_ExpressedTissueCategoryCodes columns (eg.
+    // 'BR:NE:' => 2: Brain, Nerve). A code missing from TISSUE_CATEGORY_NAME_BY_CODE is shown as it is. Empty for a locus
+    // in no transcript, whose count is NULL.
+    const buildExpressedTissueCategoriesCellHtml = (row, columnPrefix) => {
+        const numExpressedTissueCategories = row[`${columnPrefix}_NumExpressedTissueCategories`]
+        if (numExpressedTissueCategories == null) return ''
+        const categoryNames = (row[`${columnPrefix}_ExpressedTissueCategoryCodes`] || '').split(':').filter(Boolean)
+            .map(code => TISSUE_CATEGORY_NAME_BY_CODE[code] || code)
+        return grayIfZero(numExpressedTissueCategories, numExpressedTissueCategories)
+            + (categoryNames.length ? `: ${escapeHtmlText(categoryNames.join(', '))}` : '')
+    }
+
     // The source of the Tanudisastro2024_* sc-eTR columns, as a link
     const TANUDISASTRO_2026_LINK_HTML = '<a href="https://doi.org/10.1038/s41586-026-10438-2" target="_blank">Tanudisastro et al. 2026</a>'
 
@@ -3481,6 +3500,26 @@ gtag('config', 'G-6R8FPBQRFH');
                 'Zhang2025_LengthEffectFDR',
                 'Zhang2025_Details',
             ]
+        },
+        gtexV10ExpressedTissueCategories: {
+            displayName: 'Tissues (GTEx v10)',
+            defaultSortDirection: 'DESC',
+            helpText: 'The number of tissue categories in which this TR locus is expressed in GTEx v10, followed by their '
+                + 'names. The filter dialog lists this column as <i>GTEx v10 Expressed Tissue Categories</i>, which '
+                + 'holds the categories as 2-letter codes. ' + BIGQUERY_COLUMN_DESCRIPTIONS['GTExV10_ExpressedTissueCategoryCodes'],
+            getValue: (row) => buildExpressedTissueCategoriesCellHtml(row, 'GTExV10'),
+            getSortColumns: () => ['GTExV10_NumExpressedTissueCategories'],
+            getRequiredColumns: () => ['GTExV10_NumExpressedTissueCategories', 'GTExV10_ExpressedTissueCategoryCodes'],
+        },
+        encodeTotalRnaExpressedTissueCategories: {
+            displayName: 'Tissues (ENCODE)',
+            defaultSortDirection: 'DESC',
+            helpText: 'The number of tissue categories in which this TR locus is expressed in ENCODE total RNA-seq, followed '
+                + 'by their names. The filter dialog lists this column as <i>ENCODE Expressed Tissue Categories</i>, which '
+                + 'holds the categories as 2-letter codes. ' + BIGQUERY_COLUMN_DESCRIPTIONS['ENCODETotalRNA_ExpressedTissueCategoryCodes'],
+            getValue: (row) => buildExpressedTissueCategoriesCellHtml(row, 'ENCODETotalRNA'),
+            getSortColumns: () => ['ENCODETotalRNA_NumExpressedTissueCategories'],
+            getRequiredColumns: () => ['ENCODETotalRNA_NumExpressedTissueCategories', 'ENCODETotalRNA_ExpressedTissueCategoryCodes'],
         },
         garg2019AutismDMRs: {
             displayName: 'Garg 2019 Autism DMRs',

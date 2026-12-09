@@ -34,7 +34,7 @@ from bigquery_loader_utils import SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS, \
     parse_all_samples_distribution_column, parse_allele_histograms_from_tsv, convert_asm305_allele_size_values, \
     parse_asm305_allele_size_histograms_and_statistics_tsv, parse_asm305_motif_frequencies_tsv, \
     parse_hprc256_motif_frequencies_tsv, parse_pfam_and_mobidblite_tsv, population_data_sanity_check, \
-    print_sanity_check_errors, read_lookup_json
+    print_sanity_check_errors, read_locus_id_to_value_lookup_from_two_column_tsv, read_lookup_json
 from global_constants import HPRC256_LPS_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS, SPLICEAI_COLUMN_NAMES
 from stdev_rank_by_motif import compute_stdev_rank_percentile
 
@@ -136,6 +136,11 @@ parser.add_argument("--pfam-and-mobidblite-tsv",
                     help="Per-locus TSV with the Pfam and MobiDB-lite columns from "
                          "../data-prep/protein_domains/build_pfam_and_mobidblite_annotations_for_catalog_loci.py. An "
                          "empty argument leaves the columns empty.")
+parser.add_argument("--gnomad-locus-id-tsv",
+                    default="../data-prep/gnomad_lr_locus_matching/TRExplorer_v2.1_GnomADLocusId_column.tsv.gz",
+                    help="Per-locus TSV (LocusId, GnomADLocusId) from "
+                         "../data-prep/gnomad_lr_locus_matching/match_catalog_loci_to_gnomad_lr_loci.py. An empty "
+                         "argument leaves the column empty.")
 parser.add_argument("--reason", default="", help="Reason for this data update (will be stored in data_last_updated_date.json)")
 parser.add_argument("--skip-html-update", action="store_true",
                     help="Don't rewrite the TABLE_ID constant in the website HTML files.")
@@ -638,23 +643,20 @@ garg_2019_and_2020_dmr_lookup = read_lookup_json(
     args.garg_2019_and_2020_dmr_lookup_json) if args.garg_2019_and_2020_dmr_lookup_json else {}
 
 ## Parse ENCODE4 and IGVF validated elements
-encode4_and_igvf_validated_elements_lookup = {}
-if args.encode4_and_igvf_validated_elements_tsv:
-    print(f"Parsing ENCODE4 and IGVF validated elements from {args.encode4_and_igvf_validated_elements_tsv}")
-    fopen = gzip.open if args.encode4_and_igvf_validated_elements_tsv.endswith('gz') else open
-    with fopen(args.encode4_and_igvf_validated_elements_tsv, 'rt') as f:
-        header = f.readline().rstrip("\n").split("\t")
-        if header != ["LocusId", "ENCODE4_and_IGVF_CRISPR_or_MPRA_validated_elements"]:
-            raise ValueError(f"Unexpected header in {args.encode4_and_igvf_validated_elements_tsv}: {header}")
-        for line in f:
-            locus_id, validated_elements = line.rstrip("\n").split("\t")
-            encode4_and_igvf_validated_elements_lookup[locus_id] = validated_elements
-    print(f"Parsed {len(encode4_and_igvf_validated_elements_lookup):,d} loci with ENCODE4 or IGVF validated elements")
+encode4_and_igvf_validated_elements_lookup = read_locus_id_to_value_lookup_from_two_column_tsv(
+    args.encode4_and_igvf_validated_elements_tsv, "ENCODE4_and_IGVF_CRISPR_or_MPRA_validated_elements",
+) if args.encode4_and_igvf_validated_elements_tsv else {}
+print(f"Parsed {len(encode4_and_igvf_validated_elements_lookup):,d} loci with ENCODE4 or IGVF validated elements")
 
 ## Parse the Pfam and MobiDB-lite columns
 pfam_and_mobidblite_lookup = parse_pfam_and_mobidblite_tsv(
     os.path.expanduser(args.pfam_and_mobidblite_tsv)) if args.pfam_and_mobidblite_tsv else {}
 print(f"Parsed {len(pfam_and_mobidblite_lookup):,d} loci with a Pfam and MobiDB-lite protein")
+
+## Parse the best matching gnomAD long-read locus of each catalog locus
+gnomad_locus_id_lookup = read_locus_id_to_value_lookup_from_two_column_tsv(
+    args.gnomad_locus_id_tsv, "GnomADLocusId") if args.gnomad_locus_id_tsv else {}
+print(f"Parsed {len(gnomad_locus_id_lookup):,d} loci with a gnomAD long-read locus id")
 
 ## Compute non-coding annotations lookup
 non_coding_annotations_interval_trees = collections.defaultdict(intervaltree.IntervalTree)
@@ -1069,6 +1071,10 @@ for record_i, record in tqdm.tqdm(enumerate(catalog), unit=" records", unit_scal
         counters["rows_with_pfam_and_mobidblite_protein"] += 1
         record.update(pfam_and_mobidblite_lookup[record["LocusId"]])
 
+    if record["LocusId"] in gnomad_locus_id_lookup:
+        counters["rows_with_gnomad_locus_id"] += 1
+        record["GnomADLocusId"] = gnomad_locus_id_lookup[record["LocusId"]]
+
     non_coding_annotations_interval_tree = non_coding_annotations_interval_trees[record["chrom"]]
     non_coding_annotations_catalog_overlap = non_coding_annotations_interval_tree.overlap(record["start_0based"], record["end_1based"])
     for non_coding_annotations_interval in non_coding_annotations_catalog_overlap:
@@ -1164,6 +1170,12 @@ else:
 
         with open(html_path, "wt") as f:
             f.write(html_content)
+
+# This script declares the tissue expression columns but does not fill them
+print(f"WARNING: the tissue expression columns of {new_table_id} are empty. Before publishing the pages, fill them with "
+      f"add_or_update_gtex_v10_tissue_expression_columns_in_catalog_table.py and "
+      f"add_or_update_encode_total_rna_tissue_expression_columns_in_catalog_table.py, each with --table-id "
+      f"{new_table_id} (see their usage)")
 
 print("Done!")
 

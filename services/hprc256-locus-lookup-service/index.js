@@ -5,12 +5,19 @@
  * GET /?locusId=4-93448788-93448861-CCCTT
  * GET /?locusId=4-93448788-93448861-CCCTT&source=asm305
  *   200 {"locusId": "...", "sampleIdsInCodeOrder": [...256 or 305 ids], "intervals": [...], "errors": []}
- *   400 {"error": "..."} when locusId is missing or malformed, source is repeated or is neither
- *       hprc256 nor asm305, or the request has a body
+ *   400 {"error": "..."} when locusId is missing or malformed, source is repeated or is not hprc256,
+ *       asm305 or tissue_expression, or the request has a body
  *   405 {"error": "..."} for any method other than GET and OPTIONS
+ *
+ * GET /?locusId=4-93448788-93448861-CCCTT&source=tissue_expression
+ *   200 {"locusId": "...", "gtexTpm": {...}, "errors": []}
  *
  * "source" chooses the table: hprc256 (the default when source is absent) is the HPRC256 per-sample
  * table, and asm305 is the table of allele sizes and allele sequences from 305 assembled genomes.
+ * tissue_expression reads the tissue expression tables (lookup.TISSUE_EXPRESSION_TABLE_SETTINGS_BY_PART)
+ * at the same time and answers with one part per table, named after it (eg. gtexTpm): its values,
+ * {"found": false} when it has no row for the locus, or {"error": "..."} (see
+ * lookup.lookupTissueExpression). A table that isn't set up is left out of the answer.
  * "sampleIdsInCodeOrder" lists the table's 256 or 305 sample ids. "intervals" holds the table rows of
  * the locus, narrowest interval first, and is empty when the table has none. "errors" lists any read
  * of the table that failed, in which case the response isn't cached. The body is gzipped when the
@@ -27,7 +34,8 @@ import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 
 import {
-    ASM305_TABLE_SETTINGS, HPRC256_TABLE_SETTINGS, createLocusTable, lookupLocus, parseLocusIdParam,
+    ASM305_TABLE_SETTINGS, HPRC256_TABLE_SETTINGS, TISSUE_EXPRESSION_TABLE_SETTINGS_BY_PART, createLocusTable,
+    createRowIdTable, lookupLocus, lookupTissueExpression, parseLocusIdParam,
 } from './lookup.js'
 
 const DEFAULT_PORT = 8080
@@ -88,7 +96,9 @@ const sendError = (res, statusCode, error, headers = {}) => {
 }
 
 /* Answers one request (a node:http IncomingMessage and ServerResponse) from the table that its source
- * parameter names in tablesBySource, an object such as { hprc256: table, asm305: table }. A request
+ * parameter names in tablesBySource, an object such as { hprc256: table, asm305: table,
+ * tissue_expression: (locus) => answer }, whose values are tables read with lookupLocus or functions that
+ * answer the lookup themselves. A request
  * that has a body is answered from its headers alone; node:http then discards the body as it arrives
  * without keeping it. */
 export const handleRequest = async (req, res, tablesBySource) => {
@@ -124,7 +134,9 @@ export const handleRequest = async (req, res, tablesBySource) => {
         return
     }
 
-    const body = await lookupLocus(tablesBySource[source], locus)
+    // A source is a table read with lookupLocus, or a function that answers the lookup itself.
+    const tableOrLookup = tablesBySource[source]
+    const body = await (typeof tableOrLookup === 'function' ? tableOrLookup(locus) : lookupLocus(tableOrLookup, locus))
     for (const lookupError of body.errors) {
         console.error(`${locus.locusId} in ${source}: ${lookupError}`)
     }
@@ -143,7 +155,7 @@ export const handleRequest = async (req, res, tablesBySource) => {
 }
 
 /* Returns an HTTP server that answers every request from the table its source parameter names in
- * tablesBySource ({ hprc256: table, asm305: table }). A failure the handler does not catch itself
+ * tablesBySource (see handleRequest). A failure the handler does not catch itself
  * becomes a 500 (or a closed connection, once the response has started), so one bad request can't
  * stop the process. */
 export const createLocusLookupServer = (tablesBySource) => createServer((req, res) => {
@@ -162,9 +174,13 @@ export const createLocusLookupServer = (tablesBySource) => createServer((req, re
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
     // Created once per process, so each table's row index .tbi and header are downloaded and parsed on
     // the first request that reads that table and then reused by every later request.
+    const tissueExpressionTablesByPart = Object.fromEntries(Object.entries(TISSUE_EXPRESSION_TABLE_SETTINGS_BY_PART)
+        .map(([part, settings]) => [part, createRowIdTable(process.env, settings)])
+        .filter(([, table]) => table !== null))
     const server = createLocusLookupServer({
         hprc256: createLocusTable(process.env, HPRC256_TABLE_SETTINGS),
         asm305: createLocusTable(process.env, ASM305_TABLE_SETTINGS),
+        tissue_expression: (locus) => lookupTissueExpression(tissueExpressionTablesByPart, locus),
     })
     server.listen(Number(process.env.PORT || DEFAULT_PORT), () => {
         console.log(`hprc256-locus-lookup is listening on port ${server.address().port}`)

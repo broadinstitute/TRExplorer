@@ -123,12 +123,21 @@
     <div class="ui row">
         <div class="three wide column"></div>
         <div class="ten wide column">
+            <div id="locus-page-tissue-expression"></div>
+        </div>
+        <div class="three wide column"></div>
+    </div>
+    <div class="ui row">
+        <div class="three wide column"></div>
+        <div class="ten wide column">
             <div id="locus-page-allele-sequences"></div>
         </div>
         <div class="three wide column"></div>
     </div>
 </div>
 <div style="min-height: 50px;"></div>
+
+{% include "utils_for_tissue_expression_plots.html" %}
 
 <script>
     // Add back link and page title above IGV (outside igv-row so it's always visible)
@@ -145,6 +154,35 @@
     `)
 
     $('body').css('cursor', 'wait')
+
+    // The gnomAD long-read (gnomAD-LR) browser, whose pages the GnomADLocusId column links to
+    const GNOMAD_LONG_READ_BROWSER_BASE_URL = 'https://long-read-beta.gnomad.broadinstitute.org'
+
+    // The links in the "Links" row at the bottom of the right-hand table at the top of the locus page, in the order
+    // shown. Each entry is one website: the link's text and tooltip, the catalog columns it needs (which the locus page
+    // asks for), and a function that returns the URL of the website's page about the locus, or '' when the website has
+    // no page about it. To link to another website, add an entry.
+    const LINKS_TO_OTHER_WEBSITES_FOR_LOCUS_PAGE = [
+        {
+            linkText: 'gnomAD-LR',
+            tooltip: 'This locus in the gnomAD long-read browser (All of Us cohort)',
+            requiredColumns: ['GnomADLocusId'],
+            // The id of a locus that gnomAD-LR genotyped together with its neighbors joins their ids with +, which the
+            // gnomAD-LR browser reads only when it's left as is, so the id goes through encodeURI rather than
+            // encodeURIComponent (which would turn + into %2B)
+            getUrl: (row) => row['GnomADLocusId']
+                ? `${GNOMAD_LONG_READ_BROWSER_BASE_URL}/tandem-repeat/${encodeURI(row['GnomADLocusId'])}?dataset=gnomad_r4_lr&lr_cohort=aou`
+                : '',
+        },
+    ]
+
+    // Returns the links of LINKS_TO_OTHER_WEBSITES_FOR_LOCUS_PAGE that have a page about this locus, separated by commas,
+    // or '' if none do
+    const generateLinksToOtherWebsitesHtml = (row) => LINKS_TO_OTHER_WEBSITES_FOR_LOCUS_PAGE
+        .map(link => ({...link, url: link.getUrl(row)}))
+        .filter(link => link.url)
+        .map(link => `<a href="${escapeHtmlText(link.url)}" target="_blank" title="${escapeHtmlText(link.tooltip)}">${escapeHtmlText(link.linkText)}</a>`)
+        .join(', &nbsp; ')
 
     const REQUIRED_DATA_COLUMNS_FOR_LOCUS_PAGE = [
         "LocusId",
@@ -280,6 +318,8 @@
         "PfamDomainDetails",
         "MobiDBLiteDisorderedRegionDetails",
         "PfamAndMobiDBLiteProteinId",
+
+        ...LINKS_TO_OTHER_WEBSITES_FOR_LOCUS_PAGE.flatMap(link => link.requiredColumns),
     ]
 
     //locus page-specific settings of the DEFAULT_GLOBAL_PAGE_STATE
@@ -613,6 +653,11 @@
             [TABLE_COLUMNS['Vollger2022_SegDupMaxSequenceIdentity'].displayName, 'Vollger2022_SegDupMaxSequenceIdentity', notInASegdupHtml],
         ].map(([label, columnName, valueWhenEmpty = '']) =>
             buildLocusInfoRowHtml(label, TABLE_COLUMNS[columnName].getValue(row) || valueWhenEmpty, columnName)).join('')
+        // Only loci that another website has a page about have this row
+        const linksToOtherWebsitesHtml = generateLinksToOtherWebsitesHtml(row)
+        if (linksToOtherWebsitesHtml) {
+            locusPageRow1Box2 += buildLocusInfoRowHtml('Links', linksToOtherWebsitesHtml)
+        }
         locusPageRow1Box2 += '</table> <br />'
 
         $("#locus-page-row1-box2").html(locusPageRow1Box2)
@@ -659,6 +704,7 @@
         renderLocusPageSection('#locus-page-literature-review', 'Literature Review', generateLiteratureReviewSubsections(row))
         renderLocusPageSection('#locus-page-splicing-and-expression-effects', 'Splicing and Expression Effects',
             generateSplicingAndExpressionEffectsSubsections(row))
+        renderTissueExpressionSection(row['LocusId'])
 
         // Lazy-fetch the list of TRGT intervals that genotyped this LocusId, then
         // wire the interval selector. The selector drives all five HPRC256 panels:

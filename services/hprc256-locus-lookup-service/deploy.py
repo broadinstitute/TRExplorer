@@ -122,6 +122,10 @@ def main():
         #     3.0 GiB and 80 at 4.9 GiB.
         #   - The 10 finished together after 1.5 to 4.2 s on a laptop that gzips on 4 cores; one Cloud Run
         #     CPU should take about 4 times as long, still well inside the 60 s timeout.
+        #   - source=tissue_expression (GTEx v10 and ENCODE tables of 2026_12_09, measured locally on
+        #     2026-12-09): typical answers are 44 to 60 KB gzipped and take under 0.1 s; the largest GTEx row
+        #     (M-9914-9923-GCC) gives a 202 KB answer before gzip, and 40 simultaneous lookups of it raised
+        #     resident memory from 60 to 82 MiB, so these tables need no change to the sizing below.
         # A concurrency of 10 keeps the worst case near 1.3 GiB (330 MiB after many lookups plus about
         # 970 MiB for 10 of the largest), leaving 2 GiB about a third of headroom. Typical lookups take a
         # few milliseconds (under 80 ms for all 2,000 above), so 10 at a time still serves many per

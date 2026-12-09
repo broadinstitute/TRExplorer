@@ -5,6 +5,7 @@ renders them using Jinja2, and outputs the final HTML files to the parent direct
 It can be run from any directory.
 """
 
+import csv
 import jinja2
 import pathlib
 import re
@@ -14,7 +15,11 @@ WEBSITE_DIR = pathlib.Path(__file__).resolve().parent
 
 # Add bigquery-proxy directory to path to import global_constants
 sys.path.insert(0, str(WEBSITE_DIR.parent / 'bigquery-proxy'))
-from global_constants import MAIN_BIGQUERY_TABLE_COLUMNS, GROUP_ROWS_IN_COLUMN_DIALOGS, get_column_descriptions, get_custom_filter_columns, get_exportable_columns, get_plot_columns, find_problems_in_column_descriptions_shown_on_website
+from global_constants import MAIN_BIGQUERY_TABLE_COLUMNS, GROUP_ROWS_IN_COLUMN_DIALOGS, get_column_descriptions, get_custom_filter_columns, get_exportable_columns, get_plot_columns, find_problems_in_column_descriptions_shown_on_website, MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED, TISSUE_CATEGORIES
+
+# The tissue to tissue category file gives the GTEx tissues' display names and colors, the categories' colors and the
+# ENCODE tissue groups' categories, which the locus page's tissue expression plots need
+TISSUE_TO_TISSUE_CATEGORY_TSV = WEBSITE_DIR.parent / 'data-prep' / 'tissue_expression' / 'tissue_to_tissue_category.tsv'
 
 # Each What's New entry starts with its date in a bold table cell, e.g. <td style="..."><b>10/15/2026</b></td>
 WHATS_NEW_ENTRY_DATE_CELL_REGEX = re.compile(r"<td[^>]*><b>((\d{1,2})/(\d{1,2})/(\d{4}))</b></td>")
@@ -58,6 +63,20 @@ def main():
     # The header's "What's New (date)" link shows the newest What's New entry date
     latest_whats_new_date = find_latest_entry_date_in_whats_new((WEBSITE_DIR.parent / "whats_new.html").read_text())
 
+    with open(TISSUE_TO_TISSUE_CATEGORY_TSV) as f:
+        tissue_to_tissue_category_rows = list(csv.DictReader(f, delimiter="\t"))
+    gtex_v10_tissues = [
+        {"tissue": r["tissue"], "display_name": r["tissue_display_name"], "category": r["tissue_category"],
+         "color": r["display_color"]}
+        for r in tissue_to_tissue_category_rows if r["source"] == "GTExV10"]
+    # The ENCODE plot shows the categories in this fixed order, each in its color (a list, since tojson sorts dict keys)
+    tissue_categories_with_colors = [
+        {"name": r["tissue_category"], "color": r["display_color"]}
+        for r in tissue_to_tissue_category_rows if r["source"] == "TissueCategory"]
+    # The ENCODE plot pools each tissue group's experiments into its category ("" for a group that feeds no column)
+    encode_total_rna_tissue_category_by_tissue_group = {
+        r["tissue"]: r["tissue_category"] for r in tissue_to_tissue_category_rows if r["source"] == "ENCODETotalRNA"}
+
     for template_path in sorted(WEBSITE_DIR.glob("*_page_template.html")):
         print(f"Processing {template_path.name}")
         html_content = jinja2_env.get_template(template_path.name).render(
@@ -67,6 +86,11 @@ def main():
             exportable_columns=exportable_columns,
             plot_columns=plot_columns,
             latest_whats_new_date=latest_whats_new_date,
+            tissue_category_name_by_code=dict(TISSUE_CATEGORIES),
+            gtex_v10_tissues=gtex_v10_tissues,
+            tissue_categories_with_colors=tissue_categories_with_colors,
+            encode_total_rna_tissue_category_by_tissue_group=encode_total_rna_tissue_category_by_tissue_group,
+            min_tpm_to_call_a_tissue_expressed=MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED,
         )
 
         output_html_path = WEBSITE_DIR.parent / template_path.name.replace("_page_template", "")

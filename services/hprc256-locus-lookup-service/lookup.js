@@ -1,5 +1,6 @@
 /*
- * Looks up the rows of one TRExplorer locus in one of two tables in gs://tandem-repeat-explorer:
+ * Looks up the rows of one TRExplorer locus in the tables in gs://tandem-repeat-explorer. Two of them,
+ * read by lookupLocus, have one or more rows per locus:
  *   - the HPRC256 per-sample table: one row per (LocusId, genotyped interval), with the 256 samples'
  *     allele sizes, purity, methylation and allele sequence ids, plus the interval's distinct allele
  *     sequences. Its row index header lists the 256 sample ids in code order.
@@ -15,6 +16,12 @@
  * A row can be megabytes long, and the rows of all the loci in a variation cluster share one interval,
  * so a lookup reads only the requested LocusId's index lines and then only the bytes of its own rows.
  * Running the query here, in the bucket's region, spares the browser from downloading the index.
+ *
+ * The tissue expression tables (TISSUE_EXPRESSION_TABLE_SETTINGS_BY_PART), read by
+ * lookupTissueExpression, are "row id tables": stored the same way as two files, but many loci share
+ * one data row (eg. all the loci spanned by the same transcripts). Their row index has at most one line
+ * per LocusId, whose 5th column is the id of its data row instead of an interval, followed by the
+ * table's own columns, and each data row starts with its id (see readRowIdTablePart).
  */
 import { open } from 'node:fs/promises'
 import { promisify } from 'node:util'
@@ -41,6 +48,26 @@ export const ASM305_TABLE_SETTINGS = {
     dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/Asm305_data_for_each_locus_page/2026_12_04_v2/Asm305_allele_sequences_by_locus.tsv.gz',
     sampleIdsInCodeOrderHeaderPrefix: '##Asm305_sample_ids_in_code_order=',
     sampleIdCount: 305,
+}
+
+/* The tables that answer source=tissue_expression, by the name of their part of the answer. They are
+ * row id tables (see readRowIdTablePart). A table whose URL and path environment variables are
+ * unset and that has no dataFilePublicUrl is left out of the answer. */
+export const TISSUE_EXPRESSION_TABLE_SETTINGS_BY_PART = {
+    // GTEx v10 per-sample TPM of the transcripts spanning each locus, from
+    // ../../data-prep/tissue_expression/compute_gtex_tpm_of_transcripts_spanning_catalog_loci.py
+    gtexTpm: {
+        dataFileUrlEnvironmentVariableName: 'GTEX_TPM_TABLE_URL',
+        dataFilePathEnvironmentVariableName: 'GTEX_TPM_TABLE_PATH',
+        dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/tissue_expression_for_each_locus_page/2026_12_09/GTExV10_TPM_in_each_sample_of_transcripts_spanning_each_catalog_locus.tsv.gz',
+    },
+    // ENCODE total RNA-seq per-experiment TPM of the transcripts spanning each locus, from
+    // ../../data-prep/tissue_expression/compute_encode_tpm_of_transcripts_spanning_catalog_loci.py
+    encodeTpm: {
+        dataFileUrlEnvironmentVariableName: 'ENCODE_TPM_TABLE_URL',
+        dataFilePathEnvironmentVariableName: 'ENCODE_TPM_TABLE_PATH',
+        dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/tissue_expression_for_each_locus_page/2026_12_09/ENCODE_total_RNA_TPM_in_each_experiment_of_transcripts_spanning_each_catalog_locus.tsv.gz',
+    },
 }
 
 const DATA_FILE_SUFFIX = '.tsv.gz'
@@ -147,6 +174,18 @@ export const createLocusTable = (environment = process.env, tableSettings = HPRC
     }
 }
 
+/* Opens a row id table (see readRowIdTablePart), from the same environment variables and
+ * public URL as createLocusTable. Returns null when none of them is set, so a table that isn't
+ * published yet is simply absent. Returns { rowIndexFile, readDataFileBytes } otherwise. */
+export const createRowIdTable = (environment, tableSettings) => {
+    const { dataFileUrlEnvironmentVariableName, dataFilePathEnvironmentVariableName, dataFilePublicUrl } = tableSettings
+    if (!environment[dataFileUrlEnvironmentVariableName] && !environment[dataFilePathEnvironmentVariableName] && !dataFilePublicUrl) {
+        return null
+    }
+    const { rowIndexFile, readDataFileBytes } = createLocusTable(environment, tableSettings)
+    return { rowIndexFile, readDataFileBytes }
+}
+
 // A TRExplorer LocusId: chromosome without chr, 0-based start, end, motif.
 const LOCUS_ID_REGEX = /^([1-9]|1[0-9]|2[0-2]|X|Y|M)-([0-9]{1,10})-([0-9]{1,10})-([ACGTN]{1,1000})$/
 
@@ -187,13 +226,15 @@ export const readSampleIdsInCodeOrder = async (table) => parseSampleIdsInCodeOrd
     await table.rowIndexFile.getHeader({ signal: AbortSignal.timeout(READ_TIMEOUT_MS) }),
     table.sampleIdsInCodeOrderHeaderPrefix, table.sampleIdCount)
 
-/* Returns the row index lines of the locus, as { interval, rowByteOffset, rowCompressedByteLength }.
- * The query covers only the locus's first base: an index line is positioned at its LocusId's own span,
- * which always contains that base, so the lines read don't grow with the span a request names. */
-const readRowIndexLinesOfLocus = async (table, locus) => {
-    const rowIndexLines = []
+/* Returns the columns of the locus's row index lines, which in both kinds of table start with chrom,
+ * start, end, LocusId, a 5th column (the interval, or the row id), row_byte_offset and
+ * row_compressed_byte_length, and have expectedColumnCount columns. The query covers only the locus's
+ * first base: an index line is positioned at its LocusId's own span, which always contains that base,
+ * so the lines read don't grow with the span a request names. */
+const readRowIndexFieldsOfLocus = async (table, locus, expectedColumnCount) => {
+    const rowIndexFields = []
     if (locus.start >= TABIX_MAX_POSITION) {
-        return rowIndexLines
+        return rowIndexFields
     }
     await table.rowIndexFile.getLines(locus.chrom, locus.start, locus.start + 1, {
         signal: AbortSignal.timeout(READ_TIMEOUT_MS),
@@ -203,22 +244,31 @@ const readRowIndexLinesOfLocus = async (table, locus) => {
                 return
             }
             // An offset of 0 or more and a length of 1 or more, with at most 15 digits, so both stay exact numbers.
-            if (fields.length !== ROW_INDEX_COLUMN_COUNT || !/^[0-9]{1,15}$/.test(fields[5]) || !/^[1-9][0-9]{0,14}$/.test(fields[6])) {
+            if (fields.length !== expectedColumnCount || !fields[4] || !/^[0-9]{1,15}$/.test(fields[5]) || !/^[1-9][0-9]{0,14}$/.test(fields[6])) {
                 throw new Error(`A row index line of ${locus.locusId} is malformed: ${line}`)
             }
-            rowIndexLines.push({ interval: fields[4], rowByteOffset: Number(fields[5]), rowCompressedByteLength: Number(fields[6]) })
+            rowIndexFields.push(fields)
         },
     })
-    return rowIndexLines
+    return rowIndexFields
+}
+
+/* Returns the row index lines of the locus, as { interval, rowByteOffset, rowCompressedByteLength }. */
+const readRowIndexLinesOfLocus = async (table, locus) => (await readRowIndexFieldsOfLocus(table, locus, ROW_INDEX_COLUMN_COUNT))
+    .map((fields) => ({ interval: fields[4], rowByteOffset: Number(fields[5]), rowCompressedByteLength: Number(fields[6]) }))
+
+/* Reads and gunzips the data file row at these bytes, and returns it without its final newline. */
+const readDataFileLine = async (table, rowByteOffset, rowCompressedByteLength) => {
+    const compressedRow = await table.readDataFileBytes(rowByteOffset, rowCompressedByteLength, AbortSignal.timeout(READ_TIMEOUT_MS))
+    const rowText = (await gunzipAsync(compressedRow)).toString('utf8')
+    return rowText.endsWith('\n') ? rowText.slice(0, -1) : rowText
 }
 
 /* Reads, gunzips and splits the data file row that a row index line points to, and checks that it is
  * the row of the locus and interval the index line names. Returns the row's columns. */
 const readDataFileRow = async (table, locus, rowIndexLine) => {
     const { interval, rowByteOffset, rowCompressedByteLength } = rowIndexLine
-    const compressedRow = await table.readDataFileBytes(rowByteOffset, rowCompressedByteLength, AbortSignal.timeout(READ_TIMEOUT_MS))
-    const rowText = (await gunzipAsync(compressedRow)).toString('utf8')
-    const line = rowText.endsWith('\n') ? rowText.slice(0, -1) : rowText
+    const line = await readDataFileLine(table, rowByteOffset, rowCompressedByteLength)
     const fields = line.split('\t')
     if (line.includes('\n') || fields.length !== DATA_FILE_COLUMN_COUNT || fields[3] !== locus.locusId || fields[4] !== interval) {
         throw new Error(`The data file bytes ${rowByteOffset}-${rowByteOffset + rowCompressedByteLength - 1} do not hold `
@@ -265,4 +315,82 @@ export const lookupLocus = async (table, locus) => {
         intervals: intervalsResult.status === 'fulfilled' ? intervalsResult.value : [],
         errors,
     }
+}
+
+// The first 7 columns of a row id table's row index: chrom, start_0based, end, LocusId, row id,
+// row_byte_offset, row_compressed_byte_length. Any further columns are the table's own.
+const ROW_ID_TABLE_FIXED_COLUMN_COUNT = 7
+
+/* Parses the row index header of a row id table: its ##name=value lines, and the column names on its
+ * #chrom line. Returns { headerValues: { name: value }, columnNames }. */
+export const parseRowIdTableHeader = (headerText) => {
+    const headerValues = {}
+    let columnNames
+    for (const line of headerText.split('\n')) {
+        if (line.startsWith('##')) {
+            const separator = line.indexOf('=')
+            if (separator !== -1) {
+                headerValues[line.slice(2, separator)] = line.slice(separator + 1).trimEnd()
+            }
+        } else if (line.startsWith('#')) {
+            columnNames = line.slice(1).trimEnd().split('\t')
+        }
+    }
+    if (!columnNames || columnNames.length < ROW_ID_TABLE_FIXED_COLUMN_COUNT) {
+        throw new Error(`The row index header has no #chrom line with at least ${ROW_ID_TABLE_FIXED_COLUMN_COUNT} columns`)
+    }
+    return { headerValues, columnNames }
+}
+
+/* Reads one locus from a row id table, where many loci can share one data row: the row
+ * index has at most one line per LocusId, naming the id of its data row (eg. a transcript set id) in
+ * column 5, and the data row starts with that id. Returns { found: false } when the row index has no
+ * line for the locus, else { found: true, headerValues, rowIndexColumns, row }: the header's
+ * ##name=value lines, the locus's own row index columns after the first 7 (by header column name), and
+ * the data row's columns. Throws when the files are malformed or a read fails. */
+export const readRowIdTablePart = async (table, locus) => {
+    const { headerValues, columnNames } = parseRowIdTableHeader(
+        await table.rowIndexFile.getHeader({ signal: AbortSignal.timeout(READ_TIMEOUT_MS) }))
+    const rowIndexLines = await readRowIndexFieldsOfLocus(table, locus, columnNames.length)
+    if (rowIndexLines.length === 0) {
+        return { found: false }
+    }
+    if (rowIndexLines.length > 1) {
+        throw new Error(`The row index has ${rowIndexLines.length} lines for ${locus.locusId} instead of 1`)
+    }
+    const fields = rowIndexLines[0]
+    const [rowId, rowByteOffset, rowCompressedByteLength] = [fields[4], Number(fields[5]), Number(fields[6])]
+    const line = await readDataFileLine(table, rowByteOffset, rowCompressedByteLength)
+    if (line.includes('\n') || !line.startsWith(`${rowId}\t`)) {
+        throw new Error(`The data file bytes ${rowByteOffset}-${rowByteOffset + rowCompressedByteLength - 1} do not hold `
+            + `row ${rowId} of ${locus.locusId}: they start with ${JSON.stringify(line.slice(0, 100))}`)
+    }
+    return {
+        found: true,
+        headerValues,
+        rowIndexColumns: Object.fromEntries(columnNames.slice(ROW_ID_TABLE_FIXED_COLUMN_COUNT).map(
+            (name, i) => [name, fields[ROW_ID_TABLE_FIXED_COLUMN_COUNT + i]])),
+        row: line.split('\t'),
+    }
+}
+
+/* Reads one locus from each table in tablesByPart ({ gtexTpm: table, ... }) at the same time. Returns
+ * the response body: { locusId, <part name>: part, ..., errors }, where each part is what
+ * readRowIdTablePart returned, or { error } when its read failed. errors repeats every part's error, so
+ * an answer with any failed part is not cached. */
+export const lookupTissueExpression = async (tablesByPart, locus) => {
+    const partNames = Object.keys(tablesByPart)
+    const results = await Promise.allSettled(partNames.map((name) => readRowIdTablePart(tablesByPart[name], locus)))
+    const body = { locusId: locus.locusId }
+    const errors = []
+    partNames.forEach((name, i) => {
+        if (results[i].status === 'fulfilled') {
+            body[name] = results[i].value
+        } else {
+            const error = `Reading the ${name} table for ${locus.locusId} failed: ${errorMessage(results[i].reason)}`
+            body[name] = { error }
+            errors.push(error)
+        }
+    })
+    return { ...body, errors }
 }

@@ -9,6 +9,8 @@ import json
 import math
 import os
 import re
+import shutil
+import tempfile
 
 import ijson
 from google.cloud import bigquery
@@ -304,16 +306,37 @@ def add_or_update_catalog_table_columns_from_staging_rows(
 
     input_file_counts = count_values_in_staging_rows(rows)
     print_counts("Counts in the input file", input_file_counts)
+    report_on_or_fill_catalog_table_columns(
+        table_id, check_only, column_names, input_file_counts, [row["LocusId"] for row in rows[:max_locus_ids_to_check]],
+        lambda client, catalog_table: fill_catalog_table_columns(client, catalog_table, rows, column_names,
+                                                                 staging_table_prefix),
+        count_values_in_catalog_table, print_counts)
 
+
+def report_on_or_fill_catalog_table_columns(table_id, check_only, column_names, input_file_counts, locus_ids_to_check,
+                                            fill_columns, count_values_in_catalog_table, print_counts):
+    """The part of the add_or_update_*_columns_in_catalog_table.py scripts that acts on the table. With check_only, it
+    reports how many of locus_ids_to_check are in the table and the table's current counts, and changes nothing.
+    Otherwise it fills the columns and checks that the table's counts match input_file_counts.
+
+    Args:
+        table_id (str): the catalog table, or None for the one the website queries (read_website_table_id)
+        check_only (bool): only report on the table, without changing it
+        column_names (list): the columns to fill
+        input_file_counts (dict): the input file's counts, as count_values_in_catalog_table returns them for the table
+        locus_ids_to_check (list): with check_only, the input file's LocusIds to look for in the table
+        fill_columns (function): (client, catalog_table) -> fills the columns
+        count_values_in_catalog_table (function): (client, catalog_table) -> the table's counts
+        print_counts (function): (title, counts) -> prints the counts
+    """
     client = bigquery.Client(project=PROJECT_ID)
     table_id = table_id or read_website_table_id()
     catalog_table = f"{PROJECT_ID}.{DATASET_ID}.{table_id}"
     print(f"Catalog table: {catalog_table}")
 
     if check_only:
-        locus_ids = [row["LocusId"] for row in rows[:max_locus_ids_to_check]]
-        n_found, gb_scanned = count_locus_ids_in_catalog_table(client, catalog_table, locus_ids)
-        print(f"{n_found:,} of the input file's first {len(locus_ids):,} LocusIds are in {table_id} "
+        n_found, gb_scanned = count_locus_ids_in_catalog_table(client, catalog_table, locus_ids_to_check)
+        print(f"{n_found:,} of the input file's first {len(locus_ids_to_check):,} LocusIds are in {table_id} "
               f"({gb_scanned:.2f} GB scanned)")
         if set(column_names) <= {field.name for field in client.get_table(catalog_table).schema}:
             print_counts(f"Current counts in {table_id}", count_values_in_catalog_table(client, catalog_table))
@@ -322,7 +345,7 @@ def add_or_update_catalog_table_columns_from_staging_rows(
         print("Nothing was changed")
         return
 
-    fill_catalog_table_columns(client, catalog_table, rows, column_names, staging_table_prefix)
+    fill_columns(client, catalog_table)
     table_counts = count_values_in_catalog_table(client, catalog_table)
     print_counts(f"Counts in {table_id} after the update", table_counts)
     if table_counts != input_file_counts:
@@ -356,6 +379,64 @@ def run_script_that_fills_catalog_table_column_from_annotated_catalog_field(
     print(f"Read {len(rows):,} loci that have a {column_name} value from {args.catalog_json}")
     add_or_update_catalog_table_columns_from_staging_rows(
         rows, args.table_id, args.check_only, [column_name], staging_table_prefix, **fill_options)
+
+
+def run_script_that_fills_catalog_table_columns_from_tsv(script_docstring, column_names, staging_table_prefix,
+                                                         check_only_max_loci=10000):
+    """The command line of the add_or_update_*_columns_in_catalog_table.py scripts that fill columns from a gzipped
+    per-locus TSV with the header LocusId + column_names: parses the arguments (the TSV, --table-id and --check-only),
+    counts the TSV's rows and its non-empty values per column while checking its header, and with --check-only only
+    reports how many of its first check_only_max_loci LocusIds are in the table. Otherwise it decompresses the TSV to a
+    temporary file, fills the columns with fill_catalog_table_columns_from_tsv (which makes loci missing from the TSV
+    NULL), and checks that the table's counts of non-NULL values per column match the TSV's.
+
+    Args:
+        script_docstring (str): the script's docstring, shown by --help
+        column_names (list): the columns to fill, in the TSV's order
+        staging_table_prefix (str): name of the staging table, before the timestamp that makes it unique
+        check_only_max_loci (int): with --check-only, how many of the TSV's LocusIds to look for in the table
+    """
+    parser = argparse.ArgumentParser(description=script_docstring, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("tsv", help="Gzipped per-locus TSV with the columns LocusId and " + ", ".join(column_names))
+    parser.add_argument("--table-id", help="catalog table to fill (default: the one the website queries, i.e. the "
+                                           "TABLE_ID in ../website/header_template.html)")
+    parser.add_argument("--check-only", action="store_true", help="Only report how many of the TSV's LocusIds are in "
+                                                                  "the table, and the table's current counts")
+    args = parser.parse_args()
+
+    tsv_path = os.path.expanduser(args.tsv)
+    tsv_counts = {c: 0 for c in column_names}
+    locus_ids_to_check = []
+    n_tsv_loci = 0
+    with gzip.open(tsv_path, "rt") as f:
+        header = f.readline().rstrip("\n").split("\t")
+        if header != ["LocusId"] + column_names:
+            raise SystemExit(f"{tsv_path} header {header} does not match LocusId + {column_names}")
+        for line in f:
+            fields = line.rstrip("\n").split("\t")
+            for column_name, value in zip(column_names, fields[1:]):
+                tsv_counts[column_name] += value != ""
+            if n_tsv_loci < check_only_max_loci:
+                locus_ids_to_check.append(fields[0])
+            n_tsv_loci += 1
+    print(f"Read {n_tsv_loci:,} loci from {tsv_path}")
+    print_counts_of_rows_with_a_value_in_each_column("Counts in the input file", tsv_counts)
+
+    def fill_columns_from_the_tsv(client, catalog_table):
+        with tempfile.NamedTemporaryFile(suffix=".tsv") as uncompressed:
+            with gzip.open(tsv_path, "rb") as f:
+                shutil.copyfileobj(f, uncompressed)
+            uncompressed.flush()
+            fill_catalog_table_columns_from_tsv(client, catalog_table, uncompressed.name, n_tsv_loci, column_names,
+                                                staging_table_prefix)
+
+    report_on_or_fill_catalog_table_columns(
+        args.table_id, args.check_only, column_names, tsv_counts, locus_ids_to_check, fill_columns_from_the_tsv,
+        lambda client, catalog_table: count_catalog_table_rows_with_a_value_in_each_column(client, catalog_table, column_names),
+        print_counts_of_rows_with_a_value_in_each_column)
+    if not args.check_only:
+        print("Next: regenerate the website so its filters and export dialog list the columns: "
+              "cd ../website && python3 generate_website.py")
 
 
 def create_or_replace_keep_best_non_overlapping_loci_function(client, project_id, dataset_id):
@@ -492,6 +573,32 @@ def parse_pfam_and_mobidblite_tsv(tsv_path):
             if locus_id in lookup:
                 raise SystemExit(f"{tsv_path} has more than one row for {locus_id}")
             lookup[locus_id] = {column: value or None for column, value in zip(PFAM_AND_MOBIDBLITE_COLUMN_NAMES, values)}
+    return lookup
+
+
+def read_locus_id_to_value_lookup_from_two_column_tsv(tsv_path, value_column_name):
+    """Reads a per-locus TSV with two columns, LocusId and one catalog table column, such as the ENCODE4 and gnomAD
+    long-read locus id TSVs that load_bigquery_main_table.py loads.
+
+    Args:
+        tsv_path (str): the TSV, which can be gzipped
+        value_column_name (str): the name of its second column
+
+    Returns:
+        dict: LocusId -> value
+
+    Raises:
+        ValueError: if the header isn't LocusId followed by value_column_name
+    """
+    tsv_path = os.path.expanduser(tsv_path)
+    lookup = {}
+    with (gzip.open if tsv_path.endswith("gz") else open)(tsv_path, "rt") as f:
+        header = f.readline().rstrip("\n").split("\t")
+        if header != ["LocusId", value_column_name]:
+            raise ValueError(f"Unexpected header in {tsv_path}: {header}")
+        for line in f:
+            locus_id, value = line.rstrip("\n").split("\t")
+            lookup[locus_id] = value
     return lookup
 
 

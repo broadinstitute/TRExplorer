@@ -17,6 +17,7 @@ catalogs/data
 !website/tests/fixtures/hprc256/chosen_loci.tsv
 !data-prep/assemblies/Asm305_genotype_tsvs.tsv
 !data-prep/assemblies/Asm305_genome_population_and_sex.tsv
+!data-prep/tissue_expression/tissue_to_tissue_category.tsv
 
 *.idea
 *.iml

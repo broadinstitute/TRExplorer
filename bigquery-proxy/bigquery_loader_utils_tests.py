@@ -11,7 +11,8 @@ from bigquery_loader_utils import build_fill_sql, build_staging_rows, \
     get_zhang_2025_column_values, parse_all_samples_distribution_column, parse_allele_histograms_from_tsv, \
     parse_asm305_motif_frequencies_tsv, convert_asm305_allele_size_values, \
     parse_asm305_allele_size_histograms_and_statistics_tsv, parse_hprc256_motif_frequencies_tsv, \
-    parse_pfam_and_mobidblite_tsv, read_staging_rows_from_annotated_catalog_field, ASM305_STDEV_COLUMN_NAMES, format_asm305_stdev_rank_values_text, \
+    parse_pfam_and_mobidblite_tsv, read_locus_id_to_value_lookup_from_two_column_tsv, \
+    read_staging_rows_from_annotated_catalog_field, ASM305_STDEV_COLUMN_NAMES, format_asm305_stdev_rank_values_text, \
     rank_asm305_stdev_values_among_loci_with_the_same_motif
 from global_constants import ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, \
     ASM305_STDEV_RANK_COLUMN_NAMES, GARG_2019_AND_2020_COLUMN_NAMES, HPRC256_LPS_COLUMN_NAMES, \
@@ -701,6 +702,41 @@ class ParsePfamAndMobiDBLiteTsvTests(unittest.TestCase):
         path = self.write_tsv(["LocusId\tPfamDomains", "4-100-109-CAG\t"])
         with self.assertRaises(SystemExit):
             parse_pfam_and_mobidblite_tsv(path)
+
+
+class ReadLocusIdToValueLookupFromTwoColumnTsvTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def write_tsv(self, file_name, lines):
+        path = os.path.join(self.temp_dir.name, file_name)
+        with (gzip.open if file_name.endswith("gz") else open)(path, "wt") as f:
+            f.write("\n".join(lines) + "\n")
+        return path
+
+    def test_reads_a_gzipped_tsv(self):
+        path = self.write_tsv("TRExplorer_v2.1_GnomADLocusId_column.tsv.gz", [
+            "LocusId\tGnomADLocusId",
+            "6-16391161-16391184-A\t6-16391161-16391184-A",
+            "10-35986045-35986055-GT\t10-35986018-35986028-GT+10-35986045-35986055-GT",
+        ])
+        self.assertEqual(read_locus_id_to_value_lookup_from_two_column_tsv(path, "GnomADLocusId"), {
+            "6-16391161-16391184-A": "6-16391161-16391184-A",
+            "10-35986045-35986055-GT": "10-35986018-35986028-GT+10-35986045-35986055-GT",
+        })
+
+    def test_reads_an_uncompressed_tsv(self):
+        path = self.write_tsv("validated_elements.tsv", ["LocusId\tValue", "4-100-109-CAG\tsome value"])
+        self.assertEqual(read_locus_id_to_value_lookup_from_two_column_tsv(path, "Value"), {"4-100-109-CAG": "some value"})
+
+    def test_raises_on_a_wrong_header(self):
+        path = self.write_tsv("wrong_header.tsv.gz", ["LocusId\tOtherColumn", "4-100-109-CAG\tx"])
+        with self.assertRaises(ValueError):
+            read_locus_id_to_value_lookup_from_two_column_tsv(path, "GnomADLocusId")
 
 
 if __name__ == "__main__":
