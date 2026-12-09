@@ -851,7 +851,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "type": "STRING",
         "name": "PfamAndMobiDBLiteProteinId",
         "description": (
-            "The Ensembl protein that the Pfam and Disordered Regions columns describe, and the rule that chose it, "
+            "The Ensembl protein that the Pfam Domains and Disordered Regions columns describe, and the rule that chose it, "
             "e.g. ENSP00000347184 (MANE Select). The gene is the one in MANE Gene Name if MANE Gene Region is CDS, "
             "else the one in Gencode Gene Name if Gencode Gene Region is CDS. Among that gene's GENCODE v50 "
             "transcripts of type protein_coding with a coding base in the locus, the protein is the MANE Select one, "
@@ -860,7 +860,7 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
             "types (e.g. nonsense-mediated decay, or immunoglobulin and T cell receptor genes), which is the case "
             "for about 1,500 of the 53,000 loci in coding exons. The MANE tags are those of GENCODE v50, so for a "
             "few loci they differ from the MANE v1.4 columns."),
-        "displayName": "Pfam/MobiDB-lite Protein",
+        "displayName": "Pfam/MobiDB Protein",
         "allowCustomFilter": True,
         "allowExport": True,
         "plotAxisType": PLOT_AXIS_TYPE_EMPTY_OR_NOT,

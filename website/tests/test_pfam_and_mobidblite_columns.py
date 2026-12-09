@@ -1,4 +1,4 @@
-"""Tests of the Pfam, Disordered Regions and Pfam/MobiDB-lite Protein columns: their results table values and popups,
+"""Tests of the Pfam Domains, Disordered Regions and Pfam/MobiDB Protein columns: their results table values and popups,
 their place in the columns dialog, the popups of the Pfam and MobiDB-lite IGV tracks, and the (IGV) links of the popups,
 including those inside IGV's shadow DOM.
 
