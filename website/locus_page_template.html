@@ -276,6 +276,10 @@
         "Garg2019_SchizophreniaDMRDetails",
         "Garg2020_NumIndividualsWithDMR",
         "Garg2020_DMRDetails",
+
+        "PfamDomainDetails",
+        "MobiDBLiteDisorderedRegionDetails",
+        "PfamAndMobiDBLiteProteinId",
     ]
 
     //locus page-specific settings of the DEFAULT_GLOBAL_PAGE_STATE
@@ -592,10 +596,19 @@
         // A locus outside every segdup shows "not in a segdup" rather than a blank value, in gray so that it stands out
         // less than a value
         const notInASegdupHtml = `<span style="color: ${NUMERIC_ZERO_COLOR};">not in a segdup</span>`
+        // A locus in coding exons that doesn't overlap a Pfam match or disordered region of its protein
+        const noProteinFeatureHtml = `<span style="color: ${NUMERIC_ZERO_COLOR};">none</span>`
         locusPageRow1Box2 += [
             ['Gencode Gene', 'GencodeGeneName'], ['Gencode Region', 'GencodeGeneRegion'], ['Gencode Gene Id', 'GencodeGeneId'],
             ['MANE Gene', 'ManeGeneName'], ['MANE Region', 'ManeGeneRegion'], ['MANE Gene Id', 'ManeGeneId'],
-            ['MANE Transcript Id', 'ManeTranscriptId'], ['Repeat Masker', 'RepeatMaskerIntervals'],
+            ['MANE Transcript Id', 'ManeTranscriptId'],
+            // Only loci in coding exons have a Pfam/MobiDB-lite protein, and so these rows
+            ...(row['PfamAndMobiDBLiteProteinId'] ? [
+                ['Pfam', 'PfamDomains', noProteinFeatureHtml],
+                ['Disordered Regions', 'MobiDBLiteDisorderedRegions', noProteinFeatureHtml],
+                ['Pfam/MobiDB-lite Protein', 'PfamAndMobiDBLiteProteinId'],
+            ] : []),
+            ['Repeat Masker', 'RepeatMaskerIntervals'],
             [TABLE_COLUMNS['UCSC_SegDupMaxSequenceIdentity'].displayName, 'UCSC_SegDupMaxSequenceIdentity', notInASegdupHtml],
             [TABLE_COLUMNS['Vollger2022_SegDupMaxSequenceIdentity'].displayName, 'Vollger2022_SegDupMaxSequenceIdentity', notInASegdupHtml],
         ].map(([label, columnName, valueWhenEmpty = '']) =>

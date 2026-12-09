@@ -33,7 +33,8 @@ from bigquery_loader_utils import SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS, \
     get_tanudisastro_2024_column_values, get_zhang_2025_column_values, \
     parse_all_samples_distribution_column, parse_allele_histograms_from_tsv, convert_asm305_allele_size_values, \
     parse_asm305_allele_size_histograms_and_statistics_tsv, parse_asm305_motif_frequencies_tsv, \
-    parse_hprc256_motif_frequencies_tsv, population_data_sanity_check, print_sanity_check_errors, read_lookup_json
+    parse_hprc256_motif_frequencies_tsv, parse_pfam_and_mobidblite_tsv, population_data_sanity_check, \
+    print_sanity_check_errors, read_lookup_json
 from global_constants import HPRC256_LPS_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS, SPLICEAI_COLUMN_NAMES
 from stdev_rank_by_motif import compute_stdev_rank_percentile
 
@@ -130,6 +131,11 @@ parser.add_argument("--encode4-and-igvf-validated-elements-tsv",
                     default="../data-prep/columns_from_EncodeV4/TRExplorer_v2.1_ENCODE4_columns.tsv.gz",
                     help="Per-locus TSV (LocusId, ENCODE4_and_IGVF_CRISPR_or_MPRA_validated_elements) from "
                          "../data-prep/columns_from_EncodeV4/compute_encode4_columns_for_catalog_loci.py")
+parser.add_argument("--pfam-and-mobidblite-tsv",
+                    default="../data-prep/protein_domains/TRExplorer_v2.1_Pfam_and_MobiDBLite_columns.tsv.gz",
+                    help="Per-locus TSV with the Pfam and MobiDB-lite columns from "
+                         "../data-prep/protein_domains/build_pfam_and_mobidblite_annotations_for_catalog_loci.py. An "
+                         "empty argument leaves the columns empty.")
 parser.add_argument("--reason", default="", help="Reason for this data update (will be stored in data_last_updated_date.json)")
 parser.add_argument("--skip-html-update", action="store_true",
                     help="Don't rewrite the TABLE_ID constant in the website HTML files.")
@@ -645,6 +651,11 @@ if args.encode4_and_igvf_validated_elements_tsv:
             encode4_and_igvf_validated_elements_lookup[locus_id] = validated_elements
     print(f"Parsed {len(encode4_and_igvf_validated_elements_lookup):,d} loci with ENCODE4 or IGVF validated elements")
 
+## Parse the Pfam and MobiDB-lite columns
+pfam_and_mobidblite_lookup = parse_pfam_and_mobidblite_tsv(
+    os.path.expanduser(args.pfam_and_mobidblite_tsv)) if args.pfam_and_mobidblite_tsv else {}
+print(f"Parsed {len(pfam_and_mobidblite_lookup):,d} loci with a Pfam and MobiDB-lite protein")
+
 ## Compute non-coding annotations lookup
 non_coding_annotations_interval_trees = collections.defaultdict(intervaltree.IntervalTree)
 if args.non_coding_annotations_bed:
@@ -1053,6 +1064,10 @@ for record_i, record in tqdm.tqdm(enumerate(catalog), unit=" records", unit_scal
     if record["LocusId"] in encode4_and_igvf_validated_elements_lookup:
         counters["rows_with_encode4_and_igvf_validated_elements"] += 1
         record["ENCODE4_and_IGVF_CRISPR_or_MPRA_validated_elements"] = encode4_and_igvf_validated_elements_lookup[record["LocusId"]]
+
+    if record["LocusId"] in pfam_and_mobidblite_lookup:
+        counters["rows_with_pfam_and_mobidblite_protein"] += 1
+        record.update(pfam_and_mobidblite_lookup[record["LocusId"]])
 
     non_coding_annotations_interval_tree = non_coding_annotations_interval_trees[record["chrom"]]
     non_coding_annotations_catalog_overlap = non_coding_annotations_interval_tree.overlap(record["start_0based"], record["end_1based"])

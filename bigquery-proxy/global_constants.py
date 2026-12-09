@@ -810,6 +810,73 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "group": GROUP_GENE_ANNOTATIONS,
     },
 
+    # Gene annotations - Pfam and MobiDB-lite, filled by add_or_update_pfam_and_mobidblite_columns_in_catalog_table.py
+    # from the TSV written by ../data-prep/protein_domains/build_pfam_and_mobidblite_annotations_for_catalog_loci.py
+    {
+        "type": "STRING",
+        "name": "PfamDomains",
+        "description": (
+            "The Pfam matches of the protein in PfamAndMobiDBLiteProteinId whose coding bases overlap the TR locus, "
+            "as computed by Ensembl 116 (GENCODE v50) with Pfam 37.4. Each is listed as its Pfam accession, short "
+            "name, Pfam type in brackets and amino acid range, e.g. PF20926 Htt_N-HEAT_1 [Repeat] (aa 132-282), and "
+            "several are joined with “; ” in order of their start on the protein. Short names and types are from "
+            "Pfam 39.0; the types are Domain, Family, Repeat, Motif, Coiled-coil and Disordered. A match whose "
+            "accession is no longer in Pfam 39.0 has Ensembl's short name and no type. To find loci in one type, "
+            "filter with e.g. LIKE '%[Domain]%'. Empty if the "
+            "locus is outside every Pfam match of its protein, or has no protein (see PfamAndMobiDBLiteProteinId)."),
+        "displayName": "Pfam",
+        "allowCustomFilter": True,
+        "allowExport": True,
+        "plotAxisType": None,
+        "group": GROUP_GENE_ANNOTATIONS,
+    },
+    {
+        "type": "STRING",
+        "name": "MobiDBLiteDisorderedRegions",
+        "description": (
+            "The disordered regions of the protein in PfamAndMobiDBLiteProteinId whose coding bases overlap the TR "
+            "locus, as predicted by MobiDB-lite (its consensus of several disorder predictors) and provided by "
+            "Ensembl 116 (GENCODE v50). Each is listed as its amino acid range, e.g. aa 14-85, and several are joined "
+            "with “; ”. Regions that overlap each other are merged. Empty if the locus is outside every disordered "
+            "region of its protein, or has no protein (see PfamAndMobiDBLiteProteinId)."),
+        "displayName": "Disordered Regions",
+        "allowCustomFilter": True,
+        "allowExport": True,
+        "plotAxisType": None,
+        "group": GROUP_GENE_ANNOTATIONS,
+    },
+    {
+        "type": "STRING",
+        "name": "PfamAndMobiDBLiteProteinId",
+        "description": (
+            "The Ensembl protein that the Pfam and Disordered Regions columns describe, and the rule that chose it, "
+            "e.g. ENSP00000347184 (MANE Select). The gene is the one in MANE Gene Name if MANE Gene Region is CDS, "
+            "else the one in Gencode Gene Name if Gencode Gene Region is CDS. Among that gene's GENCODE v50 "
+            "transcripts of type protein_coding with a coding base in the locus, the protein is the MANE Select one, "
+            "else a MANE Plus Clinical one, else the Ensembl canonical one, else the longest (longest isoform). "
+            "Empty if the locus isn't in coding exons, or if its coding exons belong only to transcripts of other "
+            "types (e.g. nonsense-mediated decay, or immunoglobulin and T cell receptor genes), which is the case "
+            "for about 1,500 of the 53,000 loci in coding exons. The MANE tags are those of GENCODE v50, so for a "
+            "few loci they differ from the MANE v1.4 columns."),
+        "displayName": "Pfam/MobiDB-lite Protein",
+        "allowCustomFilter": True,
+        "allowExport": True,
+        "plotAxisType": None,
+        "group": GROUP_GENE_ANNOTATIONS,
+    },
+    {
+        "type": "STRING",
+        "name": "PfamDomainDetails",
+        "description": "JSON list with the details of each Pfam match in PfamDomains (accession, short name, "
+                       "description, type, amino acid range and genomic span), which the website's popups show.",
+    },
+    {
+        "type": "STRING",
+        "name": "MobiDBLiteDisorderedRegionDetails",
+        "description": "JSON list with the details of each disordered region in MobiDBLiteDisorderedRegions (amino "
+                       "acid range and genomic span), which the website's popups show.",
+    },
+
     # Illumina174k / 1kGP data
     {
         "type": "STRING",
@@ -1844,6 +1911,14 @@ TANUDISASTRO_2024_COLUMN_NAMES = [
 # The names of the Zhang2025_* columns, which add_or_update_zhang_2025_columns_in_catalog_table.py fills in an
 # existing table
 ZHANG_2025_COLUMN_NAMES = [c["name"] for c in MAIN_BIGQUERY_TABLE_COLUMNS if c["name"].startswith("Zhang2025_")]
+
+# The Pfam and MobiDB-lite columns, in the order of the TSV written by
+# ../data-prep/protein_domains/build_pfam_and_mobidblite_annotations_for_catalog_loci.py, which
+# load_bigquery_main_table.py loads (--pfam-and-mobidblite-tsv) and
+# add_or_update_pfam_and_mobidblite_columns_in_catalog_table.py fills in an existing table
+PFAM_AND_MOBIDBLITE_COLUMN_NAMES = [
+    "PfamDomains", "MobiDBLiteDisorderedRegions", "PfamAndMobiDBLiteProteinId", "PfamDomainDetails",
+    "MobiDBLiteDisorderedRegionDetails"]
 
 # The names of the Garg2019_* and Garg2020_* columns, which add_or_update_garg_2019_and_2020_columns_in_catalog_table.py
 # fills in an existing table

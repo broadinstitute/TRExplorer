@@ -1,0 +1,6 @@
+# Files downloaded from Ensembl, Pfam and GENCODE, and everything the script generates.
+# The repo-level .gitignore already covers *.tsv.gz and *.tbi.
+downloads/
+*.log
+*.gtf.gz
+Pfam_and_MobiDBLite_annotations_report.html

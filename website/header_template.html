@@ -122,6 +122,13 @@ gtag('config', 'G-6R8FPBQRFH');
     ]
 
     const REFERENCE_BASE_URL = "https://storage.googleapis.com/tgg-viewer/ref/GRCh38"
+    const PROTEIN_DOMAINS_BASE_URL = "https://storage.googleapis.com/tandem-repeat-explorer/protein_domains"
+
+    // The IGV tracks of the Pfam matches and MobiDB-lite disordered regions, and how far past each end of a match or
+    // region its (IGV) link shows
+    const PFAM_IGV_TRACK_NAME = 'igv_pfam'
+    const MOBIDBLITE_IGV_TRACK_NAME = 'igv_mobidblite'
+    const PROTEIN_FEATURE_IGV_PADDING = 200
 
     const REFERENCE_TRACKS = [
         ["igv_gencode", "Gencode v50 basic", `${REFERENCE_BASE_URL}/gencode_v50/gencode.v50.GRCh38.sorted.txt.gz`],
@@ -135,6 +142,12 @@ gtag('config', 'G-6R8FPBQRFH');
         ["igv_triplosens", "ClinGen triplosensitivity track", `${REFERENCE_BASE_URL}/clingen/ClinGen_triplosensitivity_gene_GRCh38.sorted.bed.gz`],
         ["igv_repeatmask", "UCSC RepeatMasker", `${REFERENCE_BASE_URL}/hg38.RepeatMasker.bed.gz`],
         ["igv_ncannot", "Non-coding Annotations", `${REFERENCE_BASE_URL}/ncAnnot.v0.14.jul2024.filtered.bed.gz`],
+        // Made by data-prep/protein_domains/build_pfam_and_mobidblite_annotations_for_catalog_loci.py. Their popups are
+        // built in the IGV trackclick handler (utils_for_igv.html), and the (IGV) links of the Pfam and Disordered Regions
+        // popups turn them on.
+        [PFAM_IGV_TRACK_NAME, "Pfam (Ensembl 116)", `${PROTEIN_DOMAINS_BASE_URL}/Pfam_domains.Ensembl116.hg38.gtf.gz`],
+        [MOBIDBLITE_IGV_TRACK_NAME, "MobiDB-lite Disordered Regions (Ensembl 116)",
+            `${PROTEIN_DOMAINS_BASE_URL}/MobiDBLite_disordered_regions.Ensembl116.hg38.gtf.gz`],
     ]
 
     const ALL_AVAILABLE_TRACKS = [
@@ -2046,6 +2059,61 @@ gtag('config', 'G-6R8FPBQRFH');
         }
     }
 
+    // An (IGV) link that opens IGV on chrom:genomicStart-genomicEnd (a 0-based start and 1-based end) plus
+    // PROTEIN_FEATURE_IGV_PADDING on each side, with the IGV track trackName turned on. A click handler that
+    // utils_for_igv.html adds to the document handles its clicks, including those in IGV's own popups.
+    const buildProteinFeatureIgvLinkHtml = (chrom, genomicStart, genomicEnd, trackName) => {
+        const igvLocus = `${chrom}:${Math.max(1, genomicStart + 1 - PROTEIN_FEATURE_IGV_PADDING)}-${genomicEnd + PROTEIN_FEATURE_IGV_PADDING}`
+        return `<a href="#" class="protein-feature-igv-link" data-igv-locus="${escapeHtmlText(igvLocus)}" data-igv-track="${escapeHtmlText(trackName)}">(IGV)</a>`
+    }
+
+    // The popup of a Pfam match or disordered region: a title (HTML) and rows of [label, value HTML]
+    const buildProteinFeaturePopupHtml = (titleHtml, rows) => `<div style="min-width: 260px;">
+        <div style="margin-bottom: 0.5em;"><b>${titleHtml}</b></div>
+        <table class="protein-feature-popup-table">${rows.map(([label, valueHtml]) =>
+            `<tr><td style="padding-right: 15px; color: #666;">${label}</td><td>${valueHtml}</td></tr>`).join('')}</table>
+    </div>`
+
+    // The popup of a Pfam match, from an entry of PfamDomainDetails or the attributes of a feature of the Pfam IGV track
+    const buildPfamMatchPopupHtml = (match) => buildProteinFeaturePopupHtml(
+        `<a href="https://www.ebi.ac.uk/interpro/entry/pfam/${encodeURIComponent(match.accession)}/" target="_blank">${escapeHtmlText(match.shortName || match.accession)}</a>`,
+        [
+            ['Position', `${match.aaStart}-${match.aaEnd}aa ${buildProteinFeatureIgvLinkHtml(match.chrom, match.genomicStart, match.genomicEnd, PFAM_IGV_TRACK_NAME)}`],
+            ['Pfam Type', escapeHtmlText(match.type || 'not in Pfam 39.0')],
+            ['Description', escapeHtmlText(match.description)],
+        ])
+
+    // The popup of a MobiDB-lite disordered region of the protein proteinId, from an entry of
+    // MobiDBLiteDisorderedRegionDetails or the attributes of a feature of the MobiDB-lite IGV track
+    const buildDisorderedRegionPopupHtml = (region, proteinId) => buildProteinFeaturePopupHtml(
+        `<a href="https://www.ensembl.org/id/${encodeURIComponent(proteinId)}" target="_blank">Disordered region</a>`,
+        [
+            ['Position', `${region.aaStart}-${region.aaEnd}aa ${buildProteinFeatureIgvLinkHtml(region.chrom, region.genomicStart, region.genomicEnd, MOBIDBLITE_IGV_TRACK_NAME)}`],
+            ['Source', 'MobiDB-lite consensus prediction (Ensembl 116)'],
+        ])
+
+    // The protein ID in PfamAndMobiDBLiteProteinId, e.g. ENSP00000347184 from 'ENSP00000347184 (MANE Select)'
+    const getPfamAndMobiDBLiteProteinId = (row) => (row['PfamAndMobiDBLiteProteinId'] || '').split(' ')[0]
+
+    // Each Pfam match in PfamDomainDetails as its short name and type, e.g. Htt_N-HEAT_1 [Repeat], which opens its popup
+    const buildPfamDomainsCellHtml = (row) => (parseJsonColumn(row, 'PfamDomainDetails', '[]') || []).map(match =>
+        buildCellValueWithPopup(
+            `<span class="action-link">${escapeHtmlText(match.shortName || match.accession)}${match.type ? ` [${escapeHtmlText(match.type)}]` : ''}</span>`,
+            buildPfamMatchPopupHtml(match))).join(', ')
+
+    // Each disordered region in MobiDBLiteDisorderedRegionDetails as its amino acid range, which opens its popup
+    const buildDisorderedRegionsCellHtml = (row) => (parseJsonColumn(row, 'MobiDBLiteDisorderedRegionDetails', '[]') || []).map(region =>
+        buildCellValueWithPopup(`<span class="action-link">aa ${region.aaStart}-${region.aaEnd}</span>`,
+            buildDisorderedRegionPopupHtml(region, getPfamAndMobiDBLiteProteinId(row)))).join(', ')
+
+    // PfamAndMobiDBLiteProteinId with the protein ID linking to its Ensembl page
+    const buildPfamAndMobiDBLiteProteinCellHtml = (row) => {
+        const proteinId = getPfamAndMobiDBLiteProteinId(row)
+        if (!proteinId) return ''
+        return `<a href="https://www.ensembl.org/id/${encodeURIComponent(proteinId)}" target="_blank">${escapeHtmlText(proteinId)}</a>`
+            + escapeHtmlText(row['PfamAndMobiDBLiteProteinId'].slice(proteinId.length))
+    }
+
     // The source of the Tanudisastro2024_* sc-eTR columns, as a link
     const TANUDISASTRO_2026_LINK_HTML = '<a href="https://doi.org/10.1038/s41586-026-10438-2" target="_blank">Tanudisastro et al. 2026</a>'
 
@@ -3525,6 +3593,31 @@ gtag('config', 'G-6R8FPBQRFH');
         UCSC_SegDupMaxSequenceIdentity: buildSegDupMaxSequenceIdentityColumn('UCSC_SegDupMaxSequenceIdentity', 'UCSC SegDups'),
         Vollger2022_SegDupMaxSequenceIdentity: buildSegDupMaxSequenceIdentityColumn(
             'Vollger2022_SegDupMaxSequenceIdentity', 'Vollger 2022 SegDups'),
+        PfamDomains: {
+            displayName: 'Pfam',
+            defaultSortDirection: 'DESC',
+            helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['PfamDomains'],
+            getValue: buildPfamDomainsCellHtml,
+            getSortColumns: () => ['PfamDomains'],
+            getRequiredColumns: () => ['PfamDomains', 'PfamDomainDetails'],
+        },
+        MobiDBLiteDisorderedRegions: {
+            displayName: 'Disordered Regions',
+            defaultSortDirection: 'DESC',
+            helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['MobiDBLiteDisorderedRegions'],
+            getValue: buildDisorderedRegionsCellHtml,
+            getSortColumns: () => ['MobiDBLiteDisorderedRegions'],
+            // The protein ID is in the popup's link to the protein's Ensembl page
+            getRequiredColumns: () => ['MobiDBLiteDisorderedRegions', 'MobiDBLiteDisorderedRegionDetails', 'PfamAndMobiDBLiteProteinId'],
+        },
+        PfamAndMobiDBLiteProteinId: {
+            displayName: 'Pfam/MobiDB-lite Protein',
+            defaultSortDirection: 'DESC',
+            helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['PfamAndMobiDBLiteProteinId'],
+            getValue: buildPfamAndMobiDBLiteProteinCellHtml,
+            getSortColumns: () => ['PfamAndMobiDBLiteProteinId'],
+            getRequiredColumns: () => ['PfamAndMobiDBLiteProteinId'],
+        },
         PseudoautosomalRegion: {
             displayName: 'Pseudoautosomal Region',
             resultsTableHeaderName: 'PAR',

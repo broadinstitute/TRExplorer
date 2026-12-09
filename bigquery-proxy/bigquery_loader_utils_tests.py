@@ -11,12 +11,12 @@ from bigquery_loader_utils import build_fill_sql, build_staging_rows, \
     get_zhang_2025_column_values, parse_all_samples_distribution_column, parse_allele_histograms_from_tsv, \
     parse_asm305_motif_frequencies_tsv, convert_asm305_allele_size_values, \
     parse_asm305_allele_size_histograms_and_statistics_tsv, parse_hprc256_motif_frequencies_tsv, \
-    read_staging_rows_from_annotated_catalog_field, ASM305_STDEV_COLUMN_NAMES, format_asm305_stdev_rank_values_text, \
+    parse_pfam_and_mobidblite_tsv, read_staging_rows_from_annotated_catalog_field, ASM305_STDEV_COLUMN_NAMES, format_asm305_stdev_rank_values_text, \
     rank_asm305_stdev_values_among_loci_with_the_same_motif
 from global_constants import ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, \
     ASM305_STDEV_RANK_COLUMN_NAMES, GARG_2019_AND_2020_COLUMN_NAMES, HPRC256_LPS_COLUMN_NAMES, \
-    HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS, TANUDISASTRO_2024_COLUMN_NAMES, \
-    ZHANG_2025_COLUMN_NAMES
+    HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS, PFAM_AND_MOBIDBLITE_COLUMN_NAMES, \
+    TANUDISASTRO_2024_COLUMN_NAMES, ZHANG_2025_COLUMN_NAMES
 
 
 class ComputeReferenceLpsRepeatCountInIntervalTests(unittest.TestCase):
@@ -657,6 +657,50 @@ class ReadStagingRowsFromAnnotatedCatalogFieldTests(unittest.TestCase):
         ])
         with self.assertRaises(SystemExit):
             read_staging_rows_from_annotated_catalog_field(self.catalog_path, "CentromereAndSatelliteRegion")
+
+
+class ParsePfamAndMobiDBLiteTsvTests(unittest.TestCase):
+
+    HEADER = "\t".join(["LocusId"] + PFAM_AND_MOBIDBLITE_COLUMN_NAMES)
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def write_tsv(self, lines):
+        path = os.path.join(self.temp_dir.name, "TRExplorer_v2.1_Pfam_and_MobiDBLite_columns.tsv.gz")
+        with gzip.open(path, "wt") as f:
+            f.write("\n".join(lines) + "\n")
+        return path
+
+    def test_returns_every_locus_with_none_for_empty_values(self):
+        pfam_details = '[{"accession": "PF1", "aaStart": 1, "aaEnd": 2}]'
+        path = self.write_tsv([
+            self.HEADER,
+            f"4-100-109-CAG\tPF1 Dom [Domain] (aa 1-2)\t\tENSP1 (MANE Select)\t{pfam_details}\t",
+            "4-200-209-CAG\t\t\tENSP2 (longest isoform)\t\t",
+        ])
+        self.assertEqual(parse_pfam_and_mobidblite_tsv(path), {
+            "4-100-109-CAG": {"PfamDomains": "PF1 Dom [Domain] (aa 1-2)", "MobiDBLiteDisorderedRegions": None,
+                              "PfamAndMobiDBLiteProteinId": "ENSP1 (MANE Select)", "PfamDomainDetails": pfam_details,
+                              "MobiDBLiteDisorderedRegionDetails": None},
+            "4-200-209-CAG": {"PfamDomains": None, "MobiDBLiteDisorderedRegions": None,
+                              "PfamAndMobiDBLiteProteinId": "ENSP2 (longest isoform)", "PfamDomainDetails": None,
+                              "MobiDBLiteDisorderedRegionDetails": None},
+        })
+
+    def test_exits_on_a_duplicate_locus_id(self):
+        path = self.write_tsv([self.HEADER, "4-100-109-CAG\t\t\tENSP1 (MANE Select)\t\t",
+                               "4-100-109-CAG\t\t\tENSP1 (MANE Select)\t\t"])
+        with self.assertRaises(SystemExit):
+            parse_pfam_and_mobidblite_tsv(path)
+
+    def test_exits_on_a_wrong_header(self):
+        path = self.write_tsv(["LocusId\tPfamDomains", "4-100-109-CAG\t"])
+        with self.assertRaises(SystemExit):
+            parse_pfam_and_mobidblite_tsv(path)
 
 
 if __name__ == "__main__":

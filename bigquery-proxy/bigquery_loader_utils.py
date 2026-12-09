@@ -19,7 +19,8 @@ import tqdm
 
 from longest_pure_segment_utils import compute_longest_pure_segment_repeat_count
 from global_constants import ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, \
-    ASM305_STDEV_RANK_COLUMN_NAMES, HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS
+    ASM305_STDEV_RANK_COLUMN_NAMES, HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS, \
+    PFAM_AND_MOBIDBLITE_COLUMN_NAMES
 from stdev_rank_by_motif import rank_stdev_among_loci_with_the_same_motif
 
 PROJECT_ID = "cmg-analysis"
@@ -463,6 +464,35 @@ def get_garg_2019_and_2020_column_values(garg_lookup_entry):
             dmr["numIndividualsWithDMR"] for dmr in garg_2020_dmrs) if garg_2020_dmrs else None,
         "Garg2020_DMRDetails": json.dumps(garg_2020_dmrs) if garg_2020_dmrs else None,
     }
+
+
+def parse_pfam_and_mobidblite_tsv(tsv_path):
+    """Reads the per-locus Pfam and MobiDB-lite TSV written by
+    ../data-prep/protein_domains/build_pfam_and_mobidblite_annotations_for_catalog_loci.py.
+
+    Both load_bigquery_main_table.py and add_or_update_pfam_and_mobidblite_columns_in_catalog_table.py use this, so a
+    table filled either way holds the same values.
+
+    Args:
+        tsv_path (str): the TSV, which can be gzipped. Its columns are LocusId and PFAM_AND_MOBIDBLITE_COLUMN_NAMES.
+
+    Returns:
+        dict: LocusId -> {column name: value}, with None for an empty value
+
+    Raises:
+        SystemExit: if the header isn't LocusId followed by PFAM_AND_MOBIDBLITE_COLUMN_NAMES, or a LocusId repeats
+    """
+    lookup = {}
+    with (gzip.open if tsv_path.endswith("gz") else open)(tsv_path, "rt") as f:
+        header = f.readline().rstrip("\n").split("\t")
+        if header != ["LocusId"] + PFAM_AND_MOBIDBLITE_COLUMN_NAMES:
+            raise SystemExit(f"Unexpected header in {tsv_path}: {header}")
+        for line in f:
+            locus_id, *values = line.rstrip("\n").split("\t")
+            if locus_id in lookup:
+                raise SystemExit(f"{tsv_path} has more than one row for {locus_id}")
+            lookup[locus_id] = {column: value or None for column, value in zip(PFAM_AND_MOBIDBLITE_COLUMN_NAMES, values)}
+    return lookup
 
 
 def compute_interval_span(interval_str):

@@ -58,6 +58,60 @@
         })
     }
 
+    // The popup of the features of the Pfam or MobiDB-lite IGV track that were clicked, in the layout of the popups of the
+    // Pfam and Disordered Regions columns, built from the features' GTF attributes. IGV lists each feature's fields
+    // (Name, Type, ..., its attributes as "key:", then Location) and those of the clicked exon in the same way, so the
+    // list is split after each Location and only the transcript features are kept. Returns undefined, which keeps IGV's
+    // own popup, if no feature could be read.
+    const buildProteinFeatureIgvPopupHtml = (trackId, popoverData) => {
+        const features = []
+        let fields = {}
+        for (const item of popoverData) {
+            if (!item || !item.name) continue
+            fields[item.name.replace(/:$/, '')] = item.value
+            if (item.name === 'Location') {
+                if (fields['Type'] === 'transcript') features.push(fields)
+                fields = {}
+            }
+        }
+        const popups = features.map(fields => {
+            // e.g. chr4:3,099,320-3,115,402, with a 1-based start
+            const [, chrom, start, end] = String(fields['Location']).replace(/,/g, '').match(/^(.+):(\d+)-(\d+)$/) || []
+            if (!chrom) return ''
+            const feature = {chrom, genomicStart: parseInt(start) - 1, genomicEnd: parseInt(end),
+                             aaStart: escapeHtmlText(fields['aa_start']), aaEnd: escapeHtmlText(fields['aa_end'])}
+            return trackId === PFAM_IGV_TRACK_NAME
+                ? buildPfamMatchPopupHtml({...feature, accession: fields['pfam_accession'],
+                    shortName: fields['pfam_short_name'], type: fields['pfam_type'], description: fields['pfam_description']})
+                : buildDisorderedRegionPopupHtml(feature, fields['protein_id'])
+        }).filter(html => html)
+        return popups.length ? popups.join('<hr>') : undefined
+    }
+
+    // Opens IGV at an IGV locus string with an IGV track (a key of GLOBAL_PAGE_STATE, e.g. PFAM_IGV_TRACK_NAME) turned on
+    async function showIgvAtWithTrack(locus, trackName) {
+        if (GLOBAL_PAGE_STATE[trackName] !== 1) {
+            GLOBAL_PAGE_STATE[trackName] = 1
+            // When IGV is already shown, its tracks are reloaded with this one first. Otherwise, showIgvAt shows IGV,
+            // which then loads the selected tracks.
+            if (GLOBAL_PAGE_STATE['showIGV'] === 1 && window.igvBrowser) {
+                GLOBAL_PAGE_STATE['igvLoc'] = locus
+                await updateIgv()
+            }
+        }
+        await showIgvAt(locus)
+    }
+
+    // The (IGV) links of the Pfam and Disordered Regions popups (see buildProteinFeatureIgvLinkHtml). The handler is on
+    // the document, since the popups are created after the page loads, and it looks through the event's composed path,
+    // since the links in IGV's own popups are inside IGV's shadow DOM, which jQuery's delegated handlers can't see into.
+    document.addEventListener('click', (event) => {
+        const link = event.composedPath().find(element => element.classList && element.classList.contains('protein-feature-igv-link'))
+        if (!link) return
+        event.preventDefault()
+        showIgvAtWithTrack(link.dataset.igvLocus, link.dataset.igvTrack)
+    })
+
     const generateIgvConfig = (addSelectedTracks) => {
 
         // specify IGV tracks and the data to display in them
@@ -118,6 +172,7 @@
                         format: 'gtf',
                         name: trackDisplayName,
                         url: trackURL,
+                        indexURL: `${trackURL}.tbi`,
                         indexed: true,
                         searchable: false,
                         displayMode: 'EXPANDED',
@@ -199,6 +254,9 @@
             // anyone (its URL can be in a shared link), so custom tracks' popups are built here with the fields escaped,
             // in the same layout as IGV's own popups. Returning undefined keeps IGV's popup for the other tracks.
             window.igvBrowser.on('trackclick', (track, popoverData) => {
+                if ([PFAM_IGV_TRACK_NAME, MOBIDBLITE_IGV_TRACK_NAME].includes(track.id) && Array.isArray(popoverData)) {
+                    return buildProteinFeatureIgvPopupHtml(track.id, popoverData)
+                }
                 if (![1, 2, 3].some(i => isTrackFromCustomTrackSlot(track, i)) || !Array.isArray(popoverData) || popoverData.length === 0) {
                     return undefined
                 }
