@@ -2,5 +2,6 @@
 # and *.tbi.
 downloads/
 work_*/
+read_depth_work/
 trial_*/
 *.log

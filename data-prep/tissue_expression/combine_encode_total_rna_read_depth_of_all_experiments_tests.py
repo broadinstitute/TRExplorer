@@ -40,13 +40,16 @@ class TestCombineAndConcatenate(unittest.TestCase):
                     f.write("\t".join(READ_DEPTH_TSV_COLUMNS) + "\n")
                     for locus_id, value in zip(LOCUS_IDS.get(chrom, []), values_by_chrom.get(chrom, [])):
                         f.write(f"{locus_id}\t9\t9\t{value}\n")
-            replicates = [{"replicate": "1_1", "multiplier": 0.123456, "genes_used": 250,
-                           "fraction_of_genes_within_2_fold": 0.8, "median_intron_to_exon_depth_ratio": 0.05,
-                           "flagged_for_too_few_genes": False}]
+            replicates = [{"replicate": "1_1", "multiplier": 0.123456, "fitted_to_formula_multiplier_ratio": 1.04,
+                           "genes_used": 250, "fraction_of_genes_within_2_fold": 0.8,
+                           "median_intron_to_exon_depth_ratio": 0.05, "flagged_for_too_few_genes": False,
+                           "flagged_for_fitted_to_formula_ratio": False}]
             if experiment == "E_heart":
-                replicates.append({"replicate": "2_1", "multiplier": None, "genes_used": 0,
-                                   "fraction_of_genes_within_2_fold": None, "median_intron_to_exon_depth_ratio": None,
-                                   "flagged_for_too_few_genes": True})
+                # A replicate whose check had no usable genes
+                replicates.append({"replicate": "2_1", "multiplier": 2.5, "fitted_to_formula_multiplier_ratio": None,
+                                   "genes_used": 0, "fraction_of_genes_within_2_fold": None,
+                                   "median_intron_to_exon_depth_ratio": None, "flagged_for_too_few_genes": True,
+                                   "flagged_for_fitted_to_formula_ratio": True})
             get_replicate_multipliers_json_path(self.results_dir, experiment).write_text(json.dumps(
                 {"experiment": experiment, "tissue_group": "", "flank_size": 200, "replicates": replicates}))
 
@@ -77,12 +80,14 @@ class TestCombineAndConcatenate(unittest.TestCase):
         self.assertEqual(experiments, ["E_brain", "E_heart", "E_liver"])
         self.assertEqual(data_path.name, DATA_FILE_NAME)
         row_index = pysam.TabixFile(str(data_path).replace(".tsv.gz", ".row_offsets.tsv.gz"))
-        self.assertEqual(tuple(row_index.header[:4]), (
+        self.assertEqual(tuple(row_index.header[:6]), (
             "##experiments=E_brain,E_heart,E_liver",
             "##experiment_tissue_groups=brain (postnatal)|heart (embryonic)|liver (postnatal)",
-            "##experiment_multipliers=0.1235|0.1235,|0.1235",
+            "##experiment_multipliers=0.1235|0.1235,2.5|0.1235",
+            "##experiment_fitted_to_formula_multiplier_ratios=1.04|1.04,|1.04",
+            "##experiment_median_intron_to_exon_depth_ratios=0.05|0.05,|0.05",
             "##flank_size_bp=200"))
-        self.assertEqual(row_index.header[4].split("\t"), [
+        self.assertEqual(row_index.header[6].split("\t"), [
             "#chrom", "start_0based", "end", "LocusId", "row_id", "row_byte_offset", "row_compressed_byte_length"])
 
         fields, row = self.read_row_of_locus(data_path, row_index, "1", 100, 101)

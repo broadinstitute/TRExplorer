@@ -68,6 +68,13 @@ export const TISSUE_EXPRESSION_TABLE_SETTINGS_BY_PART = {
         dataFilePathEnvironmentVariableName: 'ENCODE_TPM_TABLE_PATH',
         dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/tissue_expression_for_each_locus_page/2026_12_09/ENCODE_total_RNA_TPM_in_each_experiment_of_transcripts_spanning_each_catalog_locus.tsv.gz',
     },
+    // ENCODE total RNA-seq per-experiment read depth next to each locus, in TPM, from
+    // ../../data-prep/tissue_expression/combine_encode_total_rna_read_depth_of_all_experiments.py
+    encodeReadDepth: {
+        dataFileUrlEnvironmentVariableName: 'ENCODE_READ_DEPTH_TABLE_URL',
+        dataFilePathEnvironmentVariableName: 'ENCODE_READ_DEPTH_TABLE_PATH',
+        dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/tissue_expression_for_each_locus_page/2026_12_09/ENCODE_total_RNA_read_depth_TPM_in_each_experiment_for_each_catalog_locus.tsv.gz',
+    },
 }
 
 const DATA_FILE_SUFFIX = '.tsv.gz'

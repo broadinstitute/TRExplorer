@@ -7,7 +7,10 @@ reads, which is then marked). Files pooled over replicates are not used.
 Writes ENCODE_total_RNA_seq_tissue_files_manifest.tsv: one line per replicate, with the experiment, its tissue, life
 stage and tissue group (tissue name plus embryonic or postnatal), the replicate's donor, the portal's error-level
 quality warnings of the experiment, and for each file its accession, its address in ENCODE's public Amazon bucket, its
-size and its md5. All these files are open access.
+size and its md5. All these files are open access. The last columns come from the STAR quality metric of the
+replicate's genome alignments file (its accession is listed): the run type (single-ended or paired-ended), the number
+of uniquely mapped reads, and the mate read length (STAR's average input read length, halved for paired-end runs). Step
+6 uses them to turn the signal files, which are in reads per million uniquely mapped reads, into TPM.
 
 Usage:
     python3 select_encode_total_rna_seq_tissue_files.py
@@ -22,7 +25,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "columns_from_EncodeV4"))
 from download_encode4_source_files import query_encode_portal  # noqa: E402
 
-from transcripts_spanning_loci_utils import ENCODE_TOTAL_RNA_SOURCE, read_tissue_to_tissue_category_tsv  # noqa: E402
+from transcripts_spanning_loci_utils import ENCODE_TOTAL_RNA_SOURCE, format_number_for_tsv, \
+    read_tissue_to_tissue_category_tsv  # noqa: E402
 
 EXPERIMENT_FILTERS = [
     ("type", "Experiment"), ("assay_title", "total RNA-seq"), ("biosample_ontology.classification", "tissue"),
@@ -39,11 +43,14 @@ FILE_FILTERS = [
     ("status", "released"), ("assembly", "GRCh38"), ("genome_annotation", "V29"),
     ("output_type", "transcript quantifications"), ("output_type", "plus strand signal of unique reads"),
     ("output_type", "minus strand signal of unique reads"), ("output_type", "signal of unique reads"),
+    ("output_type", "alignments"),
 ]
 FILE_FIELDS = [
     "accession", "dataset", "output_type", "technical_replicates", "file_size", "md5sum", "cloud_metadata.url",
-    "analysis_step_version.analysis_step.name",
+    "analysis_step_version.analysis_step.name", "mapped_run_type", "quality_metrics.@type",
+    "quality_metrics.Uniquely mapped reads number", "quality_metrics.Average input read length",
 ]
+STAR_QUALITY_METRIC_TYPE = "StarQualityMetric"
 RSEM_STEP_NAME_PREFIX = "bulk-rna-seq-rsem-quantification-step"
 
 # The manifest's file kinds, by ENCODE output type
@@ -52,13 +59,28 @@ FILE_KIND_BY_OUTPUT_TYPE = {
     "plus strand signal of unique reads": "plus_strand_signal",
     "minus strand signal of unique reads": "minus_strand_signal",
     "signal of unique reads": "unstranded_signal",
+    "alignments": "alignments",
 }
 FILE_KINDS = ["tpm_table", "plus_strand_signal", "minus_strand_signal", "unstranded_signal"]
 
 MANIFEST_COLUMNS = [
     "experiment", "tissue", "life_stage", "tissue_group", "replicate", "donor", "experiment_quality_errors",
     "has_only_unstranded_signal",
-] + [f"{kind}_{field}" for kind in FILE_KINDS for field in ("accession", "url", "size", "md5")]
+] + [f"{kind}_{field}" for kind in FILE_KINDS for field in ("accession", "url", "size", "md5")] + [
+    "alignments_accession", "run_type", "uniquely_mapped_reads", "mate_read_length"]
+
+
+def get_star_numbers_of_alignments_file(alignments_file):
+    """Returns (run type, uniquely mapped reads, mate read length) of a genome alignments file, from its STAR quality
+    metric: the read length is STAR's average input read length, halved for a paired-end run, since STAR counts both
+    mates of a pair as one input read."""
+    [star_metric] = [q for q in alignments_file.get("quality_metrics", []) if STAR_QUALITY_METRIC_TYPE in q["@type"]]
+    run_type = alignments_file["mapped_run_type"]
+    if run_type not in ("single-ended", "paired-ended"):
+        raise ValueError(f"{alignments_file['accession']} has an unexpected run type: {run_type}")
+    input_read_length = star_metric["Average input read length"]
+    mate_read_length = input_read_length / 2 if run_type == "paired-ended" else input_read_length
+    return run_type, int(star_metric["Uniquely mapped reads number"]), mate_read_length
 
 
 def build_search_path(filters, fields):
@@ -129,6 +151,15 @@ def select_files_of_each_replicate(experiment, files):
         if not row["tpm_table_accession"] or not (stranded or row["unstranded_signal_accession"]):
             continue  # a replicate without its own files
         row["has_only_unstranded_signal"] = "" if stranded else "yes"
+        alignments_files = files_by_replicate_and_kind.get((replicate_name, "alignments"), [])
+        if len(alignments_files) != 1:
+            raise ValueError(f"{experiment['accession']} replicate {replicate_name} has {len(alignments_files)} "
+                             f"alignments files instead of 1")
+        run_type, uniquely_mapped_reads, mate_read_length = get_star_numbers_of_alignments_file(alignments_files[0])
+        row["alignments_accession"] = alignments_files[0]["accession"]
+        row["run_type"] = run_type
+        row["uniquely_mapped_reads"] = str(uniquely_mapped_reads)
+        row["mate_read_length"] = format_number_for_tsv(mate_read_length)
         rows.append(row)
     if not rows:
         raise ValueError(f"{experiment['accession']} has no replicate with a TPM table and a signal file")

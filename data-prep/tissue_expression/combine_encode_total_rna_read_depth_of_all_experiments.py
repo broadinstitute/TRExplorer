@@ -2,18 +2,19 @@
 compute_encode_total_rna_read_depth_for_one_experiment.py into the lookup service's read depth table.
 
 Subcommands:
-  combine-chromosome: for one chromosome, joins every experiment's {experiment}.{chrom}.TPM_equivalent_read_depth.tsv.gz
-      into one row per locus that has a value in at least one experiment: the LocusId, then each experiment's summed
-      TPM-equivalent depth in manifest experiment order (empty where it has none). Writes the rows as gzip members to
+  combine-chromosome: for one chromosome, joins every experiment's {experiment}.{chrom}.read_depth_TPM.tsv.gz into one
+      row per locus that has a value in at least one experiment: the LocusId, then each experiment's summed read depth
+      in TPM, in manifest experiment order (empty where it has none). Writes the rows as gzip members to
       {chrom}.read_depth_rows.gzip_members and their row index lines (byte offsets counted from the start of that file)
-      to {chrom}.read_depth_row_index.tsv. It also prints each experiment's replicate multipliers and fit, and lists
-      the flagged replicates.
+      to {chrom}.read_depth_row_index.tsv. It also prints each replicate's multiplier and how well it matches the
+      replicate's TPM table, and lists the flagged replicates.
   concatenate-chromosomes: joins the chromosomes' rows and row index lines into
-      ENCODE_total_RNA_TPM_equivalent_read_depth_in_each_experiment_for_each_catalog_locus.tsv.gz (a header gzip
-      member, then the rows) and its row index, .row_offsets.tsv.gz (+ .tbi). Each row index line is chrom (without
-      chr), start, end, LocusId, row id (the LocusId, which each data row starts with), and the row's byte offset and
-      length. The header lists the experiments, their tissue groups, each experiment's replicate multipliers (comma
-      separated, experiments separated by |) and the flank size.
+      ENCODE_total_RNA_read_depth_TPM_in_each_experiment_for_each_catalog_locus.tsv.gz (a header gzip member, then the
+      rows) and its row index, .row_offsets.tsv.gz (+ .tbi). Each row index line is chrom (without chr), start, end,
+      LocusId, row id (the LocusId, which each data row starts with), and the row's byte offset and length. The header
+      lists the experiments, their tissue groups, and per replicate (comma separated, experiments separated by |) the
+      multiplier, the fitted multiplier divided by it, and the median intron-to-exon depth ratio (empty where unknown),
+      then the flank size.
 
 --tissue-group limits both subcommands to the experiments of one tissue group, for a trial run.
 
@@ -38,7 +39,7 @@ from compute_encode_total_rna_read_depth_for_one_experiment import CHROMOSOMES, 
 from transcripts_spanning_loci_utils import format_number_for_tsv, read_manifest, round_to_4_significant_digits, \
     write_bgzipped_and_tabix_indexed_row_index, write_gzip_member
 
-DATA_FILE_NAME = "ENCODE_total_RNA_TPM_equivalent_read_depth_in_each_experiment_for_each_catalog_locus.tsv.gz"
+DATA_FILE_NAME = "ENCODE_total_RNA_read_depth_TPM_in_each_experiment_for_each_catalog_locus.tsv.gz"
 
 
 def get_combined_chromosome_paths(combined_dir, chrom):
@@ -61,30 +62,38 @@ def read_replicate_multipliers(experiment_results_dir, experiments):
             for e in experiments}
 
 
-def print_replicate_multiplier_fits(fits_by_experiment):
-    """Prints each experiment's replicate multipliers, fit and intron-to-exon depth ratio, then the flagged replicates
-    and the range of the experiments' median intron-to-exon ratios."""
+def print_replicate_multiplier_checks(fits_by_experiment):
+    """Prints each replicate's multiplier and its check against the replicate's TPM table, then the flagged replicates
+    and the range over the replicates of the fitted to formula multiplier ratio, the fraction of genes within 2-fold and
+    the median intron-to-exon depth ratio."""
     flagged = []
-    ratios = []
-    print("Experiment, tissue group, then per replicate: multiplier, genes used, fraction of genes within 2-fold, "
-          "median intron-to-exon depth ratio")
+    values_by_name = {"fitted_to_formula_multiplier_ratio": [], "fraction_of_genes_within_2_fold": [],
+                      "median_intron_to_exon_depth_ratio": []}
+    print("Experiment, tissue group, then per replicate: multiplier, fitted / formula multiplier, genes used, fraction "
+          "of genes within 2-fold of the TPM table, median intron-to-exon depth ratio")
     for experiment, fits in fits_by_experiment.items():
         print(f"  {experiment} ({fits['tissue_group']})")
         for r in fits["replicates"]:
-            print(f"    {r['replicate']}: {r['multiplier']}, {r['genes_used']}, {r['fraction_of_genes_within_2_fold']}, "
-                  f"{r['median_intron_to_exon_depth_ratio']}")
-            if r["flagged_for_too_few_genes"]:
-                flagged.append(f"{experiment} {r['replicate']} ({r['genes_used']} genes)")
-            if r["median_intron_to_exon_depth_ratio"] is not None:
-                ratios.append(r["median_intron_to_exon_depth_ratio"])
-    print(f"{len(flagged)} flagged replicate(s), with too few genes for the multiplier: {', '.join(flagged) or 'none'}")
-    if ratios:
-        print(f"Median intron-to-exon depth ratio of the replicates: lowest {min(ratios):.3g}, median "
-              f"{statistics.median(ratios):.3g}, highest {max(ratios):.3g}")
+            print(f"    {r['replicate']}: {r['multiplier']}, {r['fitted_to_formula_multiplier_ratio']}, {r['genes_used']}, "
+                  f"{r['fraction_of_genes_within_2_fold']}, {r['median_intron_to_exon_depth_ratio']}")
+            reasons = [reason for reason, flag in [
+                (f"{r['genes_used']} genes", r["flagged_for_too_few_genes"]),
+                (f"fitted / formula multiplier {r['fitted_to_formula_multiplier_ratio']}",
+                 r["flagged_for_fitted_to_formula_ratio"])] if flag]
+            if reasons:
+                flagged.append(f"{experiment} {r['replicate']} ({'; '.join(reasons)})")
+            for name, values in values_by_name.items():
+                if r[name] is not None:
+                    values.append(r[name])
+    print(f"{len(flagged)} flagged replicate(s): {', '.join(flagged) or 'none'}")
+    for name, values in values_by_name.items():
+        if values:
+            print(f"{name} of the replicates: lowest {min(values):.3g}, median {statistics.median(values):.3g}, "
+                  f"highest {max(values):.3g}")
 
 
 def combine_chromosome(chrom, experiments, experiment_results_dir, output_dir):
-    """Joins the experiments' summed TPM-equivalent depths of one chromosome's loci (see the module docstring).
+    """Joins the experiments' summed read depth in TPM of one chromosome's loci (see the module docstring).
 
     The experiments' tables are read line by line in step, so memory doesn't grow with the number of experiments.
 
@@ -93,7 +102,7 @@ def combine_chromosome(chrom, experiments, experiment_results_dir, output_dir):
     """
     rows_path, row_index_path = get_combined_chromosome_paths(output_dir, chrom)
     rows_path.parent.mkdir(parents=True, exist_ok=True)
-    summed_column = READ_DEPTH_TSV_COLUMNS.index("summed_TPM_equivalent_read_depth")
+    summed_column = READ_DEPTH_TSV_COLUMNS.index("summed_read_depth_TPM")
     row_count = 0
     row_byte_offset = 0
     with contextlib.ExitStack() as exit_stack:
@@ -147,13 +156,19 @@ def concatenate_chromosomes(experiments, tissue_group_of_experiment, fits_by_exp
                     row_index_lines.append("\t".join(fields))
             row_byte_offset += rows_path.stat().st_size
 
-    multipliers_of_each_experiment = [
-        ",".join("" if r["multiplier"] is None else format_number_for_tsv(round_to_4_significant_digits(r["multiplier"]))
-                 for r in fits_by_experiment[e]["replicates"]) for e in experiments]
+    def format_replicate_values(name):
+        """Returns one header value: each experiment's replicate values of name, separated by commas, experiments
+        separated by |, rounded to 4 significant digits and empty where unknown."""
+        return "|".join(",".join(
+            "" if r[name] is None else format_number_for_tsv(round_to_4_significant_digits(r[name]))
+            for r in fits_by_experiment[e]["replicates"]) for e in experiments)
+
     write_bgzipped_and_tabix_indexed_row_index(row_index_lines, [
         f"##experiments={','.join(experiments)}",
         f"##experiment_tissue_groups={'|'.join(tissue_group_of_experiment[e] for e in experiments)}",
-        f"##experiment_multipliers={'|'.join(multipliers_of_each_experiment)}",
+        f"##experiment_multipliers={format_replicate_values('multiplier')}",
+        f"##experiment_fitted_to_formula_multiplier_ratios={format_replicate_values('fitted_to_formula_multiplier_ratio')}",
+        f"##experiment_median_intron_to_exon_depth_ratios={format_replicate_values('median_intron_to_exon_depth_ratio')}",
         f"##flank_size_bp={flank_sizes.pop()}",
         "#chrom\tstart_0based\tend\tLocusId\trow_id\trow_byte_offset\trow_compressed_byte_length",
     ], Path(str(data_path).replace(".tsv.gz", ".row_offsets.tsv.gz")))
@@ -180,7 +195,7 @@ def main():
 
     experiments, tissue_group_of_experiment = get_experiments_and_tissue_groups(args.manifest_tsv, args.tissue_group)
     fits_by_experiment = read_replicate_multipliers(args.experiment_results_dir, experiments)
-    print_replicate_multiplier_fits(fits_by_experiment)
+    print_replicate_multiplier_checks(fits_by_experiment)
     if args.command == "combine-chromosome":
         row_count = combine_chromosome(args.chromosome, experiments, args.experiment_results_dir, args.output_dir)
         print(f"Wrote {row_count:,} rows of {len(experiments)} experiments for {args.chromosome} to {args.output_dir}")

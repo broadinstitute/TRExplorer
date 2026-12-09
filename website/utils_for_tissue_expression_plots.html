@@ -1,8 +1,8 @@
 <script>
     // The locus page's Tissue Expression section. One request to the lookup service's tissue_expression source (see
     // services/hprc256-locus-lookup-service/README.md) gets every part of the section: the GTEx v10 part (gtexTpm), drawn
-    // as one violin per tissue like the GTEx portal's gene expression plot, and the ENCODE total RNA-seq part (encodeTpm),
-    // drawn as a dot per experiment, pooled by tissue category.
+    // as one violin per tissue like the GTEx portal's gene expression plot, and the ENCODE total RNA-seq TPM and read
+    // depth parts (encodeTpm, encodeReadDepth), each drawn as a dot per experiment, pooled by tissue category.
 
     // The GTEx v10 tissues by their id in the lookup service's files (eg. Brain_Cortex), each {tissue, display_name,
     // category, color}, where color is the GTEx portal's color for the tissue. From
@@ -28,7 +28,8 @@
     // The TPM values labeled on the y axis of the log scale view
     const LOG_SCALE_TPM_TICK_VALUES = [0, 1, 10, 100, 1000, 10000, 100000, 1000000]
 
-    // Fetches the tissue expression answer of a locus from the lookup service: {locusId, gtexTpm, encodeTpm, errors},
+    // Fetches the tissue expression answer of a locus from the lookup service: {locusId, gtexTpm, encodeTpm,
+    // encodeReadDepth, errors},
     // where each part is {found: true, headerValues, rowIndexColumns, row}, {found: false} when its table has no row for
     // the locus, or {error}, and is absent when the service doesn't have its table. Rejects when the service doesn't answer
     // with HTTP 200.
@@ -87,42 +88,64 @@
     // " (embryonic)", eg. "vagina" for "vagina (postnatal)"
     const formatEncodeTissueGroupName = (tissueGroup) => tissueGroup.replace(/ \(postnatal\)$/, '')
 
-    // Parses the encodeTpm part of a found locus into {geneNames, upstreamExtensionBp, positions}: one position per tissue category that has
-    // experiments, in the fixed category order, then one per tissue group that feeds no search page column (including a
-    // group missing from tissue_to_tissue_category.tsv), alphabetically. Each position is {name, color, experiments,
-    // sortedTpmValues}, and each experiment {experimentId, tissueGroup, isEmbryonic, donors, tpm}.
-    const parseEncodeTpmPartOfTissueExpressionAnswer = (encodeTpm) => {
-        const experimentIds = encodeTpm.headerValues.experiments.split(',')
-        const tissueGroups = encodeTpm.headerValues.experiment_tissue_groups.split('|')
-        const donorLists = encodeTpm.headerValues.experiment_donors.split('|')
-        const [, geneNames, ...tpmValues] = encodeTpm.row
-        if (tpmValues.length !== experimentIds.length || tissueGroups.length !== experimentIds.length || donorLists.length !== experimentIds.length) {
-            throw new Error(`The row has ${tpmValues.length} experiment columns, but the header names ${experimentIds.length} experiments, ${tissueGroups.length} tissue groups and ${donorLists.length} donor lists`)
+    // The experiments of an ENCODE part of the answer (encodeTpm or encodeReadDepth), from its header's experiments and
+    // experiment_tissue_groups (and experiment_donors, where the header has it) and its row's values, one per experiment
+    // after the row's first numberOfLeadingColumns columns. Each experiment is {experimentId, tissueGroup, isEmbryonic,
+    // donors, tpm}. An experiment whose value is empty is left out.
+    const parseEncodeExperiments = (part, numberOfLeadingColumns) => {
+        const experimentIds = part.headerValues.experiments.split(',')
+        const tissueGroups = part.headerValues.experiment_tissue_groups.split('|')
+        const donorLists = part.headerValues.experiment_donors?.split('|')
+        const values = part.row.slice(numberOfLeadingColumns)
+        if (values.length !== experimentIds.length || tissueGroups.length !== experimentIds.length
+                || (donorLists && donorLists.length !== experimentIds.length)) {
+            throw new Error(`The row has ${values.length} experiment columns, but the header names ${experimentIds.length} experiments, ${tissueGroups.length} tissue groups${donorLists ? ` and ${donorLists.length} donor lists` : ''}`)
         }
-        const experiments = experimentIds.map((experimentId, i) => ({
+        return experimentIds.map((experimentId, i) => ({
             experimentId,
             tissueGroup: tissueGroups[i],
             isEmbryonic: tissueGroups[i].endsWith('(embryonic)'),
-            donors: donorLists[i].split(',').filter(Boolean),
-            tpm: Number(tpmValues[i]),
-        }))
+            donors: donorLists ? donorLists[i].split(',').filter(Boolean) : [],
+            tpm: values[i] === '' ? null : Number(values[i]),
+        })).filter(experiment => experiment.tpm != null)
+    }
+
+    // The positions of an ENCODE plot for its experiments (see parseEncodeExperiments): one per tissue category that has
+    // experiments, in the fixed category order, then one per tissue group that feeds no search page column (including a
+    // group missing from tissue_to_tissue_category.tsv), alphabetically. Each position is {name, color, experiments,
+    // sortedTpmValues}.
+    const groupEncodeExperimentsIntoPlotPositions = (experiments) => {
         const getCategory = (experiment) => ENCODE_TOTAL_RNA_TISSUE_CATEGORY_BY_TISSUE_GROUP[experiment.tissueGroup] || ''
         const tissueGroupsWithoutCategory = [...new Set(experiments.filter(e => !getCategory(e)).map(e => e.tissueGroup))].sort((a, b) => a.localeCompare(b))
-        return {
-            geneNames: geneNames.split(','),
-            upstreamExtensionBp: Number(encodeTpm.headerValues.transcript_region_upstream_extension_bp),
-            positions: [
-                ...TISSUE_CATEGORIES_WITH_COLORS.map(category => ({
-                    name: category.name, color: category.color, experiments: experiments.filter(e => getCategory(e) === category.name)})),
-                ...tissueGroupsWithoutCategory.map(tissueGroup => ({
-                    name: formatEncodeTissueGroupName(tissueGroup), color: ENCODE_TISSUE_GROUP_WITHOUT_CATEGORY_COLOR,
-                    experiments: experiments.filter(e => !getCategory(e) && e.tissueGroup === tissueGroup)})),
-            ].filter(position => position.experiments.length > 0).map(position => ({
-                ...position,
-                sortedTpmValues: position.experiments.map(e => e.tpm).sort((a, b) => a - b),
-            })),
-        }
+        return [
+            ...TISSUE_CATEGORIES_WITH_COLORS.map(category => ({
+                name: category.name, color: category.color, experiments: experiments.filter(e => getCategory(e) === category.name)})),
+            ...tissueGroupsWithoutCategory.map(tissueGroup => ({
+                name: formatEncodeTissueGroupName(tissueGroup), color: ENCODE_TISSUE_GROUP_WITHOUT_CATEGORY_COLOR,
+                experiments: experiments.filter(e => !getCategory(e) && e.tissueGroup === tissueGroup)})),
+        ].filter(position => position.experiments.length > 0).map(position => ({
+            ...position,
+            sortedTpmValues: position.experiments.map(e => e.tpm).sort((a, b) => a - b),
+        }))
     }
+
+    // Parses the encodeTpm part of a found locus into {geneNames, upstreamExtensionBp, drawsExpressionCutoff, positions} (see
+    // groupEncodeExperimentsIntoPlotPositions). Its row is the transcript set id, the gene names, then a TPM per experiment.
+    const parseEncodeTpmPartOfTissueExpressionAnswer = (encodeTpm) => ({
+        geneNames: encodeTpm.row[1].split(','),
+        upstreamExtensionBp: Number(encodeTpm.headerValues.transcript_region_upstream_extension_bp),
+        drawsExpressionCutoff: true,
+        positions: groupEncodeExperimentsIntoPlotPositions(parseEncodeExperiments(encodeTpm, 2)),
+    })
+
+    // Parses the encodeReadDepth part of a found locus into {flankSizeBp, drawsExpressionCutoff, positions} (see
+    // groupEncodeExperimentsIntoPlotPositions). Its row is the LocusId, then the read depth in TPM per experiment.
+    const parseEncodeReadDepthPartOfTissueExpressionAnswer = (encodeReadDepth) => ({
+        flankSizeBp: Number(encodeReadDepth.headerValues.flank_size_bp),
+        // The search page's expression cutoff applies to the transcripts' TPM, not to read depth
+        drawsExpressionCutoff: false,
+        positions: groupEncodeExperimentsIntoPlotPositions(parseEncodeExperiments(encodeReadDepth, 1)),
+    })
 
     // The violin of ascending values, as the precomputed form that the violin chart type of the
     // @sgratzl/chartjs-chart-boxplot add-on draws: a Gaussian kernel density estimate at 101 points from the smallest to
@@ -260,7 +283,7 @@
         })
     }
 
-    // The y axis of both plots: TPM from 0, or log10(TPM + 1) with its ticks labeled in TPM in the log scale view, where
+    // The y axis of all the plots: TPM from 0, or log10(TPM + 1) with its ticks labeled in TPM in the log scale view, where
     // transform is the function that turns TPM into the plotted value
     const buildTpmAxisOptions = (useLogScale, transform) => ({
         min: 0,
@@ -278,14 +301,15 @@
     // in a fixed pseudo-random order so that dots of similar values overlap less
     const computeDotOffsetWithinPosition = (k, n) => n === 1 ? 0 : ((k * 0.6180339887) % 1 - 0.5) * 0.5
 
-    // Draws the ENCODE plot (see parseEncodeTpmPartOfTissueExpressionAnswer) on a canvas, replacing any chart there: a
-    // dot per experiment in its category's color (hollow for an embryonic tissue group), and over the dots of a category
-    // with at least MIN_EXPERIMENTS_FOR_AN_ENCODE_VIOLIN experiments a violin with a box over the middle half and a line
-    // at the median. The log scale view is that of the GTEx plot (see drawGtexTpmViolinPlot).
-    const drawEncodeTpmPlot = (canvas, encodeTpmData, useLogScale) => {
+    // Draws an ENCODE plot (the TPM or the read depth one, see parseEncodeTpmPartOfTissueExpressionAnswer and
+    // parseEncodeReadDepthPartOfTissueExpressionAnswer) on a canvas, replacing any chart there: a dot per experiment in
+    // its category's color (hollow for an embryonic tissue group), and over the dots of a category with at least
+    // MIN_EXPERIMENTS_FOR_AN_ENCODE_VIOLIN experiments a violin with a box over the middle half and a line at the median.
+    // The log scale view is that of the GTEx plot (see drawGtexTpmViolinPlot).
+    const drawEncodeExperimentsPlot = (canvas, encodeData, useLogScale) => {
         destroyExistingChart(canvas)
         const transform = useLogScale ? (tpm) => Math.log10(tpm + 1) : (tpm) => tpm
-        const {positions} = encodeTpmData
+        const {positions, drawsExpressionCutoff} = encodeData
         const hasViolin = (position) => position.experiments.length >= MIN_EXPERIMENTS_FOR_AN_ENCODE_VIOLIN
         const dots = positions.flatMap((position, positionIndex) => position.experiments.map((experiment, k) => ({
             x: positionIndex + computeDotOffsetWithinPosition(k, position.experiments.length),
@@ -326,7 +350,8 @@
                 interaction: {mode: 'nearest', intersect: true},
                 plugins: {
                     legend: {display: false},
-                    dashedCutoffLine: {value: transform(MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED), label: `${MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED} TPM`},
+                    ...(drawsExpressionCutoff ? {dashedCutoffLine: {
+                        value: transform(MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED), label: `${MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED} TPM`}} : {}),
                     tooltip: {
                         // A dot's experiment, or a category's summary from its box (the violin, drawn without a median
                         // so the add-on draws no median marker, has no position for the tooltip to find)
@@ -342,7 +367,7 @@
                                 if (item.dataset.label === 'experiments') {
                                     const {experiment} = item.raw
                                     return [`${formatTpm(experiment.tpm)} TPM`, `Experiment: ${experiment.experimentId}`,
-                                            `Donors: ${experiment.donors.join(', ') || 'unknown'}`]
+                                            ...(experiment.donors.length ? [`Donors: ${experiment.donors.join(', ')}`] : [])]
                                 }
                                 const position = positions[item.dataIndex]
                                 const values = position.sortedTpmValues
@@ -361,14 +386,15 @@
                     y: buildTpmAxisOptions(useLogScale, transform),
                 },
             },
-            plugins: [DASHED_CUTOFF_LINE_PLUGIN],
+            plugins: drawsExpressionCutoff ? [DASHED_CUTOFF_LINE_PLUGIN] : [],
         })
     }
 
     // A subsection of the Tissue Expression section for one part of the answer, as {html, drawPlot}. When the part's read
     // failed, its table has no row for the locus, or it can't be parsed, the html holds a message under the title and
-    // drawPlot is null. Otherwise the html holds the genes counted, a log scale checkbox, the plot's canvas and the
-    // caption, and drawPlot draws the plot once the html is on the page and redraws it when the checkbox changes.
+    // drawPlot is null. Otherwise the html holds the genes counted (when the parsed part has geneNames), a log scale
+    // checkbox, the plot's canvas and the caption, and drawPlot draws the plot once the html is on the page and redraws it
+    // when the checkbox changes.
     const buildTissueExpressionSubsection = (part, {title, idPrefix, notFoundMessage, parse, draw, plotHeightPx, buildCaptionHtml}) => {
         const heading = `<h4>${title}</h4>`
         if (part.error) {
@@ -389,7 +415,7 @@
         return {
             html: `${heading}
                 <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 20px;">
-                    <div>Expression of all transcripts that overlap this locus in the gene(s): <b>${escapeHtmlText(data.geneNames.join(', '))}</b></div>
+                    <div>${data.geneNames ? `Expression of all transcripts that overlap this locus in the gene(s): <b>${escapeHtmlText(data.geneNames.join(', '))}</b>` : ''}</div>
                     <label style="white-space: nowrap;"><input type="checkbox" id="${checkboxId}"> Log scale</label>
                 </div>
                 <div style="position: relative; height: ${plotHeightPx}px; margin-top: 10px;"><canvas id="${canvasId}"></canvas></div>
@@ -402,12 +428,13 @@
         }
     }
 
-    // The caption's sentences about the dashed line and the log scale, shared by both plots, for dots that are samples or
+    // The caption's sentences about the dashed line and the log scale, shared by all the plots, for dots that are samples or
     // experiments
+    const buildLogScaleCaptionHtml = (dotUnitPlural) => `The log scale plots log10(TPM + 1), so that ${dotUnitPlural}
+        with 0 TPM are still shown.`
     const buildCutoffAndLogScaleCaptionHtml = (dotUnitPlural) => `The dashed line marks the
         ${MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED} TPM threshold used to decide whether the locus is “expressed” or “not
-        expressed” in a given tissue within the search page results table columns. The log scale plots log10(TPM + 1), so
-        that ${dotUnitPlural} with 0 TPM are still shown.`
+        expressed” in a given tissue within the search page results table columns. ${buildLogScaleCaptionHtml(dotUnitPlural)}`
 
     const buildGtexTpmSubsection = (gtexTpm) => buildTissueExpressionSubsection(gtexTpm, {
         title: 'GTEx v10 poly-A pulldown RNA-seq',
@@ -417,7 +444,7 @@
         draw: drawGtexTpmViolinPlot,
         plotHeightPx: 560,
         buildCaptionHtml: ({pextGeneName, upstreamExtensionBp}) => `
-            GTEx v10 tissue expression (TPM: transcripts per million) combined across all transcripts (GENCODE v39) that
+            This plot shows GTEx v10 tissue expression (TPM: transcripts per million) combined across all transcripts (GENCODE v39) that
             overlap this locus, including promoter regions (up to ${upstreamExtensionBp.toLocaleString()} bp upstream of
             transcription start sites). Each dot represents a single sample. The box plot line represents the median, while
             the box spans the 25th to the 75th percentile. Outlier dots mark samples more than 1.5 box lengths beyond the
@@ -432,10 +459,10 @@
         idPrefix: 'encode-tpm',
         notFoundMessage: "No ENCODE values: this locus is in no GENCODE v29 transcript, nor within 1,000 bp upstream of a transcript's start.",
         parse: parseEncodeTpmPartOfTissueExpressionAnswer,
-        draw: drawEncodeTpmPlot,
+        draw: drawEncodeExperimentsPlot,
         plotHeightPx: 600,
         buildCaptionHtml: ({upstreamExtensionBp}) => `
-            ENCODE total RNA-seq tissue expression (TPM: transcripts per million) combined across all transcripts (GENCODE
+            This plot shows ENCODE total RNA-seq tissue expression (TPM: transcripts per million) combined across all transcripts (GENCODE
             v29, which can differ from GTEx's) that overlap this locus, including promoter regions (up to
             ${upstreamExtensionBp.toLocaleString()} bp upstream of transcription start sites). Each dot represents a single
             experiment (the mean of its replicates), hollow for embryonic tissues. A tissue category with at least
@@ -445,6 +472,31 @@
             highest of its tissues' medians, so it can sit above the middle of the violin. ENCODE total RNA TPM values run
             lower than GTEx's for the same gene, since total RNA libraries spend much of their TPM on a few abundant
             non-coding RNAs. ${buildCutoffAndLogScaleCaptionHtml('experiments')}`,
+    })
+
+    // A row whose experiments all have no value is shown like a locus with no row
+    const buildEncodeReadDepthSubsection = (encodeReadDepth) => buildTissueExpressionSubsection(
+        encodeReadDepth.found && encodeReadDepth.row.slice(1).every(value => value === '') ? {found: false} : encodeReadDepth, {
+        title: 'ENCODE total RNA-seq read depth',
+        idPrefix: 'encode-read-depth',
+        notFoundMessage: 'No ENCODE read depth values for this locus.',
+        parse: parseEncodeReadDepthPartOfTissueExpressionAnswer,
+        draw: drawEncodeExperimentsPlot,
+        plotHeightPx: 600,
+        buildCaptionHtml: ({flankSizeBp}) => `
+            This plot shows ENCODE total RNA-seq read depth next to this locus, the larger of the mean read depths over the
+            ${flankSizeBp.toLocaleString()} bp on each side of the locus, with the bases of exons removed from the sides of
+            a locus outside exons. It is expressed in TPM (transcripts per million) as if the sides were a transcript,
+            from each replicate's number of uniquely mapped reads and the normalization of its own TPM table, and averaged
+            over the experiment's replicates. Each
+            dot represents a single experiment, hollow for embryonic tissues, and a tissue category with at least
+            ${MIN_EXPERIMENTS_FOR_AN_ENCODE_VIOLIN} experiments also gets a violin, whose box plot line represents the
+            median, while the box spans the 25th to the 75th percentile of its experiments. Tissues that are not in any
+            search page category follow the categories, in gray. Since this measures RNA right next to the locus rather than
+            in annotated transcripts, it is the only plot for a locus outside transcripts. But read depth in introns and elsewhere outside exons is far below
+            the expression of the gene it lies in (a median of about 6% of the gene's exon read depth, from under 1% to
+            16% depending on the experiment), so it should not be compared with the TPM plots above.
+            ${buildLogScaleCaptionHtml('experiments')}`,
     })
 
     // Fills the Tissue Expression section for a locus: a loading line, then, when the lookup service answers, each part
@@ -475,6 +527,7 @@
         const subsections = [
             answer.gtexTpm && buildGtexTpmSubsection(answer.gtexTpm),
             answer.encodeTpm && buildEncodeTpmSubsection(answer.encodeTpm),
+            answer.encodeReadDepth && buildEncodeReadDepthSubsection(answer.encodeReadDepth),
         ].filter(Boolean)
         renderLocusPageSection(sectionSelector, sectionTitle, subsections.map(subsection => subsection.html))
         subsections.forEach(subsection => subsection.drawPlot && subsection.drawPlot())

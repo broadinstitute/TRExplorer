@@ -1,6 +1,5 @@
 """Step 6 of the tissue expression pipeline (see README.md): the read depth next to every catalog locus in one ENCODE
-total RNA-seq experiment, as a TPM-equivalent. Run by run_encode_total_rna_read_depth_on_modal.py, one call per
-experiment.
+total RNA-seq experiment, in TPM. Run by run_encode_total_rna_read_depth_on_modal.py, one call per experiment.
 
 Each replicate's signal files (plus and minus strand bigWigs, or one unstranded bigWig) and TPM table are downloaded from
 the addresses in step 4's manifest and checked against their md5.
@@ -13,26 +12,34 @@ overlaps an exon, even partly, keeps its sides whole. A side with no bases left 
 either side, or on a chromosome missing from the signal files, gets no value. Strands are added before the larger side
 is taken; each strand's own value is computed the same way from that strand alone.
 
-Each replicate's depth is converted to a TPM-equivalent by multiplying it by that replicate's multiplier: over the
-protein-coding genes with exactly one transcript in GENCODE v29 (ENCODE's gene model) and at least 1,000 exonic bases,
-whose transcript has a TPM of at least 1 in the replicate's own TPM table and a mean summed depth above 0 over its exons,
-the median of TPM / mean exon depth. A replicate with fewer than 200 such genes is flagged. The experiment's value is
-the mean of its replicates' TPM-equivalents, ignoring a replicate with no value. A replicate with only an unstranded
-signal file uses it as the summed depth and has no per-strand values.
+Each replicate's depth is converted to TPM by multiplying it by that replicate's multiplier. The signal files are in
+reads per million uniquely mapped reads, so a depth d is d * U / 1e6 reads covering a base, and a transcript whose
+bases are covered that deeply has that times 1e6 / (L * S) TPM, where U is the replicate's number of uniquely mapped
+reads, L its mate read length (both from step 4's manifest) and S the sum over the transcripts of the replicate's own
+RSEM table of expected_count / effective_length (rows with an effective length above 0). The multiplier is therefore
+U / (L * S).
+
+As a check, over the protein-coding genes with exactly one transcript in GENCODE v29 (ENCODE's gene model) and at least
+1,000 exonic bases, whose transcript has a TPM of at least 1 in the replicate's table and a mean summed depth above 0
+over its exons, the median of TPM / mean exon depth is the fitted multiplier. A replicate is flagged when fewer than
+200 genes are used, or when the fitted multiplier divided by the formula multiplier is outside 0.7 to 1.4. The
+experiment's value is the mean of its replicates' TPM values, ignoring a replicate with no value. A replicate with only
+an unstranded signal file uses it as the summed depth and has no per-strand values.
 
 Memory stays bounded: each chromosome is read in windows of --window-size bp (plus the flanks of the loci that start in
 the window), never a whole chromosome at once.
 
 Outputs, in --output-dir:
-  {experiment}.{chrom}.TPM_equivalent_read_depth.tsv.gz for every chromosome in CHROMOSOMES: LocusId and the plus
-      strand, minus strand and summed TPM-equivalent depth of every catalog locus on the chromosome, in catalog order
-      (rounded to 4 significant digits, with at most 4 decimal places; empty where there is no value).
-  {experiment}.replicate_multipliers.json: each replicate's multiplier, the number of genes it is the median of, the
-      fraction of those genes whose converted exon depth is within 2-fold of their TPM, the median over those genes with
-      introns of intron depth / exon depth, and whether the replicate is flagged.
-  {experiment}.{plus_strand,minus_strand}.TPM_equivalent_read_depth_in_{bin size}bp_bins.bigWig (or one .unstranded.
-      file when a replicate has only an unstranded signal file): the replicate-averaged TPM-equivalent depth along the
-      genome, in --bin-size-of-saved-depth bp bins, for later IGV tracks. Bins with no depth are left out.
+  {experiment}.{chrom}.read_depth_TPM.tsv.gz for every chromosome in CHROMOSOMES: LocusId and the plus strand, minus
+      strand and summed read depth in TPM of every catalog locus on the chromosome, in catalog order (rounded to 4
+      significant digits, with at most 4 decimal places; empty where there is no value).
+  {experiment}.replicate_multipliers.json: for each replicate, the multiplier and the numbers behind it, then the
+      check: the fitted multiplier and its ratio to the formula multiplier, the number of genes used, the fraction of
+      those genes whose exon depth converted with the formula multiplier is within 2-fold of their TPM in the table, the
+      median over those genes with introns of intron depth / exon depth, and the two flags.
+  {experiment}.{plus_strand,minus_strand}.read_depth_TPM_in_{bin size}bp_bins.bigWig (or one .unstranded. file when a
+      replicate has only an unstranded signal file): the replicate-averaged read depth in TPM along the genome, in
+      --bin-size-of-saved-depth bp bins, for later IGV tracks. Bins with no depth are left out.
 
 Usage:
     python3 compute_encode_total_rna_read_depth_for_one_experiment.py --experiment ENCSR000AEU \\
@@ -57,17 +64,19 @@ from transcripts_spanning_loci_utils import download_and_check_md5, format_numbe
 
 CHROMOSOMES = [f"chr{c}" for c in list(range(1, 23)) + ["X", "Y", "M"]]
 
-MIN_EXONIC_BASES_OF_GENES_USED_FOR_MULTIPLIER = 1000
-MIN_TPM_OF_GENES_USED_FOR_MULTIPLIER = 1
-MIN_GENES_USED_FOR_MULTIPLIER = 200
+# The check of the formula multiplier against the replicate's TPM table
+MIN_EXONIC_BASES_OF_GENES_USED_FOR_MULTIPLIER_CHECK = 1000
+MIN_TPM_OF_GENES_USED_FOR_MULTIPLIER_CHECK = 1
+MIN_GENES_USED_FOR_MULTIPLIER_CHECK = 200
+FITTED_TO_FORMULA_MULTIPLIER_RATIO_RANGE = (0.7, 1.4)
 
-READ_DEPTH_TSV_COLUMNS = ["LocusId", "plus_strand_TPM_equivalent_read_depth", "minus_strand_TPM_equivalent_read_depth",
-                          "summed_TPM_equivalent_read_depth"]
+READ_DEPTH_TSV_COLUMNS = ["LocusId", "plus_strand_read_depth_TPM", "minus_strand_read_depth_TPM",
+                          "summed_read_depth_TPM"]
 
 
 def get_read_depth_tsv_path(output_dir, experiment, chrom):
     """Returns the path of an experiment's per-chromosome locus table."""
-    return Path(output_dir) / f"{experiment}.{chrom}.TPM_equivalent_read_depth.tsv.gz"
+    return Path(output_dir) / f"{experiment}.{chrom}.read_depth_TPM.tsv.gz"
 
 
 def get_replicate_multipliers_json_path(output_dir, experiment):
@@ -79,7 +88,7 @@ def get_saved_depth_bigwig_paths(output_dir, experiment, every_replicate_is_stra
     """Returns {strand name: path} of an experiment's binned depth bigWigs: plus_strand and minus_strand when every
     replicate has stranded signal files, else one unstranded file of the summed depth."""
     strands = ["plus_strand", "minus_strand"] if every_replicate_is_stranded else ["unstranded"]
-    return {strand: Path(output_dir) / f"{experiment}.{strand}.TPM_equivalent_read_depth_in_{bin_size}bp_bins.bigWig"
+    return {strand: Path(output_dir) / f"{experiment}.{strand}.read_depth_TPM_in_{bin_size}bp_bins.bigWig"
             for strand in strands}
 
 
@@ -186,9 +195,9 @@ def average_ignoring_missing(arrays):
     return np.where(counts > 0, np.nansum(stacked, axis=0) / np.maximum(counts, 1), np.nan)
 
 
-def select_genes_for_multiplier_fit(transcripts):
-    """Returns the transcripts of the genes that the multiplier is fitted on: genes with exactly one transcript, which is
-    protein coding and has at least MIN_EXONIC_BASES_OF_GENES_USED_FOR_MULTIPLIER exonic bases.
+def select_genes_for_multiplier_check(transcripts):
+    """Returns the transcripts of the genes that the multiplier is checked on: genes with exactly one transcript, which
+    is protein coding and has at least MIN_EXONIC_BASES_OF_GENES_USED_FOR_MULTIPLIER_CHECK exonic bases.
 
     Args:
         transcripts (list): from parse_gencode_gtf_transcripts.
@@ -196,7 +205,7 @@ def select_genes_for_multiplier_fit(transcripts):
     transcript_count_by_gene = collections.Counter(t["gene_id"] for t in transcripts)
     return [t for t in transcripts if transcript_count_by_gene[t["gene_id"]] == 1
             and t["transcript_type"] == "protein_coding"
-            and sum(end - start for start, end in t["exons"]) >= MIN_EXONIC_BASES_OF_GENES_USED_FOR_MULTIPLIER]
+            and sum(end - start for start, end in t["exons"]) >= MIN_EXONIC_BASES_OF_GENES_USED_FOR_MULTIPLIER_CHECK]
 
 
 def compute_exon_and_intron_mean_depth_of_genes(signal_files, genes):
@@ -205,7 +214,7 @@ def compute_exon_and_intron_mean_depth_of_genes(signal_files, genes):
 
     Args:
         signal_files (list): the opened bigWigs of one replicate (plus and minus, or unstranded).
-        genes (list): transcripts from select_genes_for_multiplier_fit.
+        genes (list): transcripts from select_genes_for_multiplier_check.
     """
     exon_mean_depths = np.full(len(genes), np.nan)
     intron_mean_depths = np.full(len(genes), np.nan)
@@ -223,33 +232,48 @@ def compute_exon_and_intron_mean_depth_of_genes(signal_files, genes):
     return exon_mean_depths, intron_mean_depths
 
 
-def fit_depth_to_tpm_multiplier(tpm_values, exon_mean_depths, intron_mean_depths):
-    """Fits the multiplier that converts a replicate's depth to a TPM-equivalent.
+def compute_read_depth_to_tpm_multiplier(uniquely_mapped_reads, mate_read_length,
+                                         sum_of_expected_count_per_effective_length):
+    """Returns the multiplier that turns a replicate's signal (reads per million uniquely mapped reads) into TPM:
+    uniquely_mapped_reads / (mate_read_length * sum_of_expected_count_per_effective_length). See the module docstring.
+    """
+    return uniquely_mapped_reads / (mate_read_length * sum_of_expected_count_per_effective_length)
+
+
+def check_multiplier_against_tpm_table(multiplier, tpm_values, exon_mean_depths, intron_mean_depths):
+    """Checks a replicate's formula multiplier against its TPM table, on the genes of select_genes_for_multiplier_check.
 
     Args:
+        multiplier (float): the formula multiplier.
         tpm_values (sequence of float): each gene's transcript TPM.
         exon_mean_depths (sequence of float): each gene's mean summed depth over its exons (nan when unknown).
         intron_mean_depths (sequence of float): each gene's mean summed depth over its introns (nan when it has none).
 
     Returns:
-        dict: multiplier (the median of TPM / exon depth over the genes with a TPM of at least
-            MIN_TPM_OF_GENES_USED_FOR_MULTIPLIER and an exon depth above 0, or None when there are none), genes_used,
+        dict: over the genes with a TPM of at least MIN_TPM_OF_GENES_USED_FOR_MULTIPLIER_CHECK and an exon depth above 0:
+            fitted_multiplier (the median of TPM / exon depth), fitted_to_formula_multiplier_ratio, genes_used,
             fraction_of_genes_within_2_fold (of genes whose multiplier times exon depth is within 2-fold of their TPM),
-            median_intron_to_exon_depth_ratio and genes_with_introns (over the genes used that have introns; None when
-            there are none), and flagged_for_too_few_genes.
+            median_intron_to_exon_depth_ratio and genes_with_introns (over the genes used that have introns), each None
+            when there are no such genes; then flagged_for_too_few_genes and flagged_for_fitted_to_formula_ratio (the
+            ratio is outside FITTED_TO_FORMULA_MULTIPLIER_RATIO_RANGE, or unknown).
     """
     tpm_values = np.asarray(tpm_values, dtype=float)
     exon_mean_depths = np.asarray(exon_mean_depths, dtype=float)
     intron_mean_depths = np.asarray(intron_mean_depths, dtype=float)
-    used = (tpm_values >= MIN_TPM_OF_GENES_USED_FOR_MULTIPLIER) & (exon_mean_depths > 0)
+    used = (tpm_values >= MIN_TPM_OF_GENES_USED_FOR_MULTIPLIER_CHECK) & (exon_mean_depths > 0)
     genes_used = int(used.sum())
-    result = {"multiplier": None, "genes_used": genes_used, "fraction_of_genes_within_2_fold": None,
-              "median_intron_to_exon_depth_ratio": None, "genes_with_introns": 0,
-              "flagged_for_too_few_genes": genes_used < MIN_GENES_USED_FOR_MULTIPLIER}
+    result = {"fitted_multiplier": None, "fitted_to_formula_multiplier_ratio": None, "genes_used": genes_used,
+              "fraction_of_genes_within_2_fold": None, "median_intron_to_exon_depth_ratio": None,
+              "genes_with_introns": 0, "flagged_for_too_few_genes": genes_used < MIN_GENES_USED_FOR_MULTIPLIER_CHECK,
+              "flagged_for_fitted_to_formula_ratio": True}
     if genes_used == 0:
         return result
-    multiplier = float(np.median(tpm_values[used] / exon_mean_depths[used]))
-    result["multiplier"] = multiplier
+    fitted_multiplier = float(np.median(tpm_values[used] / exon_mean_depths[used]))
+    ratio = fitted_multiplier / multiplier
+    result["fitted_multiplier"] = fitted_multiplier
+    result["fitted_to_formula_multiplier_ratio"] = ratio
+    lowest_ratio, highest_ratio = FITTED_TO_FORMULA_MULTIPLIER_RATIO_RANGE
+    result["flagged_for_fitted_to_formula_ratio"] = not lowest_ratio <= ratio <= highest_ratio
     result["fraction_of_genes_within_2_fold"] = float(np.mean(
         np.abs(np.log2(multiplier * exon_mean_depths[used] / tpm_values[used])) <= 1))
     intron_to_exon_ratios = intron_mean_depths[used] / exon_mean_depths[used]
@@ -260,10 +284,18 @@ def fit_depth_to_tpm_multiplier(tpm_values, exon_mean_depths, intron_mean_depths
     return result
 
 
-def read_tpm_of_each_transcript(tpm_table_path):
-    """Returns transcript id -> TPM from an RSEM transcript quantification table."""
-    table = pd.read_csv(tpm_table_path, sep="\t", usecols=["transcript_id", "TPM"], dtype={"transcript_id": str})
-    return dict(zip(table["transcript_id"], table["TPM"]))
+def read_rsem_transcript_table(rsem_table_path):
+    """Reads an RSEM transcript quantification table.
+
+    Returns:
+        tuple: (transcript id -> TPM, the sum of expected_count / effective_length over the rows with an effective
+            length above 0).
+    """
+    table = pd.read_csv(rsem_table_path, sep="\t", usecols=["transcript_id", "TPM", "expected_count", "effective_length"],
+                        dtype={"transcript_id": str})
+    with_length = table["effective_length"] > 0
+    return (dict(zip(table["transcript_id"], table["TPM"])),
+            float((table.loc[with_length, "expected_count"] / table.loc[with_length, "effective_length"]).sum()))
 
 
 def get_chromosome_length(replicates, chrom):
@@ -275,15 +307,14 @@ def get_chromosome_length(replicates, chrom):
     return lengths.pop() if lengths else None
 
 
-def compute_tpm_equivalent_depths_of_one_chromosome(replicates, chrom, chrom_length, locus_starts, locus_ends,
-                                                    exon_starts, exon_ends, flank_size, window_size, bin_size,
-                                                    saved_depth_bigwigs):
-    """Computes the experiment's TPM-equivalent depths of the loci of one chromosome, window by window, and adds the
-    binned depth of the chromosome to the saved depth bigWigs.
+def compute_read_depth_tpm_of_one_chromosome(replicates, chrom, chrom_length, locus_starts, locus_ends, exon_starts,
+                                             exon_ends, flank_size, window_size, bin_size, saved_depth_bigwigs):
+    """Computes the experiment's read depth in TPM of the loci of one chromosome, window by window, and adds the binned
+    depth of the chromosome to the saved depth bigWigs.
 
     Args:
         replicates (list): one dict per replicate, with keys signal_files (opened bigWigs: [plus, minus] or
-            [unstranded]) and multiplier (float, or nan when it couldn't be fitted).
+            [unstranded]) and multiplier (float).
         chrom (str): the chromosome.
         chrom_length (int): its length in the signal files.
         locus_starts (numpy array of int): 0-based locus starts.
@@ -296,8 +327,8 @@ def compute_tpm_equivalent_depths_of_one_chromosome(replicates, chrom, chrom_len
         saved_depth_bigwigs (dict): strand name -> bigWig opened for writing (see get_saved_depth_bigwig_paths).
 
     Returns:
-        tuple: (plus strand, minus strand, summed) numpy arrays of the loci's replicate-averaged TPM-equivalent depths,
-            with nan where there is no value.
+        tuple: (plus strand, minus strand, summed) numpy arrays of the loci's replicate-averaged read depth in TPM, with
+            nan where there is no value.
     """
     depths = {name: np.full(len(locus_starts), np.nan) for name in ("plus", "minus", "summed")}
     order = np.argsort(locus_starts, kind="stable")
@@ -345,7 +376,7 @@ def compute_tpm_equivalent_depths_of_one_chromosome(replicates, chrom, chrom_len
 
 
 def format_depth_for_tsv(value):
-    """Formats a TPM-equivalent depth with 4 significant digits, or as an empty field when it is nan."""
+    """Formats a read depth in TPM with 4 significant digits, or as an empty field when it is nan."""
     return "" if np.isnan(value) else format_number_for_tsv(round_to_4_significant_digits(value))
 
 
@@ -354,7 +385,7 @@ def main():
     parser.add_argument("--experiment", required=True, help="ENCODE experiment accession (ENCSR...)")
     parser.add_argument("--manifest-tsv", required=True, help="Step 4's manifest")
     parser.add_argument("--gencode-v29-gtf", required=True, help="GENCODE v29 GTF (ENCODE's gene model), for the "
-                        "multiplier")
+                        "check of the multiplier")
     parser.add_argument("--gencode-v50-gtf", required=True, help="GENCODE v50 GTF, whose exons are removed from the "
                         "sides of loci that overlap none")
     parser.add_argument("--catalog-bed", required=True, help="The catalog BED")
@@ -373,9 +404,9 @@ def main():
         raise SystemExit(f"{args.experiment} is not in {args.manifest_tsv}")
     print(f"{args.experiment} ({manifest_rows[0]['tissue_group']}): {len(manifest_rows)} replicate(s)")
 
-    genes = select_genes_for_multiplier_fit(parse_gencode_gtf_transcripts(args.gencode_v29_gtf))
+    genes = select_genes_for_multiplier_check(parse_gencode_gtf_transcripts(args.gencode_v29_gtf))
     print(f"{len(genes):,} single-transcript protein-coding genes with at least "
-          f"{MIN_EXONIC_BASES_OF_GENES_USED_FOR_MULTIPLIER:,} exonic bases in {args.gencode_v29_gtf}")
+          f"{MIN_EXONIC_BASES_OF_GENES_USED_FOR_MULTIPLIER_CHECK:,} exonic bases in {args.gencode_v29_gtf}")
     exons_by_chrom = read_merged_exon_intervals_by_chromosome(args.gencode_v50_gtf)
     catalog_loci = read_catalog_loci_by_chromosome(args.catalog_bed)
     unknown_chromosomes = set(catalog_loci) - set(CHROMOSOMES)
@@ -395,17 +426,23 @@ def main():
             if not local_paths[kind].exists():
                 download_and_check_md5(r[f"{kind}_url"], r[f"{kind}_md5"], local_paths[kind])
         signal_files = [pyBigWig.open(str(local_paths[kind])) for kind in file_kinds]
-        tpm_of_each_transcript = read_tpm_of_each_transcript(local_paths["tpm_table"])
+        tpm_of_each_transcript, sum_of_expected_count_per_effective_length = read_rsem_transcript_table(
+            local_paths["tpm_table"])
+        multiplier = compute_read_depth_to_tpm_multiplier(
+            int(r["uniquely_mapped_reads"]), float(r["mate_read_length"]), sum_of_expected_count_per_effective_length)
         tpm_values = np.array([tpm_of_each_transcript.get(g["transcript_id"], 0.0) for g in genes])
-        genes_to_measure = [g for g, tpm in zip(genes, tpm_values) if tpm >= MIN_TPM_OF_GENES_USED_FOR_MULTIPLIER]
-        exon_mean_depths, intron_mean_depths = compute_exon_and_intron_mean_depth_of_genes(signal_files, genes_to_measure)
-        fit = fit_depth_to_tpm_multiplier(tpm_values[tpm_values >= MIN_TPM_OF_GENES_USED_FOR_MULTIPLIER],
-                                          exon_mean_depths, intron_mean_depths)
-        replicate_fits.append({"replicate": r["replicate"], "has_only_unstranded_signal": not check_if_replicate_is_stranded(r),
-                               **fit})
-        replicates.append({"signal_files": signal_files,
-                           "multiplier": np.nan if fit["multiplier"] is None else fit["multiplier"]})
-        print(f"Replicate {r['replicate']}: {fit}", flush=True)
+        measured = tpm_values >= MIN_TPM_OF_GENES_USED_FOR_MULTIPLIER_CHECK
+        exon_mean_depths, intron_mean_depths = compute_exon_and_intron_mean_depth_of_genes(
+            signal_files, [g for g, keep in zip(genes, measured) if keep])
+        replicate_fit = {
+            "replicate": r["replicate"], "has_only_unstranded_signal": not check_if_replicate_is_stranded(r),
+            "multiplier": multiplier, "uniquely_mapped_reads": int(r["uniquely_mapped_reads"]),
+            "mate_read_length": float(r["mate_read_length"]),
+            "sum_of_expected_count_per_effective_length": sum_of_expected_count_per_effective_length,
+            **check_multiplier_against_tpm_table(multiplier, tpm_values[measured], exon_mean_depths, intron_mean_depths)}
+        replicate_fits.append(replicate_fit)
+        replicates.append({"signal_files": signal_files, "multiplier": multiplier})
+        print(f"Replicate {r['replicate']}: {replicate_fit}", flush=True)
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -428,7 +465,7 @@ def main():
         if chrom_lengths[chrom] is None:
             plus, minus, summed = [np.full(len(locus_ids), np.nan)] * 3
         else:
-            plus, minus, summed = compute_tpm_equivalent_depths_of_one_chromosome(
+            plus, minus, summed = compute_read_depth_tpm_of_one_chromosome(
                 replicates, chrom, chrom_lengths[chrom], locus_starts, locus_ends, *exons_by_chrom.get(chrom, (empty, empty)),
                 args.flank_size, args.window_size, args.bin_size_of_saved_depth, saved_depth_bigwigs)
         with gzip.open(get_read_depth_tsv_path(output_dir, args.experiment, chrom), "wt", compresslevel=6) as f:

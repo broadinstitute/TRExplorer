@@ -56,7 +56,8 @@ inputs are public and downloaded into `downloads/`.
 4. `select_encode_total_rna_seq_tissue_files.py` lists ENCODE's released GRCh38 human tissue total RNA-seq experiments
    (335) and writes `ENCODE_total_RNA_seq_tissue_files_manifest.tsv`: one line per replicate, with its tissue group
    (tissue name plus embryonic or postnatal), donor, and the address, size and md5 of its RSEM transcript TPM table and
-   strand signal bigWigs on GENCODE v29, in ENCODE's public Amazon bucket.
+   strand signal bigWigs on GENCODE v29, in ENCODE's public Amazon bucket, plus the run type, number of uniquely mapped
+   reads and mate read length from the STAR quality metric of its genome alignments file (for step 6).
 5. `compute_encode_tpm_of_transcripts_spanning_catalog_loci.py` applies step 3's metric to ENCODE's own TPM tables,
    with the GENCODE v29 transcript models: an experiment's value is the mean of its replicates, a tissue group's the
    median of its experiments, and a category's the highest of its tissue groups. It downloads the tables one at a time
@@ -81,17 +82,25 @@ with `--tissue-group` and the local last step) calls the two scripts below and k
   base is the plus-strand value plus the size of the minus-strand value (0 where a file has no value). A locus's depth
   is the larger of the mean depths over the 200 bp (`--flank-size`) on each side, without the inside of the locus;
   for a locus that overlaps no GENCODE v50 exon, exon bases are first removed from its sides. Each replicate's depth is
-  turned into a TPM-equivalent by its own multiplier: the median of TPM / mean exon depth over the single-transcript
-  protein-coding GENCODE v29 genes with at least 1,000 exonic bases and a TPM of at least 1 in that replicate's TPM
-  table (a replicate with fewer than 200 such genes is flagged). Replicates are then averaged. It writes a per-chromosome
-  table of each locus's plus-strand, minus-strand and summed values, each replicate's multiplier and fit (with the
-  median intron-to-exon depth ratio that the plot's caption quotes), and the TPM-equivalent depth in 25 bp bins
+  turned into TPM: the signal files are in reads per million uniquely mapped reads, so the multiplier is
+  U / (L * S), where U is the replicate's number of uniquely mapped reads and L its mate read length (STAR's numbers,
+  which step 4 adds to the manifest), and S is the sum of expected_count / effective_length over its RSEM transcript
+  table. As a check, the median of TPM / mean exon depth over the single-transcript protein-coding GENCODE v29 genes with
+  at least 1,000 exonic bases and a TPM of at least 1 in that table gives a fitted multiplier; a replicate is flagged
+  when fewer than 200 genes are used or the fitted multiplier divided by the formula one is outside 0.7 to 1.4.
+  Replicates are then averaged. It writes a per-chromosome table of each locus's plus-strand, minus-strand and summed
+  read depth in TPM, each replicate's multiplier and check (with the fraction of genes within 2-fold of the TPM table
+  and the median intron-to-exon depth ratio that the plot's caption quotes), and the read depth in TPM in 25 bp bins
   (`--bin-size-of-saved-depth`) as one bigWig per strand.
 * `combine_encode_total_rna_read_depth_of_all_experiments.py combine-chromosome` joins all experiments' summed values
   for one chromosome, and `concatenate-chromosomes` joins the chromosomes into
-  `ENCODE_total_RNA_TPM_equivalent_read_depth_in_each_experiment_for_each_catalog_locus.tsv.gz` and its row index
+  `ENCODE_total_RNA_read_depth_TPM_in_each_experiment_for_each_catalog_locus.tsv.gz` and its row index
   (`.row_offsets.tsv.gz` and `.tbi`), in the lookup service's row id table format, with the LocusId as the row id.
-  Both print each replicate's multiplier and fit and list the flagged replicates.
+  Both print each replicate's multiplier and check and list the flagged replicates.
+
+The read depth table, its row index and `.tbi` are then uploaded next to the other lookup files (`UPLOAD_DIR` in
+`run.sh`), with the same checksum and public access checks as `run.sh`'s upload loop, before the lookup service is
+deployed with its `encodeReadDepth` table (whose public URL is in `../../services/hprc256-locus-lookup-service/lookup.js`).
 
 `downloads/` holds the inputs: GTEx's `GTEx_Analysis_v10_RSEMv1.3.3_transcripts_tpm.txt.gz` (4.3 GB) and
 `GTEx_Analysis_v10_Annotations_SampleAttributesDS.txt` from `gs://adult-gtex/`, gnomAD's

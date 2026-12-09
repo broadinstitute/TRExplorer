@@ -5,8 +5,8 @@ all finished, one call of combine_encode_total_rna_read_depth_of_all_experiments
 The code files, the manifest, the catalog BED and the two GENCODE GTFs are added to each container from this computer.
 Each experiment call downloads its ENCODE files straight from ENCODE's public Amazon bucket into the container's own
 disk. Outputs go to the Modal volume VOLUME_NAME, which keeps its files:
-    experiments/{experiment}.{chrom}.TPM_equivalent_read_depth.tsv.gz, {experiment}.replicate_multipliers.json and
-        {experiment}.*.TPM_equivalent_read_depth_in_25bp_bins.bigWig (see the experiment script's docstring)
+    experiments/{experiment}.{chrom}.read_depth_TPM.tsv.gz, {experiment}.replicate_multipliers.json and
+        {experiment}.*.read_depth_TPM_in_25bp_bins.bigWig (see the experiment script's docstring)
     replicate_multipliers/{experiment}.replicate_multipliers.json (a second copy, for the local concatenation step)
     combined/{chrom}.read_depth_rows.gzip_members and {chrom}.read_depth_row_index.tsv
 An experiment whose replicate_multipliers.json is already in experiments/ is skipped (that file is copied last), so an
@@ -29,6 +29,8 @@ Then, locally (read_depth_work must exist first, or modal volume get writes ever
         --experiment-results-dir read_depth_work/replicate_multipliers --combined-dir read_depth_work/combined \\
         --output-dir .
     (with the same --tissue-group as the run, if it had one)
+Then upload the read depth table, its .row_offsets.tsv.gz and .tbi next to the other lookup files (see README.md, step
+6) before deploying the lookup service with its encodeReadDepth table.
 The bigWigs, for later IGV tracks, stay in the volume (`modal volume get tissue-expression-encode-read-depth
 experiments/ ...` copies them all).
 """
