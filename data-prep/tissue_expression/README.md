@@ -73,7 +73,7 @@ inputs are public and downloaded into `downloads/`.
 
 ### Step 6: ENCODE read depth next to each locus
 
-For the locus page's read depth plot (no BigQuery column), and later IGV tracks. Run on Modal, not by `run.sh`:
+For the locus page's read depth plot (no BigQuery column) and the IGV tracks. Run on Modal, not by `run.sh`:
 `run_encode_total_rna_read_depth_on_modal.py` (its docstring has the commands, including a trial on one tissue group
 with `--tissue-group` and the local last step) calls the two scripts below and keeps their outputs in the Modal volume
 `tissue-expression-encode-read-depth`.
@@ -90,15 +90,15 @@ with `--tissue-group` and the local last step) calls the two scripts below and k
   when fewer than 200 genes are used or the fitted multiplier divided by the formula one is outside 0.7 to 1.4.
   Replicates are then averaged. It writes a per-chromosome table of each locus's plus-strand, minus-strand and summed
   read depth in TPM, each replicate's multiplier and check (with the fraction of genes within 2-fold of the TPM table
-  and the median intron-to-exon depth ratio that the plot's caption quotes), and the read depth in TPM in 25 bp bins
-  (`--bin-size-of-saved-depth`) as one bigWig per strand.
+  and the median intron-to-exon depth ratio that the plot's caption quotes).
 * `combine_encode_total_rna_read_depth_of_all_experiments.py combine-chromosome` joins all experiments' summed values
   for one chromosome, and `concatenate-chromosomes` joins the chromosomes into
   `ENCODE_total_RNA_read_depth_TPM_in_each_experiment_for_each_catalog_locus.tsv.gz` and its row index
   (`.row_offsets.tsv.gz` and `.tbi`), in the lookup service's row id table format, with the LocusId as the row id.
   Both print each replicate's multiplier and check and list the flagged replicates.
 * `combine_encode_read_depth_bigwigs_by_tissue_category.py` builds the IGV tracks: for one tissue category and strand,
-  the per-bin median of its experiments' 25 bp bigWigs (minus strand as negative values),
+  the per-base median across its experiments of ENCODE's original strand signal, in TPM (each replicate times its
+  multiplier, replicates averaged), with the minus strand as negative values,
   `ENCODE_total_RNA_read_depth_TPM_median_of_experiments.{category}.{plus_strand,minus_strand}.bigWig`.
   `run_encode_read_depth_igv_tracks_on_modal.py` runs it on Modal for the 17 ENCODE categories and documents the
   upload to `gs://tandem-repeat-explorer/tissue_expression_igv_tracks/2026_12_09/`.

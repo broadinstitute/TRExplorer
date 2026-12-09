@@ -11,9 +11,9 @@ import numpy as np
 import pyBigWig
 
 from compute_encode_total_rna_read_depth_for_one_experiment import CHROMOSOMES, average_ignoring_missing, \
-    compute_bin_means, compute_exon_mask, compute_mean_depth_of_larger_side, \
+    compute_exon_mask, compute_mean_depth_of_larger_side, \
     compute_read_depth_tpm_of_one_chromosome, compute_read_depth_to_tpm_multiplier, check_multiplier_against_tpm_table, \
-    get_read_depth_tsv_path, get_replicate_multipliers_json_path, get_saved_depth_bigwig_paths, \
+    get_read_depth_tsv_path, get_replicate_multipliers_json_path, \
     read_depth_of_each_signal_file, read_merged_exon_intervals_by_chromosome, read_rsem_transcript_table, \
     select_genes_for_multiplier_check
 
@@ -130,9 +130,6 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual([list(a) for a in exons["chr1"]], [[0, 50], [25, 60]])
         self.assertEqual([list(a) for a in exons["chr2"]], [[4], [5]])
 
-    def test_compute_bin_means_with_a_shorter_last_bin(self):
-        np.testing.assert_allclose(compute_bin_means(np.arange(7, dtype=float), 3), [1, 4, 6])
-
     def test_average_ignoring_missing(self):
         np.testing.assert_allclose(
             average_ignoring_missing([np.array([1, np.nan, np.nan, 2]), np.array([3, 5, np.nan, 4])]),
@@ -211,23 +208,11 @@ class TestWindowsGiveTheSameResult(unittest.TestCase):
             results = []
             for window_size in (50, 10_000):
                 signal_files = [pyBigWig.open(str(plus_path)), pyBigWig.open(str(minus_path))]
-                bigwig_paths = get_saved_depth_bigwig_paths(temp_dir, f"w{window_size}", True, 25)
-                bigwigs = {strand: pyBigWig.open(str(path), "w") for strand, path in bigwig_paths.items()}
-                for bigwig in bigwigs.values():
-                    bigwig.addHeader([("chr1", chrom_length)])
-                depths = compute_read_depth_tpm_of_one_chromosome(
+                results.append(compute_read_depth_tpm_of_one_chromosome(
                     [{"signal_files": signal_files, "multiplier": 2.0}], "chr1", chrom_length, locus_starts,
-                    locus_ends, exon_starts, exon_ends, 20, window_size, 25, bigwigs)
-                for bigwig in bigwigs.values():
-                    bigwig.close()
-                binned = []
-                for path in bigwig_paths.values():
-                    bigwig = pyBigWig.open(str(path))
-                    binned.append(np.nan_to_num(bigwig.values("chr1", 0, chrom_length, numpy=True)))
-                    bigwig.close()
-                results.append((depths, binned))
-        (depths_small, binned_small), (depths_large, binned_large) = results
-        for small, large in zip(depths_small + tuple(binned_small), depths_large + tuple(binned_large)):
+                    locus_ends, exon_starts, exon_ends, 20, window_size))
+        depths_small, depths_large = results
+        for small, large in zip(depths_small, depths_large):
             np.testing.assert_allclose(small, large)
         self.assertTrue(np.all(np.isfinite(depths_small[2])))
 
@@ -337,21 +322,7 @@ class TestWholeScript(unittest.TestCase):
         self.assertEqual(len(self.read_locus_table(output_dir, "E1", "chrX")), 1)
         self.assertEqual({p.name for p in output_dir.iterdir()}, {
             p.name for p in [get_replicate_multipliers_json_path(output_dir, "E1")]
-            + [get_read_depth_tsv_path(output_dir, "E1", c) for c in CHROMOSOMES]
-            + list(get_saved_depth_bigwig_paths(output_dir, "E1", True, 25).values())})
-
-        # The binned depth: 6 (plus) and 9 (minus), but only replicate 2 in the uncovered last 20 bases, which fall in
-        # the bins 1950-1975 (5 of 25 bases uncovered in replicate 1) and 1975-1990 (all uncovered; a 15 bp bin)
-        bigwig_paths = get_saved_depth_bigwig_paths(output_dir, "E1", True, 25)
-        for strand, replicate_values in [("plus_strand", (4, 8)), ("minus_strand", (6, 12))]:
-            bigwig = pyBigWig.open(str(bigwig_paths[strand]))
-            self.assertEqual(bigwig.chroms(), {"chr1": self.chrom_length})
-            intervals = bigwig.intervals("chr1")
-            bigwig.close()
-            self.assertEqual(intervals[0], (0, 25, np.mean(replicate_values)))
-            self.assertEqual(intervals[-2][:2], (1950, 1975))
-            self.assertAlmostEqual(intervals[-2][2], (replicate_values[0] * 0.8 + replicate_values[1]) / 2, places=5)
-            self.assertEqual(intervals[-1], (1975, 1990, replicate_values[1] / 2))
+            + [get_read_depth_tsv_path(output_dir, "E1", c) for c in CHROMOSOMES]})
 
     def test_strands_are_added_before_the_larger_side_is_taken(self):
         # Plus is 10 left of the locus at 1000-1010 and 0 right of it; minus is -6 left and -12 right. Summed depth is
@@ -384,10 +355,6 @@ class TestWholeScript(unittest.TestCase):
         self.assertTrue(fits["replicates"][0]["has_only_unstranded_signal"])
         self.assertEqual(fits["replicates"][0]["multiplier"], 2)
         self.assertEqual(self.read_locus_table(output_dir, "E2", "chr1")[1], ["1-1000-1010-CAG", "", "", "14"])
-        [bigwig_path] = get_saved_depth_bigwig_paths(output_dir, "E2", False, 25).values()
-        bigwig = pyBigWig.open(str(bigwig_path))
-        self.assertEqual(bigwig.intervals("chr1")[0], (0, 25, 14))
-        bigwig.close()
 
 
 if __name__ == "__main__":

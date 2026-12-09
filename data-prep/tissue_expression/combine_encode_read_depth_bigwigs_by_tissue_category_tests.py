@@ -1,36 +1,44 @@
+import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
 import pyBigWig
 
-from combine_encode_read_depth_bigwigs_by_tissue_category import get_stranded_experiments_of_tissue_category, \
-    get_tissue_category_bigwig_path
-from compute_encode_total_rna_read_depth_for_one_experiment import get_saved_depth_bigwig_paths
-from compute_encode_total_rna_read_depth_for_one_experiment_tests import write_bigwig
+from combine_encode_read_depth_bigwigs_by_tissue_category import find_runs_of_equal_nonzero_values, \
+    get_stranded_experiments_of_tissue_category, get_tissue_category_bigwig_path
+from compute_encode_total_rna_read_depth_for_one_experiment import get_replicate_multipliers_json_path
+from compute_encode_total_rna_read_depth_for_one_experiment_tests import compute_md5, write_bigwig
 
 SCRIPT_PATH = Path(__file__).parent / "combine_encode_read_depth_bigwigs_by_tissue_category.py"
 
-# Experiment, tissue group, whether its replicates are stranded
-EXPERIMENTS = [
-    ("E1", "liver (postnatal)", True),
-    ("E2", "liver (postnatal)", True),
-    ("E3", "liver (embryonic)", True),
-    ("E4", "liver (embryonic)", False),
-    ("E5", "heart (postnatal)", True),
+CHROM_LENGTHS = [("chr1", 30), ("chr2", 10)]
+# Experiment, tissue group, replicate, multiplier, and the replicate's plus-strand signal as (chrom, start, end, value),
+# or None for a replicate with only an unstranded signal file. E1's two replicates have different multipliers; E3 has
+# no chr2.
+REPLICATES = [
+    ("E1", "liver (postnatal)", "1_1", 1, [("chr1", 0, 10, 2), ("chr1", 10, 20, 4), ("chr2", 0, 10, 1)]),
+    ("E1", "liver (postnatal)", "2_1", 3, [("chr1", 0, 10, 2), ("chr1", 20, 25, 1)]),
+    ("E2", "liver (embryonic)", "1_1", 2, [("chr1", 0, 5, 1), ("chr1", 5, 20, 3), ("chr2", 0, 10, 1)]),
+    ("E3", "liver (postnatal)", "1_1", 1, [("chr1", 0, 30, 3)]),
+    ("E4", "liver (embryonic)", "1_1", 1, None),
+    ("E5", "heart (postnatal)", "1_1", 1, [("chr1", 0, 30, 1000), ("chr2", 0, 10, 1000)]),
 ]
-CHROM_LENGTHS = [("chr1", 110), ("chr2", 50)]
-# Each experiment's bins, as (chrom, start, end, value). Bins 25-50 and 75-100 are missing from some files, bin 50-75
-# from all, E1 has no chr2, and the last chr1 bin is 10 bp long.
-BINS = {
-    "E1": [("chr1", 0, 25, 1), ("chr1", 25, 50, 5), ("chr1", 75, 100, 1), ("chr1", 100, 110, 4)],
-    "E2": [("chr1", 0, 25, 2), ("chr1", 100, 110, 4), ("chr2", 0, 25, 6)],
-    "E3": [("chr1", 0, 25, 3), ("chr1", 25, 50, 7), ("chr1", 100, 110, 4), ("chr2", 0, 25, 8)],
-    "E4": [("chr1", 0, 25, 1000), ("chr1", 25, 50, 1000), ("chr2", 0, 25, 1000)],
-    "E5": [("chr1", 0, 25, 1000)],
-}
+# Per base, E1 is (2 * 1 + 2 * 3) / 2 = 4 on 0-10, (4 + 0) / 2 = 2 on 10-20, (0 + 1 * 3) / 2 = 1.5 on 20-25 and 0 after;
+# E2 is 2 on 0-5, 6 on 5-20 and 0 after; E3 is 3 everywhere on chr1. The medians are 3, 4, 3 and 1.5 on 0-5, 5-10,
+# 10-20 and 20-25, and 0 (left out) on 25-30. On chr2, the median of 0.5, 2 and 0 (E3 has no chr2) is 0.5.
+EXPECTED_RUNS = {"chr1": ((0, 5, 3.0), (5, 10, 4.0), (10, 20, 3.0), (20, 25, 1.5)), "chr2": ((0, 10, 0.5),)}
+
+
+class TestFindRuns(unittest.TestCase):
+
+    def test_runs_of_equal_values_without_zero_runs(self):
+        starts, ends, values = find_runs_of_equal_nonzero_values(np.array([0, 0, 2, 2, 2, 5, 0, 5, 5], dtype=np.float32))
+        self.assertEqual((starts.tolist(), ends.tolist(), values.tolist()), ([2, 5, 7], [5, 6, 9], [2, 5, 5]))
+        self.assertEqual([len(a) for a in find_runs_of_equal_nonzero_values(np.zeros(4, dtype=np.float32))], [0, 0, 0])
 
 
 class TestCombineBigwigsByTissueCategory(unittest.TestCase):
@@ -38,9 +46,32 @@ class TestCombineBigwigsByTissueCategory(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.dir = Path(self.temp_dir.name)
+        self.multipliers_dir = self.dir / "replicate_multipliers"
+        self.multipliers_dir.mkdir()
+        kinds = ["plus_strand_signal", "minus_strand_signal"]
+        manifest_lines = ["\t".join(["experiment", "tissue_group", "replicate", "has_only_unstranded_signal"] + [
+            f"{kind}_{field}" for kind in kinds for field in ("accession", "url", "md5")])]
+        replicates_by_experiment = {}
+        for experiment, tissue_group, replicate, multiplier, plus_signal in REPLICATES:
+            fields = [experiment, tissue_group, replicate, "yes" if plus_signal is None else ""]
+            for kind, sign in zip(kinds, (1, -1)):
+                if plus_signal is None:
+                    fields += ["", "", ""]
+                    continue
+                accession = f"{experiment}_{replicate}_{kind}"
+                path = self.dir / "source" / f"{accession}.bigWig"
+                path.parent.mkdir(exist_ok=True)
+                # Minus-strand files hold negative values
+                write_bigwig(path, [(c, n) for c, n in CHROM_LENGTHS if any(s[0] == c for s in plus_signal)],
+                             [(c, s, e, sign * v) for c, s, e, v in plus_signal])
+                fields += [accession, path.as_uri(), compute_md5(path)]
+            manifest_lines.append("\t".join(fields))
+            replicates_by_experiment.setdefault(experiment, []).append({"replicate": replicate, "multiplier": multiplier})
         self.manifest_path = self.dir / "manifest.tsv"
-        self.manifest_path.write_text("experiment\ttissue_group\treplicate\thas_only_unstranded_signal\n" + "".join(
-            f"{e}\t{group}\t1_1\t{'' if stranded else 'yes'}\n" for e, group, stranded in EXPERIMENTS))
+        self.manifest_path.write_text("\n".join(manifest_lines) + "\n")
+        for experiment, replicates in replicates_by_experiment.items():
+            get_replicate_multipliers_json_path(self.multipliers_dir, experiment).write_text(
+                json.dumps({"experiment": experiment, "replicates": replicates}))
         self.tissue_category_path = self.dir / "tissue_to_tissue_category.tsv"
         self.tissue_category_path.write_text(
             "source\ttissue\ttissue_display_name\ttissue_category\ttissue_category_code\tdisplay_color\n"
@@ -49,52 +80,52 @@ class TestCombineBigwigsByTissueCategory(unittest.TestCase):
             "ENCODETotalRNA\tliver (postnatal)\tliver\tLiver\tLI\t\n"
             "ENCODETotalRNA\tliver (embryonic)\tliver\tLiver\tLI\t\n"
             "ENCODETotalRNA\theart (postnatal)\theart\tHeart\tHE\t\n")
-        self.results_dir = self.dir / "experiments"
-        self.results_dir.mkdir()
-        for experiment, _, stranded in EXPERIMENTS:
-            chrom_lengths = [(c, n) for c, n in CHROM_LENGTHS if any(b[0] == c for b in BINS[experiment])]
-            for strand, path in get_saved_depth_bigwig_paths(self.results_dir, experiment, stranded, 25).items():
-                # The minus-strand files store positive values; make them differ from the plus strand
-                scale = 10 if strand == "minus_strand" else 1
-                write_bigwig(path, chrom_lengths, [(c, s, e, v * scale) for c, s, e, v in BINS[experiment]])
 
     def tearDown(self):
         self.temp_dir.cleanup()
 
-    def run_script(self, strand):
+    def run_script(self, strand, window_size):
+        """Runs the script and returns (its output, the bigWig's chromosome lengths, its intervals and its value at
+        each base) for the Liver category."""
+        output_dir = self.dir / f"out_{window_size}"
         result = subprocess.run([
             sys.executable, str(SCRIPT_PATH), "--tissue-category", "Liver", "--strand", strand,
             "--manifest-tsv", str(self.manifest_path), "--tissue-to-tissue-category-tsv", str(self.tissue_category_path),
-            "--experiment-results-dir", str(self.results_dir), "--window-size", "50", "--output-dir", str(self.dir / "out"),
+            "--replicate-multipliers-dir", str(self.multipliers_dir), "--window-size", str(window_size),
+            "--download-dir", str(self.dir / "downloads"), "--output-dir", str(output_dir),
         ], check=True, capture_output=True, text=True)
-        bigwig = pyBigWig.open(str(get_tissue_category_bigwig_path(self.dir / "out", "Liver", strand)))
-        intervals = {chrom: bigwig.intervals(chrom) for chrom in bigwig.chroms()}
+        bigwig = pyBigWig.open(str(get_tissue_category_bigwig_path(output_dir, "Liver", strand)))
         chroms = bigwig.chroms()
+        intervals = {chrom: bigwig.intervals(chrom) for chrom in chroms}
+        values = {chrom: np.nan_to_num(bigwig.values(chrom, 0, length, numpy=True)) for chrom, length in chroms.items()}
         bigwig.close()
-        return result.stdout, chroms, intervals
+        return result.stdout, chroms, intervals, values
 
     def test_get_stranded_experiments_of_tissue_category(self):
-        rows = [{"experiment": e, "tissue_group": g, "has_only_unstranded_signal": "" if s else "yes"}
-                for e, g, s in EXPERIMENTS]
+        rows = [{"experiment": e, "tissue_group": g, "has_only_unstranded_signal": "yes" if s is None else ""}
+                for e, g, _, _, s in REPLICATES]
         category_by_tissue_group = {"liver (postnatal)": "Liver", "liver (embryonic)": "Liver",
                                     "heart (postnatal)": "Heart"}
         self.assertEqual(get_stranded_experiments_of_tissue_category(rows, category_by_tissue_group, "Liver"),
                          ["E1", "E2", "E3"])
 
-    def test_plus_strand_median_of_experiments(self):
-        # Medians over E1, E2 and E3 (the unstranded E4 and the heart E5 are left out): bin 0-25 median of 1, 2, 3;
-        # 25-50 of 5, 0 (missing from E2), 7; 50-75 and 75-100 are 0 and left out; the 10 bp bin 100-110 is 4; chr2's
-        # bin 0-25 is the median of 0 (E1 has no chr2), 6 and 8.
-        stdout, chroms, intervals = self.run_script("plus_strand")
-        self.assertIn("Liver plus_strand: median of 3 experiments", stdout)
+    def test_plus_strand_median_of_experiments_as_runs(self):
+        stdout, chroms, intervals, _ = self.run_script("plus_strand", 1_000_000)
+        self.assertIn("Liver plus_strand: median of 3 experiments (4 replicates)", stdout)
         self.assertEqual(chroms, dict(CHROM_LENGTHS))
-        self.assertEqual(intervals["chr1"], ((0, 25, 2.0), (25, 50, 5.0), (100, 110, 4.0)))
-        self.assertEqual(intervals["chr2"], ((0, 25, 6.0),))
+        self.assertEqual(intervals, EXPECTED_RUNS)
 
     def test_minus_strand_medians_are_negative(self):
-        _, _, intervals = self.run_script("minus_strand")
-        self.assertEqual(intervals["chr1"], ((0, 25, -20.0), (25, 50, -50.0), (100, 110, -40.0)))
-        self.assertEqual(intervals["chr2"], ((0, 25, -60.0),))
+        _, _, intervals, _ = self.run_script("minus_strand", 1_000_000)
+        self.assertEqual(intervals, {chrom: tuple((s, e, -v) for s, e, v in runs) for chrom, runs in EXPECTED_RUNS.items()})
+
+    def test_small_windows_give_the_same_values(self):
+        _, _, _, values = self.run_script("plus_strand", 7)
+        for chrom, runs in EXPECTED_RUNS.items():
+            expected = np.zeros(dict(CHROM_LENGTHS)[chrom])
+            for start, end, value in runs:
+                expected[start:end] = value
+            np.testing.assert_array_equal(values[chrom], expected)
 
 
 if __name__ == "__main__":

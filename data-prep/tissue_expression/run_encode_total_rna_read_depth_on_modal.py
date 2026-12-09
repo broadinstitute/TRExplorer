@@ -5,9 +5,9 @@ all finished, one call of combine_encode_total_rna_read_depth_of_all_experiments
 The code files, the manifest, the catalog BED and the two GENCODE GTFs are added to each container from this computer.
 Each experiment call downloads its ENCODE files straight from ENCODE's public Amazon bucket into the container's own
 disk. Outputs go to the Modal volume VOLUME_NAME, which keeps its files:
-    experiments/{experiment}.{chrom}.read_depth_TPM.tsv.gz, {experiment}.replicate_multipliers.json and
-        {experiment}.*.read_depth_TPM_in_25bp_bins.bigWig (see the experiment script's docstring)
-    replicate_multipliers/{experiment}.replicate_multipliers.json (a second copy, for the local concatenation step)
+    experiments/{experiment}.{chrom}.read_depth_TPM.tsv.gz and {experiment}.replicate_multipliers.json (see the
+        experiment script's docstring)
+    replicate_multipliers/{experiment}.replicate_multipliers.json (a second copy, for the local concatenation step and the IGV tracks)
     combined/{chrom}.read_depth_rows.gzip_members and {chrom}.read_depth_row_index.tsv
 An experiment whose replicate_multipliers.json is already in experiments/ is skipped (that file is copied last), so an
 interrupted run can be launched again. To recompute an experiment, delete its files from the volume first
@@ -31,8 +31,6 @@ Then, locally (read_depth_work must exist first, or modal volume get writes ever
     (with the same --tissue-group as the run, if it had one)
 Then upload the read depth table, its .row_offsets.tsv.gz and .tbi next to the other lookup files (see README.md, step
 6) before deploying the lookup service with its encodeReadDepth table.
-The bigWigs, for later IGV tracks, stay in the volume (`modal volume get tissue-expression-encode-read-depth
-experiments/ ...` copies them all).
 """
 
 import os
@@ -51,7 +49,7 @@ VOLUME_MOUNT_DIR = Path("/results")
 EXPERIMENT_RESULTS_DIR = VOLUME_MOUNT_DIR / "experiments"
 COMBINED_DIR = VOLUME_MOUNT_DIR / "combined"
 # A second copy of each experiment's replicate_multipliers.json, so the local concatenation step can download them all
-# without the bigWigs
+# without the per-chromosome tables, and which run_encode_read_depth_igv_tracks_on_modal.py reads the multipliers from
 REPLICATE_MULTIPLIERS_DIR = VOLUME_MOUNT_DIR / "replicate_multipliers"
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -93,7 +91,7 @@ volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
 
 @app.function(cpu=2, memory=8192, timeout=4 * 3600, retries=2, max_containers=100,
               volumes={str(VOLUME_MOUNT_DIR): volume})
-def compute_read_depth_for_one_experiment(experiment, flank_size, bin_size_of_saved_depth):
+def compute_read_depth_for_one_experiment(experiment, flank_size):
     """Runs the experiment script for one experiment in a temporary directory, then copies its outputs to the volume,
     replicate_multipliers.json last. Skips an experiment whose replicate_multipliers.json is already there."""
     volume.reload()
@@ -108,7 +106,7 @@ def compute_read_depth_for_one_experiment(experiment, flank_size, bin_size_of_sa
             "--gencode-v29-gtf", str(CONTAINER_INPUT_PATHS["gencode_v29_gtf"]),
             "--gencode-v50-gtf", str(CONTAINER_INPUT_PATHS["gencode_v50_gtf"]),
             "--catalog-bed", str(CONTAINER_INPUT_PATHS["catalog_bed"]),
-            "--flank-size", str(flank_size), "--bin-size-of-saved-depth", str(bin_size_of_saved_depth),
+            "--flank-size", str(flank_size),
             "--download-dir", str(Path(temp_dir) / "downloads"), "--output-dir", str(output_dir),
         ], check=True)
         EXPERIMENT_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -136,7 +134,7 @@ def combine_one_chromosome(chrom, tissue_group):
 
 
 @app.local_entrypoint()
-def main(tissue_group: str = "", flank_size: int = 200, bin_size_of_saved_depth: int = 25):
+def main(tissue_group: str = "", flank_size: int = 200):
     """Runs every experiment of the manifest (or only those of --tissue-group), then combines each chromosome."""
     experiments = list(dict.fromkeys(
         r["experiment"] for r in read_manifest(INPUT_FILE_PATHS["manifest_tsv"])
@@ -144,8 +142,7 @@ def main(tissue_group: str = "", flank_size: int = 200, bin_size_of_saved_depth:
     if not experiments:
         raise SystemExit(f"No experiments of tissue group {tissue_group!r} in {INPUT_FILE_PATHS['manifest_tsv']}")
     print(f"Running {len(experiments)} experiment(s), then combining {len(CHROMOSOMES)} chromosomes")
-    list(compute_read_depth_for_one_experiment.map(
-        experiments, kwargs={"flank_size": flank_size, "bin_size_of_saved_depth": bin_size_of_saved_depth}))
+    list(compute_read_depth_for_one_experiment.map(experiments, kwargs={"flank_size": flank_size}))
     list(combine_one_chromosome.map(CHROMOSOMES, kwargs={"tissue_group": tissue_group}))
     print(f"Done. Outputs are in the Modal volume {VOLUME_NAME}; see this script's docstring for the local "
           f"concatenation step")

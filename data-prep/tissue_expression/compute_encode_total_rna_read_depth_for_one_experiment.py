@@ -37,9 +37,6 @@ Outputs, in --output-dir:
       check: the fitted multiplier and its ratio to the formula multiplier, the number of genes used, the fraction of
       those genes whose exon depth converted with the formula multiplier is within 2-fold of their TPM in the table, the
       median over those genes with introns of intron depth / exon depth, and the two flags.
-  {experiment}.{plus_strand,minus_strand}.read_depth_TPM_in_{bin size}bp_bins.bigWig (or one .unstranded. file when a
-      replicate has only an unstranded signal file): the replicate-averaged read depth in TPM along the genome, in
-      --bin-size-of-saved-depth bp bins, for later IGV tracks. Bins with no depth are left out.
 
 Usage:
     python3 compute_encode_total_rna_read_depth_for_one_experiment.py --experiment ENCSR000AEU \\
@@ -82,14 +79,6 @@ def get_read_depth_tsv_path(output_dir, experiment, chrom):
 def get_replicate_multipliers_json_path(output_dir, experiment):
     """Returns the path of an experiment's per-replicate multiplier summary."""
     return Path(output_dir) / f"{experiment}.replicate_multipliers.json"
-
-
-def get_saved_depth_bigwig_paths(output_dir, experiment, every_replicate_is_stranded, bin_size):
-    """Returns {strand name: path} of an experiment's binned depth bigWigs: plus_strand and minus_strand when every
-    replicate has stranded signal files, else one unstranded file of the summed depth."""
-    strands = ["plus_strand", "minus_strand"] if every_replicate_is_stranded else ["unstranded"]
-    return {strand: Path(output_dir) / f"{experiment}.{strand}.read_depth_TPM_in_{bin_size}bp_bins.bigWig"
-            for strand in strands}
 
 
 def check_if_replicate_is_stranded(manifest_row):
@@ -180,12 +169,6 @@ def compute_mean_depth_of_larger_side(depth, depth_start, exon_mask, locus_start
                           kept_base_prefix_counts[side_ends] - kept_base_prefix_counts[side_starts])
         mean_depth_of_each_side.append(np.where(counts > 0, sums / np.maximum(counts, 1), np.nan))
     return np.fmax(*mean_depth_of_each_side)
-
-
-def compute_bin_means(depth, bin_size):
-    """Returns the mean of depth over consecutive bin_size bins, the last of which can be shorter."""
-    bin_starts = np.arange(0, len(depth), bin_size)
-    return np.add.reduceat(depth, bin_starts) / np.diff(np.append(bin_starts, len(depth)))
 
 
 def average_ignoring_missing(arrays):
@@ -298,19 +281,18 @@ def read_rsem_transcript_table(rsem_table_path):
             float((table.loc[with_length, "expected_count"] / table.loc[with_length, "effective_length"]).sum()))
 
 
-def get_chromosome_length(replicates, chrom):
-    """Returns the length of chrom in the replicates' signal files, or None when no file has it. Raises when the files
+def get_chromosome_length(signal_files, chrom):
+    """Returns the length of chrom in the opened signal bigWigs, or None when no file has it. Raises when the files
     disagree."""
-    lengths = {f.chroms(chrom) for r in replicates for f in r["signal_files"]} - {None}
+    lengths = {f.chroms(chrom) for f in signal_files} - {None}
     if len(lengths) > 1:
         raise ValueError(f"The signal files give {chrom} different lengths: {sorted(lengths)}")
     return lengths.pop() if lengths else None
 
 
 def compute_read_depth_tpm_of_one_chromosome(replicates, chrom, chrom_length, locus_starts, locus_ends, exon_starts,
-                                             exon_ends, flank_size, window_size, bin_size, saved_depth_bigwigs):
-    """Computes the experiment's read depth in TPM of the loci of one chromosome, window by window, and adds the binned
-    depth of the chromosome to the saved depth bigWigs.
+                                             exon_ends, flank_size, window_size):
+    """Computes the experiment's read depth in TPM of the loci of one chromosome, window by window.
 
     Args:
         replicates (list): one dict per replicate, with keys signal_files (opened bigWigs: [plus, minus] or
@@ -322,9 +304,7 @@ def compute_read_depth_tpm_of_one_chromosome(replicates, chrom, chrom_length, lo
         exon_starts (numpy array of int): merged exon starts on the chromosome.
         exon_ends (numpy array of int): merged exon ends.
         flank_size (int): the size of each side of a locus.
-        window_size (int): the window size, a multiple of bin_size.
-        bin_size (int): the bin size of the saved depth.
-        saved_depth_bigwigs (dict): strand name -> bigWig opened for writing (see get_saved_depth_bigwig_paths).
+        window_size (int): the window size.
 
     Returns:
         tuple: (plus strand, minus strand, summed) numpy arrays of the loci's replicate-averaged read depth in TPM, with
@@ -355,23 +335,9 @@ def compute_read_depth_tpm_of_one_chromosome(replicates, chrom, chrom_length, lo
                         strand_depth, range_start, exon_mask, starts, ends, chrom_length, flank_size)
             for name, values in locus_values.items():
                 values_of_each_replicate[name].append(values * multiplier)
-            window_depths = strand_depths if "plus_strand" in saved_depth_bigwigs else [summed_depth]
-            for strand, depth in zip(saved_depth_bigwigs, window_depths):
-                values_of_each_replicate[strand].append(multiplier * compute_bin_means(
-                    depth[window_start - range_start:window_end - range_start], bin_size))
         for name in ("plus", "minus", "summed"):
             if values_of_each_replicate[name]:
                 depths[name][loci_in_window] = average_ignoring_missing(values_of_each_replicate[name])
-        for strand, bigwig in saved_depth_bigwigs.items():
-            if not values_of_each_replicate[strand]:
-                continue
-            bin_values = average_ignoring_missing(values_of_each_replicate[strand])
-            nonzero_bins = np.flatnonzero(bin_values > 0)
-            if len(nonzero_bins):
-                bin_starts = window_start + nonzero_bins * bin_size
-                bigwig.addEntries([chrom] * len(nonzero_bins), bin_starts.tolist(),
-                                  ends=np.minimum(bin_starts + bin_size, window_end).tolist(),
-                                  values=bin_values[nonzero_bins].tolist())
     return depths["plus"], depths["minus"], depths["summed"]
 
 
@@ -390,14 +356,11 @@ def main():
                         "sides of loci that overlap none")
     parser.add_argument("--catalog-bed", required=True, help="The catalog BED")
     parser.add_argument("--flank-size", type=int, default=200, help="Size of each side of a locus")
-    parser.add_argument("--bin-size-of-saved-depth", type=int, default=25, help="Bin size of the saved depth bigWigs")
     parser.add_argument("--window-size", type=int, default=10_000_000, help="Size of the windows each chromosome is "
-                        "read in; a multiple of --bin-size-of-saved-depth")
+                        "read in")
     parser.add_argument("--download-dir", default="encode_downloads", help="Where the ENCODE files are downloaded")
     parser.add_argument("--output-dir", default=".")
     args = parser.parse_args()
-    if args.window_size % args.bin_size_of_saved_depth:
-        parser.error("--window-size must be a multiple of --bin-size-of-saved-depth")
 
     manifest_rows = [r for r in read_manifest(args.manifest_tsv) if r["experiment"] == args.experiment]
     if not manifest_rows:
@@ -448,16 +411,10 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
     with open(get_replicate_multipliers_json_path(output_dir, args.experiment), "w") as f:
         json.dump({"experiment": args.experiment, "tissue_group": manifest_rows[0]["tissue_group"],
-                   "flank_size": args.flank_size, "bin_size_of_saved_depth": args.bin_size_of_saved_depth,
-                   "replicates": replicate_fits}, f, indent=1)
+                   "flank_size": args.flank_size, "replicates": replicate_fits}, f, indent=1)
 
-    every_replicate_is_stranded = all(check_if_replicate_is_stranded(r) for r in manifest_rows)
-    saved_depth_bigwigs = {}
-    chrom_lengths = {chrom: get_chromosome_length(replicates, chrom) for chrom in CHROMOSOMES}
-    for strand, path in get_saved_depth_bigwig_paths(
-            output_dir, args.experiment, every_replicate_is_stranded, args.bin_size_of_saved_depth).items():
-        saved_depth_bigwigs[strand] = pyBigWig.open(str(path), "w")
-        saved_depth_bigwigs[strand].addHeader([(c, n) for c, n in chrom_lengths.items() if n is not None])
+    chrom_lengths = {chrom: get_chromosome_length([f for r in replicates for f in r["signal_files"]], chrom)
+                     for chrom in CHROMOSOMES}
 
     empty = np.array([], dtype=np.int64)
     for chrom in CHROMOSOMES:
@@ -467,15 +424,13 @@ def main():
         else:
             plus, minus, summed = compute_read_depth_tpm_of_one_chromosome(
                 replicates, chrom, chrom_lengths[chrom], locus_starts, locus_ends, *exons_by_chrom.get(chrom, (empty, empty)),
-                args.flank_size, args.window_size, args.bin_size_of_saved_depth, saved_depth_bigwigs)
+                args.flank_size, args.window_size)
         with gzip.open(get_read_depth_tsv_path(output_dir, args.experiment, chrom), "wt", compresslevel=6) as f:
             f.write("\t".join(READ_DEPTH_TSV_COLUMNS) + "\n")
             for locus_id, values in zip(locus_ids, zip(plus.tolist(), minus.tolist(), summed.tolist())):
                 f.write("\t".join([locus_id] + [format_depth_for_tsv(v) for v in values]) + "\n")
         print(f"{chrom}: {len(locus_ids):,} loci, {int(np.sum(~np.isnan(summed))):,} with a value", flush=True)
 
-    for bigwig in saved_depth_bigwigs.values():
-        bigwig.close()
     for replicate in replicates:
         for f in replicate["signal_files"]:
             f.close()
