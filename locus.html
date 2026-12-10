@@ -9844,6 +9844,18 @@ gtag('config', 'G-6R8FPBQRFH');
         if (!proteinStructureViewerElement) {
             proteinStructureViewerElement = document.createElement('div')
             proteinStructureViewerElement.style.cssText = 'width: 100%; height: 450px; position: relative; border: 1px solid #ddd;'
+            // 3Dmol.js zooms in when the scroll wheel turns toward the user (or two fingers move up on a touchpad with
+            // natural scrolling), the reverse of maps and most viewers. So this listener, which runs before 3Dmol's
+            // own listener on the canvas inside, zooms the other way and keeps 3Dmol from also handling the event.
+            // A touchpad pinch, which the browser reports as a wheel event with ctrlKey set, is left to 3Dmol since
+            // it already zooms in the right direction.
+            proteinStructureViewerElement.addEventListener('wheel', (event) => {
+                if (event.ctrlKey || !proteinStructureViewer) return
+                event.preventDefault()
+                event.stopPropagation()
+                // deltaMode 1 means deltaY counts lines (e.g. Firefox with a mouse wheel) rather than pixels
+                proteinStructureViewer.zoom(Math.exp(-event.deltaY * (event.deltaMode === 1 ? 20 : 1) / 500))
+            }, {capture: true, passive: false})
         }
         $('#protein-structure-viewer-slot').append(proteinStructureViewerElement)
         let shownOption = defaultOption
