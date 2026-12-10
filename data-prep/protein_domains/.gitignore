@@ -4,3 +4,4 @@ downloads/
 *.log
 *.gtf.gz
 Pfam_and_MobiDBLite_annotations_report.html
+Protein_structure_details_report.html

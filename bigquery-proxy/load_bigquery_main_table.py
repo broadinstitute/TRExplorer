@@ -136,6 +136,11 @@ parser.add_argument("--pfam-and-mobidblite-tsv",
                     help="Per-locus TSV with the Pfam and MobiDB-lite columns from "
                          "../data-prep/protein_domains/build_pfam_and_mobidblite_annotations_for_catalog_loci.py. An "
                          "empty argument leaves the columns empty.")
+parser.add_argument("--protein-structure-details-tsv",
+                    default="../data-prep/protein_domains/TRExplorer_v2.1_ProteinStructureDetails_column.tsv.gz",
+                    help="Per-locus TSV (LocusId, ProteinStructureDetails) from "
+                         "../data-prep/protein_domains/build_protein_structure_details_for_catalog_loci.py. An empty "
+                         "argument leaves the column empty.")
 parser.add_argument("--gnomad-locus-id-tsv",
                     default="../data-prep/gnomad_lr_locus_matching/TRExplorer_v2.1_GnomADLocusId_column.tsv.gz",
                     help="Per-locus TSV (LocusId, GnomADLocusId) from "
@@ -653,6 +658,11 @@ pfam_and_mobidblite_lookup = parse_pfam_and_mobidblite_tsv(
     os.path.expanduser(args.pfam_and_mobidblite_tsv)) if args.pfam_and_mobidblite_tsv else {}
 print(f"Parsed {len(pfam_and_mobidblite_lookup):,d} loci with a Pfam and MobiDB-lite protein")
 
+## Parse the protein structure details of loci in coding exons
+protein_structure_details_lookup = read_locus_id_to_value_lookup_from_two_column_tsv(
+    args.protein_structure_details_tsv, "ProteinStructureDetails") if args.protein_structure_details_tsv else {}
+print(f"Parsed {len(protein_structure_details_lookup):,d} loci with protein structure details")
+
 ## Parse the best matching gnomAD long-read locus of each catalog locus
 gnomad_locus_id_lookup = read_locus_id_to_value_lookup_from_two_column_tsv(
     args.gnomad_locus_id_tsv, "GnomADLocusId") if args.gnomad_locus_id_tsv else {}
@@ -1070,6 +1080,10 @@ for record_i, record in tqdm.tqdm(enumerate(catalog), unit=" records", unit_scal
     if record["LocusId"] in pfam_and_mobidblite_lookup:
         counters["rows_with_pfam_and_mobidblite_protein"] += 1
         record.update(pfam_and_mobidblite_lookup[record["LocusId"]])
+
+    if record["LocusId"] in protein_structure_details_lookup:
+        counters["rows_with_protein_structure_details"] += 1
+        record["ProteinStructureDetails"] = protein_structure_details_lookup[record["LocusId"]]
 
     if record["LocusId"] in gnomad_locus_id_lookup:
         counters["rows_with_gnomad_locus_id"] += 1

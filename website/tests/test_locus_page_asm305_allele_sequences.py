@@ -93,6 +93,8 @@ def open_locus_page(browser, base_url):
             the fixture's}
         asm305_locus_ids_whose_responses_wait: LocusIds whose source=asm305 requests get no response until the test
             sends it with send_waiting_asm305_response
+        answer_request_by_host: {host name: a function that takes the Playwright route of a request to that host and
+            fulfills it} (see open_browser_context_that_answers_requests_locally)
 
     It returns (page, events), where events is {"unexpectedRequests", "lookupServiceRequests" (each as [LocusId, source
     parameter]), "consoleErrors", "waitingAsm305Responses" ({LocusId: (route, response)}), "networkRequests"
@@ -101,7 +103,7 @@ def open_locus_page(browser, base_url):
     contexts = []
 
     def open_page(page_path, change_catalog_row=None, lookup_service_response_overrides=None,
-                  asm305_locus_ids_whose_responses_wait=()):
+                  asm305_locus_ids_whose_responses_wait=(), answer_request_by_host=None):
         events = {"unexpectedRequests": [], "lookupServiceRequests": [], "consoleErrors": [], "waitingAsm305Responses": {}}
 
         def answer_lookup_service_request(route):
@@ -120,7 +122,7 @@ def open_locus_page(browser, base_url):
 
         context, events["networkRequests"] = open_browser_context_that_answers_requests_locally(
             browser, lambda route: answer_query_db_request_from_recordings(route, events, change_catalog_row),
-            answer_lookup_service_request, viewport={"width": 1400, "height": 1000})
+            answer_lookup_service_request, answer_request_by_host, viewport={"width": 1400, "height": 1000})
         contexts.append(context)
         context.add_init_script(PAGE_TEST_HELPERS_JS + ASM305_PAGE_TEST_HELPERS_JS)
         page = context.new_page()

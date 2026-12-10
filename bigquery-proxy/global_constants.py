@@ -1034,6 +1034,14 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "description": "JSON list with the details of each disordered region in MobiDBLiteDisorderedRegions (amino "
                        "acid range and genomic span), which the website's popups show.",
     },
+    # Filled by add_or_update_protein_structure_details_column_in_catalog_table.py
+    {
+        "type": "STRING",
+        "name": "ProteinStructureDetails",
+        "description": "JSON with the TR's place on the UniProt Swiss-Prot sequence of the protein in "
+                       "PfamAndMobiDBLiteProteinId, and up to 10 experimental PDB structures whose resolved residues "
+                       "include part of the TR, which the locus page's Protein Structure section draws.",
+    },
 
     # Illumina174k / 1kGP data
     {
@@ -2128,6 +2136,12 @@ ZHANG_2025_COLUMN_NAMES = [c["name"] for c in MAIN_BIGQUERY_TABLE_COLUMNS if c["
 PFAM_AND_MOBIDBLITE_COLUMN_NAMES = [
     "PfamDomains", "MobiDBLiteDisorderedRegions", "PfamAndMobiDBLiteProteinId", "PfamDomainDetails",
     "MobiDBLiteDisorderedRegionDetails"]
+
+# The column of the TSV written by
+# ../data-prep/protein_domains/build_protein_structure_details_for_catalog_loci.py, which
+# load_bigquery_main_table.py loads (--protein-structure-details-tsv) and
+# add_or_update_protein_structure_details_column_in_catalog_table.py fills in an existing table
+PROTEIN_STRUCTURE_DETAILS_COLUMN_NAMES = ["ProteinStructureDetails"]
 
 # The column of the TSV written by ../data-prep/gnomad_lr_locus_matching/match_catalog_loci_to_gnomad_lr_loci.py,
 # which load_bigquery_main_table.py loads (--gnomad-locus-id-tsv) and add_gnomad_locus_id_column_to_catalog_table.py

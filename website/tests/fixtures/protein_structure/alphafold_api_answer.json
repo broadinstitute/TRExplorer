@@ -1,0 +1,17 @@
+[
+ {
+  "entryId": "AF-P42858-F1",
+  "uniprotAccession": "P42858",
+  "latestVersion": 6,
+  "globalMetricValue": 85.0,
+  "fractionPlddtVeryLow": 0.25,
+  "fractionPlddtLow": 0.0,
+  "fractionPlddtConfident": 0.05,
+  "fractionPlddtVeryHigh": 0.7,
+  "sequence": "MATLEKLMKAFESLKSFQQQQQQQQQQPPPPPPPPPPPPP",
+  "sequenceStart": 1,
+  "sequenceEnd": 40,
+  "sequenceChecksum": "15b637a451fcdde0c6319abccf04a481",
+  "cifUrl": "https://alphafold.ebi.ac.uk/files/AF-P42858-F1-model_v6.cif"
+ }
+]

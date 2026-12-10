@@ -688,16 +688,18 @@ def find_lookup_service_response_in_fixtures(route, events, response_overrides=N
     [LocusId, source parameter] to events["lookupServiceRequests"]. The response is the one in response_overrides
     ({(LocusId, source parameter, '' for none): response}) if it has one, and otherwise the per-locus fixture's:
     LOCUS_FIXTURES_BY_LOCUS_ID's for a request without a source parameter, and ASM305_FIXTURES_BY_LOCUS_ID's for one
-    with source=asm305. A request with no response (or with more than one source parameter) is aborted and added to
-    events["unexpectedRequests"], and None is returned."""
+    with source=asm305. A source=tissue_expression request gets an answer with none of the section's parts, as when
+    the service has none of its tables. A request with no response (or with more than one source parameter) is aborted
+    and added to events["unexpectedRequests"], and None is returned."""
     query_parameters = urllib.parse.parse_qs(urllib.parse.urlparse(route.request.url).query)
     locus_id = query_parameters.get("locusId", [""])[0]
     source_values = query_parameters.get("source", [])
     source = source_values[0] if len(source_values) == 1 else ""
     events["lookupServiceRequests"].append([locus_id, source])
     fixtures_by_locus_id = {"": LOCUS_FIXTURES_BY_LOCUS_ID, "asm305": ASM305_FIXTURES_BY_LOCUS_ID}.get(source, {})
-    response = (response_overrides or {}).get(
-        (locus_id, source), fixtures_by_locus_id.get(locus_id, {}).get("serviceResponse"))
+    default_response = ({"locusId": locus_id, "errors": []} if source == "tissue_expression"
+                        else fixtures_by_locus_id.get(locus_id, {}).get("serviceResponse"))
+    response = (response_overrides or {}).get((locus_id, source), default_response)
     if response is None or len(source_values) > 1:
         events["unexpectedRequests"].append(route.request.url)
         route.abort()

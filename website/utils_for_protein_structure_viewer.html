@@ -1,0 +1,395 @@
+<script>
+    // The locus page's Protein Structure section, for loci in protein coding exons. It draws a 3D structure of the
+    // locus's protein with the repeat's amino acids highlighted, using 3Dmol.js, and offers a picker of the experimental
+    // PDB structures whose resolved residues include part of the repeat, plus the AlphaFold model. Which structures
+    // exist, and where the repeat is in each one's numbering, come from the ProteinStructureDetails column (written by
+    // data-prep/protein_domains/build_protein_structure_details_for_catalog_loci.py). The AlphaFold model is looked up
+    // through the AlphaFold API when the section is drawn, since old model versions get removed.
+
+    const THREE_DMOL_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/3dmol@2.5.5/build/3Dmol-min.js'
+    const THREE_DMOL_SCRIPT_INTEGRITY = 'sha384-OsczYbldvrHgslr9fFp/i4GiLSeuw9l+QIlv99ITw8soOwXcoGeflFMLg+CU/X1d'
+
+    // An entry with more atoms than this is drawn as just the chain that holds the repeat, to keep the download small
+    const MAX_ATOMS_TO_DRAW_WHOLE_PDB_ENTRY = 30000
+
+    // The AlphaFold model is offered only if at least this share of its residues have a pLDDT (AlphaFold's 0 to 100
+    // confidence score) of 70 or more
+    const MIN_FRACTION_OF_ALPHAFOLD_RESIDUES_WITH_CONFIDENT_PLDDT = 0.1
+
+    const PROTEIN_STRUCTURE_COLORS = {chain: '#9e9e9e', faded: '#e4e4e4', repeat: '#d32f2f'}
+
+    // Why the repeat wasn't placed on the UniProt sequence (reasonRepeatNotPlaced), as shown on the page
+    const PROTEIN_STRUCTURE_TEXT_BY_REASON_REPEAT_NOT_PLACED = {
+        no_swissprot_accession: "This locus's protein has no UniProt Swiss-Prot entry, so its structures couldn't be looked up.",
+        uniprot_sequence_not_found: "This locus's protein's UniProt Swiss-Prot sequence wasn't available, so its structures couldn't be looked up.",
+        repeat_near_end_of_ensembl_protein: "The repeat is within 10 amino acids of an end of this protein isoform, which differs from the UniProt sequence, so its place in the UniProt sequence couldn't be found.",
+        flank_not_found_once_in_uniprot: "The amino acids next to the repeat don't occur exactly once in the UniProt sequence of this protein (e.g. the locus is in an exon that the UniProt isoform lacks), so the repeat's place in it couldn't be found.",
+        flanks_adjacent_overlapping_or_out_of_order_in_uniprot: "The UniProt sequence of this protein lacks the repeat, or has the amino acids next to it in a different order.",
+        repeat_differs_in_uniprot: "The UniProt sequence of this protein has other amino acids in place of the repeat (e.g. from an alternative exon), not just a different number of repeat copies.",
+    }
+
+    // Why a structure can't be the default (reasonsNotEligibleAsDefault), as shown in its caption
+    const PROTEIN_STRUCTURE_TEXT_BY_REASON_NOT_ELIGIBLE_AS_DEFAULT = {
+        mostly_other_protein: 'under half of its resolved residues are this protein (e.g. a fusion construct)',
+        repeat_mostly_unresolved: 'under 80% of the repeat is resolved',
+        too_few_resolved_residues: 'fewer than 30 residues of this protein are resolved',
+        repeat_length_not_confirmed: "its repeat's length differs from UniProt's, or isn't known",
+        low_resolution: 'its resolution is worse than 3.5 Å',
+        other_method: 'its method is neither X-ray, cryo-EM nor NMR',
+    }
+
+    const PROTEIN_STRUCTURE_HELP_TEXT = "Experimental structures come from the PDB, via SIFTS (EBI's mapping of PDB " +
+        "residues to UniProt), and list only the structures whose resolved atoms include part of the repeat. A " +
+        "structure is chosen by default if most of its chain is this protein, at least 80% of the repeat and at least " +
+        "30 residues of the protein are resolved, " +
+        "the repeat has the same length as in UniProt, and it is X-ray or cryo-EM at 3.5 Å or better, or NMR. " +
+        "Otherwise the AlphaFold model is the default, if it passes basic checks.<br><br>Repeats are often flexible, " +
+        "and their shape in a structure can depend on the construct and the crystal, so it may differ from their " +
+        "shape in the cell. For AlphaFold models, the caption gives the repeat's mean pLDDT (AlphaFold's 0 to 100 " +
+        "confidence score); values below 50 usually mean a disordered region."
+
+    let proteinStructureViewerLibraryPromise = null
+    // The one 3Dmol viewer, reused for every structure and locus, since browsers limit the number of WebGL contexts
+    let proteinStructureViewer = null
+    let proteinStructureViewerElement = null
+    // Increases with every render of the section and every structure drawn, so that an answer that arrives after a
+    // later render or pick is ignored
+    let latestProteinStructureDrawId = 0
+
+    // Loads 3Dmol.js the first time it's needed, and returns a promise of its $3Dmol object
+    const loadProteinStructureViewerLibraryOnce = () => {
+        if (!proteinStructureViewerLibraryPromise) {
+            proteinStructureViewerLibraryPromise = new Promise((resolve, reject) => {
+                const script = document.createElement('script')
+                script.src = THREE_DMOL_SCRIPT_URL
+                script.integrity = THREE_DMOL_SCRIPT_INTEGRITY
+                script.crossOrigin = 'anonymous'
+                script.onload = () => resolve(window.$3Dmol)
+                script.onerror = () => {
+                    proteinStructureViewerLibraryPromise = null
+                    reject(new Error("couldn't load the 3D viewer library (3Dmol.js)"))
+                }
+                document.head.appendChild(script)
+            })
+        }
+        return proteinStructureViewerLibraryPromise
+    }
+
+    // Returns the list of the AlphaFold model's failed quality checks (empty when the model can be offered): it must
+    // be the full-length model of the same UniProt sequence the repeat was placed on, have the repeat's amino acids at
+    // the stored range, and have enough residues with a confident pLDDT.
+    const findAlphaFoldModelQualityCheckFailures = (alphaFoldApiAnswer, details) => {
+        const failures = []
+        if ((alphaFoldApiAnswer.sequenceChecksum || '').toLowerCase() !== details.uniprotSequenceMd5) {
+            failures.push('its sequence differs from the UniProt sequence the repeat was placed on')
+        }
+        if (alphaFoldApiAnswer.sequenceStart !== 1 || alphaFoldApiAnswer.sequenceEnd !== details.uniprotSequenceLength) {
+            failures.push('it models only part of the protein')
+        }
+        if ((alphaFoldApiAnswer.sequence || '').slice(details.repeatAaStartInUniprot - 1, details.repeatAaEndInUniprot)
+                !== details.repeatAminoAcidsInUniprot) {
+            failures.push("its amino acids at the repeat's position differ from the repeat's")
+        }
+        if ((alphaFoldApiAnswer.fractionPlddtConfident || 0) + (alphaFoldApiAnswer.fractionPlddtVeryHigh || 0)
+                < MIN_FRACTION_OF_ALPHAFOLD_RESIDUES_WITH_CONFIDENT_PLDDT) {
+            failures.push(`fewer than ${MIN_FRACTION_OF_ALPHAFOLD_RESIDUES_WITH_CONFIDENT_PLDDT * 100}% of its residues have a pLDDT of 70 or more`)
+        }
+        return failures
+    }
+
+    // Asks the AlphaFold API for the model of a UniProt accession's canonical sequence. Returns {answer,
+    // hasOtherIsoformModels}: answer is the API's entry for the accession itself (preferring one whose sequenceChecksum,
+    // an MD5, equals uniprotSequenceMd5), which findAlphaFoldModelQualityCheckFailures then checks, or null when
+    // AlphaFold has no model of it (HTTP 404, or only models of other isoforms, when hasOtherIsoformModels is true).
+    // Returns {error} when the request fails.
+    const fetchAlphaFoldModelInfo = async (uniprotAccession, uniprotSequenceMd5) => {
+        try {
+            const response = await fetch(`https://alphafold.ebi.ac.uk/api/prediction/${encodeURIComponent(uniprotAccession)}`,
+                {credentials: 'omit'})
+            if (response.status === 404) return {answer: null, hasOtherIsoformModels: false}
+            if (response.status !== 200) throw new Error(`the AlphaFold API returned HTTP ${response.status}`)
+            const entries = await response.json()
+            const canonicalEntries = (Array.isArray(entries) ? entries : []).filter(entry =>
+                entry.uniprotAccession === uniprotAccession)
+            const answer = canonicalEntries.find(entry =>
+                (entry.sequenceChecksum || '').toLowerCase() === uniprotSequenceMd5) || canonicalEntries[0] || null
+            return {answer, hasOtherIsoformModels: !answer && Array.isArray(entries) && entries.length > 0}
+        } catch (error) {
+            return {error}
+        }
+    }
+
+    const formatResolution = (structure) => structure.resolutionInAngstroms ? ` ${structure.resolutionInAngstroms} Å` : ''
+
+    // The picker's options: the experimental structures, in their stored order, then the AlphaFold model when it passed
+    // its checks. Each option is {key, label, kind: 'experimental' or 'alphafold', structure or alphaFoldApiAnswer}.
+    const buildProteinStructurePickerOptions = (details, alphaFoldApiAnswer) => {
+        const repeatLength = details.repeatAaEndInUniprot - details.repeatAaStartInUniprot + 1
+        const options = details.experimentalStructures.map(structure => {
+            const pdbId = structure.pdbId.toUpperCase()
+            const notes = [`${structure.numRepeatResiduesResolved} of ${repeatLength} repeat residues resolved`]
+            if (structure.otherUniprotAccessionsInChain.length) {
+                notes.push(`fused to UniProt ${structure.otherUniprotAccessionsInChain.join(', ')}, ` +
+                    `${Math.round(100 * structure.fractionOfResolvedChainThatIsThisProtein)}% of chain is this protein`)
+            }
+            if (structure.repeatLengthInStructure !== null && structure.repeatLengthInStructure !== repeatLength) {
+                notes.push(`repeat ${structure.repeatLengthInStructure} aa here, ${repeatLength} in UniProt`)
+            }
+            return {
+                key: `pdb:${structure.pdbId}:${structure.authorChainId}`, kind: 'experimental', structure,
+                label: `${pdbId} chain ${structure.authorChainId}, ${structure.method}${formatResolution(structure)}: ${notes.join('; ')}`,
+            }
+        })
+        if (alphaFoldApiAnswer) {
+            options.push({
+                key: 'alphafold', kind: 'alphafold', alphaFoldApiAnswer,
+                label: `AlphaFold model ${alphaFoldApiAnswer.entryId} (mean pLDDT ${alphaFoldApiAnswer.globalMetricValue})`,
+            })
+        }
+        return options
+    }
+
+    // The default structure: the first experimental structure that can be the default, else the AlphaFold model, else
+    // the first experimental structure, else null
+    const chooseDefaultProteinStructure = (options) =>
+        options.find(option => option.kind === 'experimental' && option.structure.isEligibleAsDefault)
+        || options.find(option => option.kind === 'alphafold')
+        || options[0]
+        || null
+
+    // The URL of the file to draw for a picker option: the whole PDB entry when it is small enough, else only the
+    // chain that holds the repeat, or the AlphaFold model's current file. RCSB's files are requested as binary CIF,
+    // since 3Dmol.js can't read RCSB's text CIF files whose atom names have an apostrophe (e.g. the O5' of a
+    // nucleotide).
+    const buildProteinStructureFileUrl = (option) => {
+        if (option.kind === 'alphafold') return option.alphaFoldApiAnswer.cifUrl
+        const {pdbId, authorChainId} = option.structure
+        return isWholePdbEntryDrawn(option.structure)
+            ? `https://models.rcsb.org/v1/${pdbId}/full?model_nums=1&encoding=bcif`
+            : `https://models.rcsb.org/v1/${pdbId}/atoms?auth_asym_id=${encodeURIComponent(authorChainId)}&model_nums=1&encoding=bcif`
+    }
+
+    // Whether the whole PDB entry of an experimental structure is drawn, rather than only its chain with the repeat
+    const isWholePdbEntryDrawn = (structure) =>
+        structure.numAtomsInEntry !== null && structure.numAtomsInEntry <= MAX_ATOMS_TO_DRAW_WHOLE_PDB_ENTRY
+
+    // Links that open a protein's AlphaFold entry page, or a PDB entry's RCSB page, in a new tab
+    const buildAlphaFoldEntryLinkHtml = (uniprotAccession, linkTextHtml) =>
+        `<a href="https://alphafold.ebi.ac.uk/entry/${encodeURIComponent(uniprotAccession)}" target="_blank">${linkTextHtml}</a>`
+    const buildRcsbEntryLinkHtml = (pdbId, linkTextHtml) =>
+        `<a href="https://www.rcsb.org/structure/${encodeURIComponent(pdbId.toUpperCase())}" target="_blank">${linkTextHtml}</a>`
+
+    // Where the repeat is in a picker option's file: {chain, residueRanges, otherProteinResidueRanges}, where the ranges
+    // are 'start-end' strings in the file's author numbering, and otherProteinResidueRanges are the chain's fused
+    // partner residues
+    const findRepeatResiduesInProteinStructure = (option, details) => option.kind === 'alphafold'
+        ? {chain: 'A', residueRanges: [`${details.repeatAaStartInUniprot}-${details.repeatAaEndInUniprot}`],
+           otherProteinResidueRanges: []}
+        : {chain: option.structure.authorChainId,
+           residueRanges: option.structure.highlightedAuthorResidueRanges.map(([start, end]) => `${start}-${end}`),
+           otherProteinResidueRanges: option.structure.authorResidueRangesOfOtherProteins.map(([start, end]) => `${start}-${end}`)}
+
+    // Draws a structure file in the viewer: the repeat's chain as a gray cartoon, other chains and the chain's fused
+    // partners faded, and the repeat in red, then zooms to the repeat. fileData is the text of a CIF file or the bytes
+    // (Uint8Array) of a binary CIF file, as fileFormat ('cif' or 'bcif') says. Returns the alpha carbon atoms of the
+    // repeat's residues.
+    const drawProteinStructureWithRepeatHighlighted = (viewer, fileData, fileFormat, repeatResidues) => {
+        viewer.clear()
+        const model = viewer.addModel(fileData, fileFormat)
+        const repeatSelection = {chain: repeatResidues.chain, resi: repeatResidues.residueRanges}
+        viewer.setStyle({}, {cartoon: {color: PROTEIN_STRUCTURE_COLORS.faded}})
+        viewer.setStyle({chain: repeatResidues.chain}, {cartoon: {color: PROTEIN_STRUCTURE_COLORS.chain}})
+        if (repeatResidues.otherProteinResidueRanges.length) {
+            viewer.setStyle({chain: repeatResidues.chain, resi: repeatResidues.otherProteinResidueRanges},
+                            {cartoon: {color: PROTEIN_STRUCTURE_COLORS.faded}})
+        }
+        viewer.setStyle(repeatSelection, {cartoon: {color: PROTEIN_STRUCTURE_COLORS.repeat},
+                                          stick: {color: PROTEIN_STRUCTURE_COLORS.repeat, radius: 0.15}})
+        viewer.zoomTo(repeatSelection)
+        viewer.render()
+        return model.selectedAtoms({...repeatSelection, atom: 'CA'})
+    }
+
+    // The caption under the viewer for a drawn option
+    const buildProteinStructureCaptionHtml = (option, details, repeatAlphaCarbonAtoms) => {
+        if (option.kind === 'alphafold') {
+            const answer = option.alphaFoldApiAnswer
+            const meanRepeatPlddt = repeatAlphaCarbonAtoms.length
+                ? (repeatAlphaCarbonAtoms.reduce((sum, atom) => sum + atom.b, 0) / repeatAlphaCarbonAtoms.length).toFixed(1)
+                : 'unknown'
+            return `${buildAlphaFoldEntryLinkHtml(details.uniprotAccession, `AlphaFold model ${escapeHtmlText(answer.entryId)}`)} (version ${escapeHtmlText(answer.latestVersion)}), a prediction, not an
+                experimental structure. The repeat (UniProt ${details.uniprotAccession} aa ${details.repeatAaStartInUniprot}-${details.repeatAaEndInUniprot})
+                is red. Its mean pLDDT is ${meanRepeatPlddt}, and the whole model's is ${escapeHtmlText(answer.globalMetricValue)}
+                (pLDDT is AlphaFold's 0 to 100 confidence score; values below 50 usually mean a disordered region).`
+        }
+        const structure = option.structure
+        const pdbId = structure.pdbId.toUpperCase()
+        const sentences = [
+            `${buildRcsbEntryLinkHtml(pdbId, `PDB ${escapeHtmlText(pdbId)}`)}
+            chain ${escapeHtmlText(structure.authorChainId)} (${escapeHtmlText(structure.method)}${formatResolution(structure)}), with the
+            repeat's resolved residues (UniProt ${details.uniprotAccession} aa ${details.repeatAaStartInUniprot}-${details.repeatAaEndInUniprot}) in red.`,
+            isWholePdbEntryDrawn(structure)
+                ? 'Any other chains of the entry are drawn in light gray.'
+                : `Only this chain is drawn, since the entry has ${structure.numAtomsInEntry === null ? 'an unknown number of' : structure.numAtomsInEntry.toLocaleString()} atoms.`,
+        ]
+        if (structure.otherUniprotAccessionsInChain.length) {
+            sentences.push(`This chain is a fusion construct: ${Math.round(100 * structure.fractionOfResolvedChainThatIsThisProtein)}%
+                of its resolved residues are this protein, and the rest, drawn in light gray, are UniProt
+                ${structure.otherUniprotAccessionsInChain.map(escapeHtmlText).join(', ')}.`)
+        }
+        if (!structure.isEligibleAsDefault) {
+            sentences.push(`Caution: ${structure.reasonsNotEligibleAsDefault.map(reason =>
+                PROTEIN_STRUCTURE_TEXT_BY_REASON_NOT_ELIGIBLE_AS_DEFAULT[reason] || reason).join('; ')}.`)
+        }
+        const numHighlightedResidues = new Set(repeatAlphaCarbonAtoms.map(atom => atom.resi)).size
+        if (numHighlightedResidues < structure.numRepeatResiduesResolved) {
+            sentences.push(`<span style="color: #9f3a38;">Only ${numHighlightedResidues} of the
+                ${structure.numRepeatResiduesResolved} resolved repeat residues were found in the file, so the highlight may be incomplete.</span>`)
+        }
+        return sentences.join(' ')
+    }
+
+    // Downloads and draws a picker option, then fills the caption. The viewer is emptied first, so that the previous
+    // structure (maybe another locus's) isn't shown while loading, and the caption shows a message if a download fails
+    // or WebGL is unavailable.
+    const showProteinStructure = async (option, details) => {
+        const drawId = ++latestProteinStructureDrawId
+        const isStillLatestDraw = () => drawId === latestProteinStructureDrawId
+        const fileUrl = buildProteinStructureFileUrl(option)
+        const repeatResidues = findRepeatResiduesInProteinStructure(option, details)
+        if (proteinStructureViewer) {
+            proteinStructureViewer.clear()
+            proteinStructureViewer.render()
+        }
+        $('#protein-structure-viewer-slot').attr('data-highlighted-residues', JSON.stringify(repeatResidues))
+        $('#protein-structure-caption').html(
+            '<div class="loading-indicator"><div class="ui small active inline loader"></div><span>Loading the structure&hellip;</span></div>')
+        try {
+            const [$3Dmol, response] = await Promise.all([
+                loadProteinStructureViewerLibraryOnce(), fetch(fileUrl, {credentials: 'omit'})])
+            if (response.status !== 200) throw new Error(`the structure file request returned HTTP ${response.status}`)
+            const fileFormat = option.kind === 'alphafold' ? 'cif' : 'bcif'
+            const fileData = fileFormat === 'cif' ? await response.text() : new Uint8Array(await response.arrayBuffer())
+            if (!isStillLatestDraw()) return
+            if (!proteinStructureViewer) {
+                try {
+                    proteinStructureViewer = $3Dmol.createViewer(proteinStructureViewerElement, {backgroundColor: 'white'})
+                } catch (viewerError) {
+                    // 3Dmol.js throws a string here, e.g. when the browser has no WebGL
+                    throw new Error(`the 3D viewer couldn't start (${viewerError}); it needs WebGL`)
+                }
+            }
+            proteinStructureViewer.resize()
+            const repeatAlphaCarbonAtoms = drawProteinStructureWithRepeatHighlighted(
+                proteinStructureViewer, fileData, fileFormat, repeatResidues)
+            $('#protein-structure-caption').html(buildProteinStructureCaptionHtml(option, details, repeatAlphaCarbonAtoms))
+        } catch (error) {
+            console.error('Failed to draw the protein structure:', error)
+            if (isStillLatestDraw()) {
+                $('#protein-structure-caption').html(`<p style="color: #9f3a38;">Couldn't draw the structure:
+                    ${escapeHtmlText(error.message)}. It can be viewed at ${option.kind === 'alphafold'
+                        ? buildAlphaFoldEntryLinkHtml(details.uniprotAccession, 'AlphaFold')
+                        : buildRcsbEntryLinkHtml(option.structure.pdbId, 'RCSB')}.</p>`)
+            }
+        }
+    }
+
+    // Fills the Protein Structure section for a catalog row. A row without ProteinStructureDetails (a locus outside
+    // protein coding exons) clears the section and downloads nothing.
+    const renderProteinStructureSection = async (row) => {
+        const sectionSelector = '#locus-page-protein-structure'
+        const sectionTitle = `Protein Structure <i class="question circle icon link protein-structure-help" style="margin-left: 8px;" data-html="${escapeHtmlText(PROTEIN_STRUCTURE_HELP_TEXT)}"></i>`
+        const renderSection = (html) => {
+            renderLocusPageSection(sectionSelector, sectionTitle, [html])
+            $(`${sectionSelector} .protein-structure-help`).popup({on: 'click'})
+        }
+        const renderId = ++latestProteinStructureDrawId
+        if (!row['ProteinStructureDetails']) {
+            $(sectionSelector).html('')
+            return
+        }
+        let details
+        try {
+            details = JSON.parse(row['ProteinStructureDetails'])
+        } catch (error) {
+            renderSection(`<p style="color: #9f3a38;">Couldn't read this locus's protein structure details: ${escapeHtmlText(error.message)}</p>`)
+            return
+        }
+        if (details.reasonRepeatNotPlaced) {
+            renderSection(`<p>${escapeHtmlText(PROTEIN_STRUCTURE_TEXT_BY_REASON_REPEAT_NOT_PLACED[details.reasonRepeatNotPlaced]
+                || details.reasonRepeatNotPlaced)}</p>`)
+            return
+        }
+
+        const locusId = row['LocusId']
+        renderSection('<div class="loading-indicator"><div class="ui small active inline loader"></div><span>Loading protein structures&hellip;</span></div>')
+        const alphaFold = await fetchAlphaFoldModelInfo(details.uniprotAccession, details.uniprotSequenceMd5)
+        // A later render (of another locus, or of this one again, e.g. after Back) supersedes this one
+        if (renderId !== latestProteinStructureDrawId
+            || parseAndNormalizeLocusId(GLOBAL_PAGE_STATE['locusId'])?.locusId !== locusId) return
+        const alphaFoldCheckFailures = alphaFold.answer ? findAlphaFoldModelQualityCheckFailures(alphaFold.answer, details) : []
+        const options = buildProteinStructurePickerOptions(
+            details, alphaFoldCheckFailures.length ? null : alphaFold.answer)
+        const defaultOption = chooseDefaultProteinStructure(options)
+
+        const alphaFoldEntryLink = buildAlphaFoldEntryLinkHtml(details.uniprotAccession, 'AlphaFold entry')
+        const alphaFoldNote = alphaFold.error
+            ? `The AlphaFold model couldn't be looked up (${escapeHtmlText(alphaFold.error.message)}).`
+            : alphaFold.hasOtherIsoformModels
+                ? `AlphaFold has models of other isoforms of this protein only (see the ${alphaFoldEntryLink}).`
+            : !alphaFold.answer
+                ? 'AlphaFold has no model of this protein (e.g. it is longer than 2,700 amino acids).'
+                : alphaFoldCheckFailures.length
+                    ? `The AlphaFold model isn't offered because ${alphaFoldCheckFailures.map(escapeHtmlText).join('; ')} (see the ${alphaFoldEntryLink}).`
+                    : ''
+        const numMoreStructures = details.numExperimentalStructuresThatResolveRepeat - details.experimentalStructures.length
+        const moreStructuresNote = numMoreStructures > 0
+            ? `${numMoreStructures} more experimental structure${numMoreStructures === 1 ? '' : 's'} at
+               <a href="https://www.ebi.ac.uk/pdbe/pdbe-kb/proteins/${encodeURIComponent(details.uniprotAccession)}" target="_blank">PDBe-KB</a>.`
+            : ''
+        if (!defaultOption) {
+            renderSection(`<p>No experimental structure resolves this repeat (UniProt ${escapeHtmlText(details.uniprotAccession)} aa
+                ${details.repeatAaStartInUniprot}-${details.repeatAaEndInUniprot}). ${alphaFoldNote}</p>`)
+            return
+        }
+
+        renderSection(`
+            <div style="margin-bottom: 8px;">
+                <select id="protein-structure-picker" class="ui dropdown" style="max-width: 100%;">
+                    ${options.map(option => `<option value="${escapeHtmlText(option.key)}"${option === defaultOption ? ' selected' : ''}>${escapeHtmlText(option.label)}</option>`).join('')}
+                </select>
+            </div>
+            <div style="margin-bottom: 6px;">
+                <a href="#" id="protein-structure-zoom-to-repeat">Zoom to repeat</a> &nbsp; | &nbsp;
+                <a href="#" id="protein-structure-show-whole-entry">Show whole structure</a>
+            </div>
+            <div id="protein-structure-viewer-slot"></div>
+            <div id="protein-structure-caption" style="margin-top: 8px;"></div>
+            <p style="color: #666; margin-top: 8px;">${[moreStructuresNote, alphaFoldNote].filter(Boolean).join(' ')}</p>`)
+
+        if (!proteinStructureViewerElement) {
+            proteinStructureViewerElement = document.createElement('div')
+            proteinStructureViewerElement.style.cssText = 'width: 100%; height: 450px; position: relative; border: 1px solid #ddd;'
+        }
+        $('#protein-structure-viewer-slot').append(proteinStructureViewerElement)
+        let shownOption = defaultOption
+        $('#protein-structure-picker').on('change', function () {
+            shownOption = options.find(option => option.key === this.value)
+            showProteinStructure(shownOption, details)
+        })
+        $('#protein-structure-zoom-to-repeat').on('click', (event) => {
+            event.preventDefault()
+            if (!proteinStructureViewer) return
+            const repeatResidues = findRepeatResiduesInProteinStructure(shownOption, details)
+            proteinStructureViewer.zoomTo({chain: repeatResidues.chain, resi: repeatResidues.residueRanges})
+            proteinStructureViewer.render()
+        })
+        $('#protein-structure-show-whole-entry').on('click', (event) => {
+            event.preventDefault()
+            if (!proteinStructureViewer) return
+            proteinStructureViewer.zoomTo()
+            proteinStructureViewer.render()
+        })
+        showProteinStructure(defaultOption, details)
+    }
+</script>

@@ -2,8 +2,8 @@
 site's BigQuery quota or its HPRC256 locus lookup service.
 
 Only the page's own files (served locally) and its CDN libraries are fetched. Requests to the BigQuery proxy
-(cloudfunctions.net) and to the lookup service (run.app) are answered by the functions the test passes in, and any
-other request gets an empty answer. A request that reaches the network any other way is recorded, so that the test can
+(cloudfunctions.net), to the lookup service (run.app) and to any host the test names in answer_request_by_host are
+answered by the functions the test passes in, and any other request gets an empty answer. A request that reaches the network any other way is recorded, so that the test can
 fail on it.
 """
 
@@ -21,7 +21,7 @@ def get_host(url):
 
 
 def open_browser_context_that_answers_requests_locally(browser, answer_query_db_request, answer_lookup_service_request,
-                                                       **new_context_options):
+                                                       answer_request_by_host=None, **new_context_options):
     """Opens a browser context whose requests are answered as the module docstring describes.
 
     Args:
@@ -30,6 +30,8 @@ def open_browser_context_that_answers_requests_locally(browser, answer_query_db_
             (cloudfunctions.net) and fulfills it.
         answer_lookup_service_request: a function that takes the Playwright route of a request to the HPRC256 locus
             lookup service (run.app) and fulfills it.
+        answer_request_by_host: optional {host name: a function that takes the Playwright route of a request to that
+            host and fulfills it}, e.g. for the AlphaFold and RCSB requests of the Protein Structure section.
         **new_context_options: passed to browser.new_context (e.g. viewport).
 
     Returns:
@@ -49,6 +51,8 @@ def open_browser_context_that_answers_requests_locally(browser, answer_query_db_
             answer_query_db_request(route)
         elif host.endswith("run.app"):
             answer_lookup_service_request(route)
+        elif host in (answer_request_by_host or {}):
+            answer_request_by_host[host](route)
         else:
             route.fulfill(status=200, body="")
 

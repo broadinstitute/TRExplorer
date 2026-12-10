@@ -130,6 +130,13 @@
     <div class="ui row">
         <div class="three wide column"></div>
         <div class="ten wide column">
+            <div id="locus-page-protein-structure"></div>
+        </div>
+        <div class="three wide column"></div>
+    </div>
+    <div class="ui row">
+        <div class="three wide column"></div>
+        <div class="ten wide column">
             <div id="locus-page-allele-sequences"></div>
         </div>
         <div class="three wide column"></div>
@@ -138,6 +145,7 @@
 <div style="min-height: 50px;"></div>
 
 {% include "utils_for_tissue_expression_plots.html" %}
+{% include "utils_for_protein_structure_viewer.html" %}
 
 <script>
     // Add back link and page title above IGV (outside igv-row so it's always visible)
@@ -318,6 +326,7 @@
         "PfamDomainDetails",
         "MobiDBLiteDisorderedRegionDetails",
         "PfamAndMobiDBLiteProteinId",
+        "ProteinStructureDetails",
 
         ...LINKS_TO_OTHER_WEBSITES_FOR_LOCUS_PAGE.flatMap(link => link.requiredColumns),
     ]
@@ -705,6 +714,7 @@
         renderLocusPageSection('#locus-page-splicing-and-expression-effects', 'Splicing and Expression Effects',
             generateSplicingAndExpressionEffectsSubsections(row))
         renderTissueExpressionSection(row['LocusId'])
+        renderProteinStructureSection(row)
 
         // Lazy-fetch the list of TRGT intervals that genotyped this LocusId, then
         // wire the interval selector. The selector drives all five HPRC256 panels:

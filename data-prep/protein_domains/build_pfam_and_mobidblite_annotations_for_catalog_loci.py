@@ -462,17 +462,22 @@ def write_tabix_indexed_gtf(gtf_lines, output_path):
         subprocess.run(command, check=True)
 
 
-def fetch_json(url, num_attempts=5):
-    """Returns the JSON at a URL, retrying after errors and rate limits; None if every attempt fails."""
+def fetch_text(url, headers, parse=str, num_attempts=5):
+    """Returns parse(the text at a URL), requested with the given headers, retrying after errors, rate limits and
+    answers that parse fails on; None if every attempt fails."""
     for attempt in range(num_attempts):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/json"}),
-                                        timeout=60) as response:
-                return json.loads(response.read() or "null")
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
+                return parse(response.read().decode())
         except Exception as e:
             print(f"  {url}: {e}")
             time.sleep(2 ** attempt)
     return None
+
+
+def fetch_json(url):
+    """Returns the JSON at a URL, retrying after errors and rate limits; None if every attempt fails."""
+    return fetch_text(url, {"Accept": "application/json"}, parse=lambda text: json.loads(text or "null"))
 
 
 def compare_with_ensembl_rest_mapping(sampled_matches):
@@ -548,18 +553,18 @@ def build_html_table(header, rows):
             + "</table>")
 
 
-def write_report(output_path, sections):
-    """Writes a standalone HTML report from (title, html) sections."""
-    body = "".join(f"<h2>{html.escape(title)}</h2>{content}" for title, content in sections)
+def write_report(output_path, sections, title="Pfam and MobiDB-lite annotations for TRExplorer catalog loci"):
+    """Writes a standalone HTML report from (section title, html) sections, with title as its title and heading."""
+    body = "".join(f"<h2>{html.escape(section_title)}</h2>{content}" for section_title, content in sections)
     Path(output_path).write_text(f"""<!doctype html><html><head><meta charset="utf-8">
-<title>Pfam and MobiDB-lite annotations</title><style>
+<title>{html.escape(title)}</title><style>
 body {{ font-family: -apple-system, Helvetica, Arial, sans-serif; margin: 2em auto; max-width: 1100px; padding: 0 16px;
        color: #222; }}
 table {{ border-collapse: collapse; margin: 0.5em 0 1.5em; font-size: 0.9em; }}
 td, th {{ border: 1px solid #ccc; padding: 3px 8px; text-align: left; vertical-align: top; }}
 th {{ background: #f0f0f0; }}
 .ok {{ color: #1a7f37; }} .bad {{ color: #c62828; }}
-</style></head><body><h1>Pfam and MobiDB-lite annotations for TRExplorer catalog loci</h1>{body}</body></html>""")
+</style></head><body><h1>{html.escape(title)}</h1>{body}</body></html>""")
 
 
 def open_text(path):
