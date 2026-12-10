@@ -220,3 +220,7 @@ CLAUDE_HISTORY_*.md
 
 # Local operations notes and checks (e.g. BigQuery cost controls), kept out of the code base
 /ops/
+
+# Local planning notes and Claude Code settings
+/protein_domain_columns_plan.html
+/website/.claude/

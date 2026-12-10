@@ -8807,12 +8807,6 @@ gtag('config', 'G-6R8FPBQRFH');
         border-spacing: 12px 6px;
     }
 
-    /* The repeat sequence under the left table may break between any two bases */
-    .locus-page-repeat-sequence span {
-        white-space: normal !important;
-        overflow-wrap: anywhere;
-    }
-
     .left-col {
         display: flex;
         padding-right: 20px;
@@ -10393,9 +10387,9 @@ gtag('config', 'G-6R8FPBQRFH');
         // The Locus Id row has a smaller font
         locusPageRow1Box1 += `<tr><td class="locus-info-label">Locus Id:</td><td style="font-size:0.9em !important">${showTruncatedSequence(row['LocusId'], 30, false)}</td><td>${getHelpIcon('LocusId')}</td></tr>`
         locusPageRow1Box1 += `<tr><td colspan="3" style="padding-top: 30px"></td></tr>`
-        // A width of 0 with a min-width of 100% keeps the sequence from widening the table, so it wraps within the
-        // table's width rather than running into the right column
-        locusPageRow1Box1 += `<tr><td colspan="3"><div class="locus-page-repeat-sequence" style="width: 0; min-width: 100%">`
+        // The sequence is on one line, which may run past the table into the space below the right column (which has
+        // fewer rows than this table). The cell's height keeps room for it, since it is positioned outside the layout.
+        locusPageRow1Box1 += `<tr><td colspan="3" style="position: relative; height: 70px"><div class="locus-page-repeat-sequence" style="position: absolute; top: 0px; left: 0px; z-index: 1000">`
         locusPageRow1Box1 += `<div class="locus-info-label" style="padding-bottom: 10px">Repeat sequence in hg38:</div>`
         locusPageRow1Box1 += `${showTruncatedSequence(row['ReferenceRepeatSequence'], 100, true, false, true)}`
         locusPageRow1Box1 += `</div></td></tr>`
