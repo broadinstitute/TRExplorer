@@ -16,6 +16,12 @@
         border-spacing: 12px 6px;
     }
 
+    /* The repeat sequence under the left table may break between any two bases */
+    .locus-page-repeat-sequence span {
+        white-space: normal !important;
+        overflow-wrap: anywhere;
+    }
+
     .left-col {
         display: flex;
         padding-right: 20px;
@@ -274,7 +280,6 @@
         "AoU1_MaxAllele",
         "AoU1_NumCalledAlleles",
         "AoU1_VariationClusterSpan",
-        "AoU1_OE_LengthPercentile",
 
         // The summary statistics of the AoU phase 2 datasets, and the variation cluster their statistics came from
         ...AOU2_DATASETS.flatMap(dataset =>
@@ -623,17 +628,23 @@
             locusPageRow1Box1 += buildLocusInfoRowHtml('Pseudoautosomal Region',
                 TABLE_COLUMNS['PseudoautosomalRegion'].getValue(row), 'PseudoautosomalRegion')
         }
-        // Only loci with an AoU1 constraint value have this row
-        if (row['AoU1_OE_LengthPercentile'] != null) {
-            locusPageRow1Box1 += buildLocusInfoRowHtml(TABLE_COLUMNS['AoU1_OE_LengthPercentile'].displayName,
-                TABLE_COLUMNS['AoU1_OE_LengthPercentile'].getValue(row), 'AoU1_OE_LengthPercentile')
-        }
+        // A locus outside every segdup shows "not in a segdup" rather than a blank value, in gray so that it stands out
+        // less than a value
+        const notInASegdupHtml = `<span style="color: ${NUMERIC_ZERO_COLOR};">not in a segdup</span>`
+        locusPageRow1Box1 += [
+            ['Repeat Masker', 'RepeatMaskerIntervals'],
+            [TABLE_COLUMNS['UCSC_SegDupMaxSequenceIdentity'].displayName, 'UCSC_SegDupMaxSequenceIdentity', notInASegdupHtml],
+            [TABLE_COLUMNS['Vollger2022_SegDupMaxSequenceIdentity'].displayName, 'Vollger2022_SegDupMaxSequenceIdentity', notInASegdupHtml],
+        ].map(([label, columnName, valueWhenEmpty = '']) =>
+            buildLocusInfoRowHtml(label, TABLE_COLUMNS[columnName].getValue(row) || valueWhenEmpty, columnName)).join('')
         locusPageRow1Box1 += buildLocusInfoRowHtml('Variation Cluster', TABLE_COLUMNS['variationCluster'].getValue(row) || 'no', 'variationCluster')
         locusPageRow1Box1 += buildLocusInfoRowHtml('Source', TABLE_COLUMNS['Source'].getValue(row) || '', 'Source')
         // The Locus Id row has a smaller font
         locusPageRow1Box1 += `<tr><td class="locus-info-label">Locus Id:</td><td style="font-size:0.9em !important">${showTruncatedSequence(row['LocusId'], 30, false)}</td><td>${getHelpIcon('LocusId')}</td></tr>`
         locusPageRow1Box1 += `<tr><td colspan="3" style="padding-top: 30px"></td></tr>`
-        locusPageRow1Box1 += `<tr><td colspan="3" style="position: relative"><div style="position: absolute; top: 0px; left: 0px; z-index: 1000">`
+        // A width of 0 with a min-width of 100% keeps the sequence from widening the table, so it wraps within the
+        // table's width rather than running into the right column
+        locusPageRow1Box1 += `<tr><td colspan="3"><div class="locus-page-repeat-sequence" style="width: 0; min-width: 100%">`
         locusPageRow1Box1 += `<div class="locus-info-label" style="padding-bottom: 10px">Repeat sequence in hg38:</div>`
         locusPageRow1Box1 += `${showTruncatedSequence(row['ReferenceRepeatSequence'], 100, true, false, true)}`
         locusPageRow1Box1 += `</div></td></tr>`
@@ -642,9 +653,6 @@
         $("#locus-page-row1-box1").html(locusPageRow1Box1)
 
         let locusPageRow1Box2 = '<table class="locus-info-table">'
-        // A locus outside every segdup shows "not in a segdup" rather than a blank value, in gray so that it stands out
-        // less than a value
-        const notInASegdupHtml = `<span style="color: ${NUMERIC_ZERO_COLOR};">not in a segdup</span>`
         // A locus in coding exons that doesn't overlap a Pfam match or disordered region of its protein
         const noProteinFeatureHtml = `<span style="color: ${NUMERIC_ZERO_COLOR};">none</span>`
         locusPageRow1Box2 += [
@@ -657,9 +665,6 @@
                 ['Disordered Regions', 'MobiDBLiteDisorderedRegions', noProteinFeatureHtml],
                 ['Pfam/MobiDB Protein', 'PfamAndMobiDBLiteProteinId'],
             ] : []),
-            ['Repeat Masker', 'RepeatMaskerIntervals'],
-            [TABLE_COLUMNS['UCSC_SegDupMaxSequenceIdentity'].displayName, 'UCSC_SegDupMaxSequenceIdentity', notInASegdupHtml],
-            [TABLE_COLUMNS['Vollger2022_SegDupMaxSequenceIdentity'].displayName, 'Vollger2022_SegDupMaxSequenceIdentity', notInASegdupHtml],
         ].map(([label, columnName, valueWhenEmpty = '']) =>
             buildLocusInfoRowHtml(label, TABLE_COLUMNS[columnName].getValue(row) || valueWhenEmpty, columnName)).join('')
         // Only loci that another website has a page about have this row

@@ -120,7 +120,7 @@ def open_locus_page_and_read_its_right_hand_table(open_locus_page, gnomad_locus_
 
 def test_the_links_row_is_the_last_row_of_the_right_hand_table(open_locus_page):
     right_hand_table = open_locus_page_and_read_its_right_hand_table(open_locus_page, STANDALONE_GNOMAD_LOCUS_ID)
-    assert right_hand_table["labels"][-2:] == ["Vollger 2022 SegDups:", "Links:"]
+    assert right_hand_table["labels"][-2:] == ["MANE Transcript Id:", "Links:"]
     assert right_hand_table["lastRowLinks"] == [
         {"text": "gnomAD-LR", "href": GNOMAD_LR_URL_TEMPLATE.format(STANDALONE_GNOMAD_LOCUS_ID)}]
 
@@ -128,4 +128,4 @@ def test_the_links_row_is_the_last_row_of_the_right_hand_table(open_locus_page):
 def test_a_locus_without_a_gnomad_locus_id_has_no_links_row(open_locus_page):
     right_hand_table = open_locus_page_and_read_its_right_hand_table(open_locus_page, None)
     assert "Links:" not in right_hand_table["labels"]
-    assert right_hand_table["labels"][-1] == "Vollger 2022 SegDups:"
+    assert right_hand_table["labels"][-1] == "MANE Transcript Id:"
