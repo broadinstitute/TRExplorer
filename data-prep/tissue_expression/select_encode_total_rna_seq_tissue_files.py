@@ -1,4 +1,4 @@
-"""Step 4 of the tissue expression pipeline (see README.md): lists the released GRCh38 human tissue total RNA-seq
+"""Step 2 of the tissue expression pipeline (see README.md): lists the released GRCh38 human tissue total RNA-seq
 experiments on the ENCODE portal and, for every biological replicate of each, its files on GENCODE v29: the RSEM
 transcript quantifications (the TPM table; RSEM, as GTEx uses, rather than the experiment's kallisto table) and the plus
 and minus strand signal of unique reads (or, for an experiment that has only that, the unstranded signal of unique
@@ -10,7 +10,7 @@ quality warnings of the experiment, and for each file its accession, its address
 size and its md5. All these files are open access. The last columns come from the STAR quality metric of the
 replicate's genome alignments file (its accession is listed): the run type (single-ended or paired-ended), the number
 of uniquely mapped reads, and the mate read length (STAR's average input read length, halved for paired-end runs). Step
-6 uses them to turn the signal files, which are in reads per million uniquely mapped reads, into TPM.
+4 uses them to turn the signal files, which are in reads per million uniquely mapped reads, into TPM.
 
 Usage:
     python3 select_encode_total_rna_seq_tissue_files.py

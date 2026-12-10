@@ -1,4 +1,4 @@
-"""Runs step 6 of the tissue expression pipeline (see README.md) on Modal: one call of
+"""Runs step 4 of the tissue expression pipeline (see README.md) on Modal: one call of
 compute_encode_total_rna_read_depth_for_one_experiment.py per ENCODE experiment of the manifest, then, once they have
 all finished, one call of combine_encode_total_rna_read_depth_of_all_experiments.py combine-chromosome per chromosome.
 
@@ -30,7 +30,7 @@ Then, locally (read_depth_work must exist first, or modal volume get writes ever
         --output-dir .
     (with the same --tissue-group as the run, if it had one)
 Then upload the read depth table, its .row_offsets.tsv.gz and .tbi next to the other lookup files (see README.md, step
-6) before deploying the lookup service with its encodeReadDepth table.
+4) before deploying the lookup service with its encodeReadDepth table.
 """
 
 import os

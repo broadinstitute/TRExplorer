@@ -3,11 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
 import pysam
 
-from transcripts_spanning_loci_utils import compute_expression_proportion, compute_lower_median, \
-    compute_tissue_category_columns, compute_transcript_region_with_upstream_extension, \
+from transcripts_spanning_loci_utils import compute_tissue_category_columns, compute_transcript_region_with_upstream_extension, \
     convert_gtex_tissue_name_to_gnomad_style, find_intervals_overlapping_each_locus, format_number_for_tsv, \
     format_tissue_category_columns, get_tissue_expression_column_names, parse_gencode_gtf_transcripts, \
     read_catalog_loci_by_chromosome, read_tissue_to_tissue_category_tsv, round_to_4_significant_digits, \
@@ -43,7 +41,7 @@ class TissueToTissueCategoryFileTests(unittest.TestCase):
                 read_tissue_to_tissue_category_tsv(path)
 
 
-class NameAndMedianTests(unittest.TestCase):
+class TissueNameTests(unittest.TestCase):
 
     def test_convert_gtex_tissue_name_to_gnomad_style(self):
         self.assertEqual(convert_gtex_tissue_name_to_gnomad_style("Brain - Anterior cingulate cortex (BA24)"),
@@ -53,11 +51,6 @@ class NameAndMedianTests(unittest.TestCase):
         self.assertEqual(convert_gtex_tissue_name_to_gnomad_style("Cells - EBV-transformed lymphocytes"),
                          "Cells_EBV_transformedlymphocytes")
         self.assertEqual(convert_gtex_tissue_name_to_gnomad_style("Whole Blood"), "WholeBlood")
-
-    def test_compute_lower_median(self):
-        self.assertEqual(compute_lower_median([1, 3, 5, 6, 7, 9]), 5)
-        self.assertEqual(compute_lower_median([4, 1, 3]), 3)
-        np.testing.assert_array_equal(compute_lower_median(np.array([[1, 2], [5, 3]]), axis=1), [1, 3])
 
 
 class TranscriptModelTests(unittest.TestCase):
@@ -71,6 +64,7 @@ class TranscriptModelTests(unittest.TestCase):
             f"chr1\tHAVANA\ttranscript\t100\t500\t.\t-\t.\t{attributes}",
             f"chr1\tHAVANA\texon\t400\t500\t.\t-\t.\t{attributes} exon_number 1;",
             f"chr1\tHAVANA\texon\t100\t200\t.\t-\t.\t{attributes} exon_number 2;",
+            # CDS lines are ignored
             f"chr1\tHAVANA\tCDS\t150\t200\t.\t-\t0\t{attributes} exon_number 2;",
         ]
         with tempfile.TemporaryDirectory() as d:
@@ -80,8 +74,7 @@ class TranscriptModelTests(unittest.TestCase):
             transcripts = parse_gencode_gtf_transcripts(path)
         self.assertEqual(transcripts, [{
             "transcript_id": "T1.2", "gene_id": "G1.1", "gene_name": "GENE1", "transcript_type": "protein_coding",
-            "chrom": "chr1", "strand": "-", "start_0based": 99, "end": 500, "exons": [(99, 200), (399, 500)],
-            "coding_sequence_intervals": [(149, 200)]}])
+            "chrom": "chr1", "strand": "-", "start_0based": 99, "end": 500, "exons": [(99, 200), (399, 500)]}])
 
     def test_upstream_extension(self):
         plus = {"strand": "+", "start_0based": 5000, "end": 6000}
@@ -152,13 +145,6 @@ class TissueCategoryColumnTests(unittest.TestCase):
         self.assertEqual(format_number_for_tsv(0.3), "0.3")
         self.assertEqual(format_number_for_tsv(0.0), "0")
         self.assertEqual(format_number_for_tsv(1234.5), "1234.5")
-
-
-class PextTests(unittest.TestCase):
-
-    def test_compute_expression_proportion(self):
-        np.testing.assert_array_equal(compute_expression_proportion(np.array([1.0, 0.0]), np.array([2.0, 0.0])),
-                                      [0.5, np.nan])
 
 
 class FileFormatTests(unittest.TestCase):

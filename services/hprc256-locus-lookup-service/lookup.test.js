@@ -1015,12 +1015,12 @@ describe('Asm305 table', { skip: !realAsm305TableLocation && 'set ASM305_TABLE_P
 const ROW_ID_TABLE_HEADER_TEXT = [
     '##tissues=Liver,Lung',
     '##tissue_sample_counts=3,2',
-    '#chrom\tstart_0based\tend\tLocusId\ttranscript_set_id\trow_byte_offset\trow_compressed_byte_length\tpext_gene_name',
+    '#chrom\tstart_0based\tend\tLocusId\ttranscript_set_id\trow_byte_offset\trow_compressed_byte_length\texample_column',
     '',
 ].join('\n')
 
 /* A stand-in for a table read the second way (readRowIdTablePart): dataRows are { rowId, text } (text
- * is the row after its id), and indexLines are [chrom, start, end, LocusId, rowId, pextGeneName]. A
+ * is the row after its id), and indexLines are [chrom, start, end, LocusId, rowId, exampleColumnValue]. A
  * row index line can be given a wrong row id with wrongRowIdOfLocusId. */
 const fakeRowIdTable = ({ dataRows, indexLines, headerText = ROW_ID_TABLE_HEADER_TEXT, linesError, wrongRowIdOfLocusId } = {}) => {
     const members = [gzipSync('#transcript_set_id\tgene_names\tLiver\tLung\n')]
@@ -1033,9 +1033,9 @@ const fakeRowIdTable = ({ dataRows, indexLines, headerText = ROW_ID_TABLE_HEADER
         members.push(member)
     }
     const dataFileBytes = Buffer.concat(members)
-    const lines = indexLines.map(([chrom, start, end, locusId, rowId, pextGeneName]) => [
+    const lines = indexLines.map(([chrom, start, end, locusId, rowId, exampleColumnValue]) => [
         chrom, String(start), String(end), locusId, locusId === wrongRowIdOfLocusId ? `${rowId}9` : rowId,
-        String(rowByteRange[rowId][0]), String(rowByteRange[rowId][1]), pextGeneName])
+        String(rowByteRange[rowId][0]), String(rowByteRange[rowId][1]), exampleColumnValue])
     return {
         rowIndexFile: {
             getHeader: async () => headerText,
@@ -1070,7 +1070,7 @@ describe('tissue expression tables', () => {
         assert.deepEqual(await readRowIdTablePart(table, locusOf('1-100-110-CAG')), {
             found: true,
             headerValues: { tissues: 'Liver,Lung', tissue_sample_counts: '3,2' },
-            rowIndexColumns: { pext_gene_name: 'GENE1' },
+            rowIndexColumns: { example_column: 'GENE1' },
             row: ['1', 'GENE1', '1,2.5,0', '0,3'],
         })
     })
@@ -1079,7 +1079,7 @@ describe('tissue expression tables', () => {
         const table = fakeRowIdTable({ dataRows: [GENE1_ROW, GENE2_ROW], indexLines: ROW_ID_TABLE_INDEX_LINES })
         assert.deepEqual((await readRowIdTablePart(table, locusOf('1-500-530-CAG'))).row[0], '1')
         assert.deepEqual((await readRowIdTablePart(table, locusOf('1-500-520-AG'))).row, ['2', 'GENE2,GENE3', '5,5,5', '0,0'])
-        assert.deepEqual((await readRowIdTablePart(table, locusOf('1-500-530-CAG'))).rowIndexColumns, { pext_gene_name: '' })
+        assert.deepEqual((await readRowIdTablePart(table, locusOf('1-500-530-CAG'))).rowIndexColumns, { example_column: '' })
     })
 
     test('a locus without a row index line is not found', async () => {

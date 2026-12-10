@@ -1,20 +1,12 @@
-"""Step 3 of the tissue expression pipeline (see README.md): for every catalog locus in or near a transcript, the GTEx v10
+"""Step 1 of the tissue expression pipeline (see README.md): for every catalog locus in or near a transcript, the GTEx v10
 TPM of the transcripts spanning it, per sample, per tissue and per tissue category.
 
 The transcript set of a locus is every GENCODE transcript, of any gene and either strand, whose span extended
 --promoter-size-upstream-of-transcript-start bp upstream of its start overlaps the locus by at least 1 bp. A transcript
 missing from the TPM file counts as 0. Per sample, the set's value is the sum of its transcripts' TPM; a tissue's value is
-the median of those sums across its samples; a category's value is the highest of its tissues, rounded to 4 significant
-digits. A category is listed as expressed when that rounded value is at least --min-tpm-to-call-a-tissue-expressed.
-
-For an exonic locus (one that overlaps an exon), the locus page also gets two values per tissue for one gene: the gene
-with the highest mean exon-level TPM (ties go to the lowest gene id) among the genes that have an exon overlapping the
-locus. Its exon-level TPM is the median across the tissue's samples of the summed TPM of that gene's transcripts with an
-exon overlapping the locus; its pext is those transcripts' summed median TPM (from step 1) divided by the summed median
-TPM of all the gene's transcripts, and is empty where that total is 0. That is gnomAD's formula, but gnomAD counts only
-the protein-coding transcripts whose coding sequence contains a base, while this counts every transcript, of any type,
-with an exon overlapping the locus, so that UTR and non-coding exons get values too. At coding bases where the two
-differ, the locus page's pext therefore differs from gnomAD's (step 2 checks gnomAD's version).
+the median of those sums across its samples (tissues with at least --min-samples-per-tissue samples); a category's value
+is the highest of its tissues, rounded to 4 significant digits. A category is listed as expressed when that rounded value
+is at least --min-tpm-to-call-a-tissue-expressed.
 
 Per-sample values are first copied from the TPM file into one gzipped array per chromosome in --work-dir (whole
 hundredths of a TPM, as 4-byte integers, which is exact since GTEx writes TPM with 2 decimals), so that loci can be
@@ -25,17 +17,17 @@ Outputs, in --output-dir (named after --column-name-prefix, GTExV10 by default):
       header gzip member, then one gzip member per distinct transcript set: its id, the names of the genes counted, and
       one column per tissue holding the summed TPM of every sample of that tissue, separated by commas.
   ... .row_offsets.tsv.gz (+ .tbi): the row index, one line per locus that has a transcript set: chrom (without chr),
-      start, end, LocusId, set id, the byte offset and length of the set's row in the data file, and for exonic loci
-      the gene chosen for pext, its exon-level TPM per tissue and its pext per tissue (comma-separated, in the order of
-      the header's ##tissues line).
+      start, end, LocusId, set id, and the byte offset and length of the set's row in the data file.
   GTExV10_tissue_expression_columns_for_each_catalog_locus.tsv.gz: LocusId and the BigQuery columns
       (get_tissue_expression_column_names), for every locus that has a transcript set.
+  GTExV10_tissues.tsv: every tissue in the TPM file, with its display name (empty for the small laser-capture
+      subsamples, which tissue_to_tissue_category.tsv doesn't list), its number of samples in the file and whether it is
+      included.
 
 Usage:
     python3 compute_gtex_tpm_of_transcripts_spanning_catalog_loci.py \
         --transcript-tpm-tsv downloads/GTEx_Analysis_v10_RSEMv1.3.3_transcripts_tpm.txt.gz \
         --sample-attributes-tsv downloads/GTEx_Analysis_v10_Annotations_SampleAttributesDS.txt \
-        --median-transcript-tpm-tsv GTExV10_median_transcript_TPM_by_tissue.tsv.gz \
         --gencode-gtf downloads/gencode.v39.annotation.gtf.gz \
         --catalog-bed TRExplorer.repeat_catalog_v2.1.hg38.1_to_1000bp_motifs.bed.gz \
         [--chromosomes chr21]
@@ -50,16 +42,11 @@ import time
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
-from compute_gtex_median_transcript_tpm_by_tissue import read_gtex_tissue_of_each_sample, \
-    select_gtex_tissues_and_samples
-from transcripts_spanning_loci_utils import GTEX_V10_SOURCE, compute_expression_proportion, \
-    compute_tissue_category_columns, find_intervals_overlapping_each_locus, find_transcript_sets_of_loci, \
-    format_number_for_tsv, format_tissue_category_columns, \
+from transcripts_spanning_loci_utils import GTEX_V10_SOURCE, compute_tissue_category_columns, \
+    convert_gtex_tissue_name_to_gnomad_style, find_transcript_sets_of_loci, format_tissue_category_columns, \
     get_tissue_expression_column_names, parse_gencode_gtf_transcripts, read_catalog_loci_by_chromosome, \
-    read_tissue_to_tissue_category_tsv, round_to_4_significant_digits, write_bgzipped_and_tabix_indexed_row_index, \
-    write_gzip_member
+    read_tissue_to_tissue_category_tsv, write_bgzipped_and_tabix_indexed_row_index, write_gzip_member
 
 MAX_FRACTION_OF_TRANSCRIPTS_MISSING_FROM_TPM_FILE = 0.01
 SETS_PER_BATCH = 200
@@ -67,6 +54,47 @@ ARRAYS_DONE_MARKER = "arrays_done.txt"
 
 # Strings of 0.00 to 999.99 TPM, indexed by whole hundredths
 NUM_PRECOMPUTED_HUNDREDTHS_STRINGS = 100_000
+
+
+def read_gtex_tissue_of_each_sample(sample_attributes_tsv):
+    """Returns {sample id: tissue name in gnomAD's form} from GTEx's sample attributes file (SAMPID and SMTSD)."""
+    tissue_by_sample_id = {}
+    with open(sample_attributes_tsv) as f:
+        header = f.readline().rstrip("\n").split("\t")
+        sample_id_column, tissue_column = header.index("SAMPID"), header.index("SMTSD")
+        for line in f:
+            fields = line.rstrip("\n").split("\t")
+            tissue_by_sample_id[fields[sample_id_column]] = convert_gtex_tissue_name_to_gnomad_style(
+                fields[tissue_column])
+    return tissue_by_sample_id
+
+
+def select_gtex_tissues_and_samples(tpm_file_sample_ids, tissue_by_sample_id, known_tissues, min_samples_per_tissue):
+    """Groups the TPM file's samples by tissue and picks the tissues with enough samples.
+
+    Args:
+        tpm_file_sample_ids (list): the sample ids in the TPM file's header, in column order.
+        tissue_by_sample_id (dict): sample id -> tissue, from read_gtex_tissue_of_each_sample.
+        known_tissues (iterable): the GTEx tissues in tissue_to_tissue_category.tsv.
+        min_samples_per_tissue (int): tissues with fewer samples are left out.
+
+    Returns:
+        tuple: (included_tissues, sample_columns_by_tissue, sample_count_by_tissue), where included_tissues is sorted
+            alphabetically, sample_columns_by_tissue maps every tissue to its samples' 0-based positions among
+            tpm_file_sample_ids, and sample_count_by_tissue counts every tissue's samples.
+    """
+    missing = [s for s in tpm_file_sample_ids if s not in tissue_by_sample_id]
+    if missing:
+        raise ValueError(f"{len(missing)} samples of the TPM file are not in the sample attributes file, eg. {missing[:3]}")
+    sample_columns_by_tissue = collections.defaultdict(list)
+    for column, sample_id in enumerate(tpm_file_sample_ids):
+        sample_columns_by_tissue[tissue_by_sample_id[sample_id]].append(column)
+    sample_count_by_tissue = {t: len(c) for t, c in sample_columns_by_tissue.items()}
+    included_tissues = sorted(t for t, n in sample_count_by_tissue.items() if n >= min_samples_per_tissue)
+    unknown = set(included_tissues) - set(known_tissues)
+    if unknown:
+        raise ValueError(f"Tissues missing from tissue_to_tissue_category.tsv: {sorted(unknown)}")
+    return included_tissues, dict(sample_columns_by_tissue), sample_count_by_tissue
 
 
 def format_hundredths(hundredths):
@@ -158,61 +186,10 @@ def compute_tissue_medians_in_tpm(per_sample_hundredths, tissue_sample_slices):
     return np.column_stack([np.median(per_sample_hundredths[:, s], axis=1) for s in tissue_sample_slices]) / 100
 
 
-def choose_gene_for_pext(exon_level_tpm_by_gene_id):
-    """Returns the gene id with the highest mean exon-level TPM across tissues; a tie goes to the lowest gene id."""
-    return min(exon_level_tpm_by_gene_id, key=lambda g: (-float(np.mean(exon_level_tpm_by_gene_id[g])), g))
-
-
-def compute_exonic_locus_values(exon_transcript_indices, transcripts, transcript_rows, array, tissue_sample_slices,
-                                median_by_transcript_id, gene_total_by_gene_id, num_tissues):
-    """Returns (gene name, exon-level TPM per tissue, pext per tissue with nan where undefined) for an exonic locus.
-
-    Args:
-        exon_transcript_indices (tuple): indices into transcripts of the transcripts with an exon overlapping the locus.
-        transcripts (list): the gene model's transcripts.
-        transcript_rows (dict): transcript id -> row in array (transcripts missing from the TPM file are absent).
-        array (numpy.ndarray): the chromosome's per-sample values, in hundredths of a TPM.
-        tissue_sample_slices (list of slice): each tissue's samples.
-        median_by_transcript_id (dict): transcript id -> per-tissue lower median TPM, from step 1.
-        gene_total_by_gene_id (dict): gene id -> the summed per-tissue medians of all its transcripts.
-        num_tissues (int): the number of tissues.
-    """
-    exon_transcripts_by_gene_id = collections.defaultdict(list)
-    for i in exon_transcript_indices:
-        exon_transcripts_by_gene_id[transcripts[i]["gene_id"]].append(i)
-    exon_level_tpm_by_gene_id = {}
-    for gene_id, indices in exon_transcripts_by_gene_id.items():
-        rows = [transcript_rows[transcripts[i]["transcript_id"]] for i in indices
-                if transcripts[i]["transcript_id"] in transcript_rows]
-        exon_level_tpm_by_gene_id[gene_id] = compute_tissue_medians_in_tpm(
-            sum_rows(array, rows)[np.newaxis, :], tissue_sample_slices)[0]
-    gene_id = choose_gene_for_pext(exon_level_tpm_by_gene_id)
-    zeros = np.zeros(num_tissues)
-    numerator = sum((median_by_transcript_id.get(transcripts[i]["transcript_id"], zeros)
-                     for i in exon_transcripts_by_gene_id[gene_id]), zeros)
-    pext = compute_expression_proportion(numerator, gene_total_by_gene_id.get(gene_id, zeros))
-    return transcripts[exon_transcripts_by_gene_id[gene_id][0]]["gene_name"], exon_level_tpm_by_gene_id[gene_id], pext
-
-
-def read_median_transcript_tpm_and_gene_totals(median_transcript_tpm_tsv, tissues):
-    """Reads step 1's output. Returns ({transcript id: per-tissue medians}, {gene id: the summed medians of all its
-    transcripts}), with the tissues in the given order."""
-    medians = pd.read_csv(median_transcript_tpm_tsv, sep="\t")
-    values = medians[tissues].to_numpy(dtype=np.float64)
-    gene_totals = pd.DataFrame(values).groupby(medians["gene_id"].to_numpy()).sum()
-    return dict(zip(medians["transcript_id"], values)), dict(zip(gene_totals.index, gene_totals.to_numpy()))
-
-
-def format_comma_separated(values, format_value):
-    """Joins values with commas, writing nan as an empty field."""
-    return ",".join("" if np.isnan(v) else format_value(v) for v in values)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--transcript-tpm-tsv", required=True, help="GTEx's per-sample transcript TPM file")
     parser.add_argument("--sample-attributes-tsv", required=True, help="GTEx's sample attributes file")
-    parser.add_argument("--median-transcript-tpm-tsv", required=True, help="Step 1's per-tissue transcript medians")
     parser.add_argument("--gencode-gtf", required=True, help="GENCODE v39 GTF (GTEx v10's gene model)")
     parser.add_argument("--catalog-bed", required=True, help="The catalog BED")
     parser.add_argument("--tissue-to-tissue-category-tsv", default=str(Path(__file__).parent / "tissue_to_tissue_category.tsv"))
@@ -242,6 +219,13 @@ def main():
         start = tissue_sample_slices[-1].stop if tissue_sample_slices else 0
         tissue_sample_slices.append(slice(start, start + sample_count_by_tissue[tissue]))
     print(f"{len(included_tissues)} tissues, {len(kept_sample_columns):,} samples")
+    output_dir = Path(args.output_dir)
+    display_name_by_tissue = {t["tissue"]: t["display_name"] for t in tissues_by_source[GTEX_V10_SOURCE]}
+    with open(output_dir / f"{args.column_name_prefix}_tissues.tsv", "w") as tissues_file:
+        tissues_file.write("tissue\ttissue_display_name\tnum_samples\tincluded\n")
+        for tissue in sorted(sample_count_by_tissue):
+            tissues_file.write(f"{tissue}\t{display_name_by_tissue.get(tissue, '')}\t{sample_count_by_tissue[tissue]}\t"
+                               f"{'yes' if tissue in included_tissues else 'no'}\n")
 
     transcripts = parse_gencode_gtf_transcripts(args.gencode_gtf)
     print(f"Read {len(transcripts):,} transcripts from {args.gencode_gtf}")
@@ -250,8 +234,6 @@ def main():
         args.transcript_tpm_tsv, kept_sample_columns, {t["transcript_id"]: t["chrom"] for t in transcripts}, work_dir)
     if n_not_in_gene_model is not None:
         print(f"{n_not_in_gene_model:,} transcripts of the TPM file are not in the gene model and were left out")
-    median_by_transcript_id, gene_total_by_gene_id = read_median_transcript_tpm_and_gene_totals(
-        args.median_transcript_tpm_tsv, included_tissues)
 
     catalog_loci = read_catalog_loci_by_chromosome(args.catalog_bed)
     chromosomes = args.chromosomes.split(",") if args.chromosomes else list(catalog_loci)
@@ -261,7 +243,6 @@ def main():
 
     hundredths_strings = [format_hundredths(v) for v in range(NUM_PRECOMPUTED_HUNDREDTHS_STRINGS)]
     column_names = get_tissue_expression_column_names(args.column_name_prefix, category_names)
-    output_dir = Path(args.output_dir)
     data_path = output_dir / f"{args.column_name_prefix}_TPM_in_each_sample_of_transcripts_spanning_each_catalog_locus.tsv.gz"
     row_index_path = Path(str(data_path).replace(".tsv.gz", ".row_offsets.tsv.gz"))
     columns_path = output_dir / f"{args.column_name_prefix}_tissue_expression_columns_for_each_catalog_locus.tsv.gz"
@@ -285,9 +266,6 @@ def main():
 
             transcript_sets = find_transcript_sets_of_loci(
                 transcripts, chrom_transcripts, locus_starts, locus_ends, args.promoter_size_upstream_of_transcript_start)
-            exons = [(s, e, i) for i in chrom_transcripts for s, e in transcripts[i]["exons"]]
-            exon_transcript_sets = find_intervals_overlapping_each_locus(
-                locus_starts, locus_ends, [s for s, _, _ in exons], [e for _, e, _ in exons], [i for _, _, i in exons])
 
             # Distinct transcript sets, in order of first appearance
             set_id_by_transcript_set = {}
@@ -321,37 +299,25 @@ def main():
                     columns_by_set_id[set_id] = (format_tissue_category_columns(
                         value_by_category, codes, count, category_names), count)
 
-            exonic_values_cache = {}
-            for locus_id, start, end, transcript_set, exon_transcript_set in zip(
-                    locus_ids, locus_starts.tolist(), locus_ends.tolist(), transcript_sets, exon_transcript_sets):
+            for locus_id, start, end, transcript_set in zip(
+                    locus_ids, locus_starts.tolist(), locus_ends.tolist(), transcript_sets):
                 if not transcript_set:
                     continue
                 set_id = set_id_by_transcript_set[transcript_set]
                 columns, count = columns_by_set_id[set_id]
                 columns_file.write("\t".join([locus_id] + columns) + "\n")
                 count_distribution[count] += 1
-                pext_fields = ["", "", ""]
-                if exon_transcript_set:
-                    if exon_transcript_set not in exonic_values_cache:
-                        gene_name, exon_level_tpm, pext = compute_exonic_locus_values(
-                            exon_transcript_set, transcripts, transcript_rows, array, tissue_sample_slices,
-                            median_by_transcript_id, gene_total_by_gene_id, len(included_tissues))
-                        exonic_values_cache[exon_transcript_set] = [
-                            gene_name,
-                            format_comma_separated(exon_level_tpm, lambda v: format_number_for_tsv(round_to_4_significant_digits(v))),
-                            format_comma_separated(pext, format_number_for_tsv)]
-                    pext_fields = exonic_values_cache[exon_transcript_set]
                 row_location = row_location_by_set_id[set_id]
                 row_index_lines.append("\t".join(
                     [chrom.replace("chr", ""), str(start), str(end), locus_id, str(set_id), str(row_location[0]),
-                     str(row_location[1])] + pext_fields))
+                     str(row_location[1])]))
 
             n_loci_with_set = sum(1 for s in transcript_sets if s)
             peak_memory_gb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**30
             print(f"{chrom}: {n_loci_with_set:,} of {len(locus_ids):,} loci in or near a transcript, "
-                  f"{len(set_id_by_transcript_set):,} distinct transcript sets, {len(exonic_values_cache):,} distinct "
-                  f"exonic transcript sets, {n_missing:,} of {len(chrom_transcripts):,} transcripts missing from the TPM "
-                  f"file; {time.time() - chrom_start_time:.0f}s; data file now {row_byte_offset / 2**30:.2f} GiB; "
+                  f"{len(set_id_by_transcript_set):,} distinct transcript sets, {n_missing:,} of "
+                  f"{len(chrom_transcripts):,} transcripts missing from the TPM file; "
+                  f"{time.time() - chrom_start_time:.0f}s; data file now {row_byte_offset / 2**30:.2f} GiB; "
                   f"peak memory {peak_memory_gb:.1f} GiB", flush=True)
             del array
 
@@ -366,8 +332,7 @@ def main():
         f"##tissues={','.join(included_tissues)}",
         f"##tissue_sample_counts={','.join(str(sample_count_by_tissue[t]) for t in included_tissues)}",
         f"##transcript_region_upstream_extension_bp={args.promoter_size_upstream_of_transcript_start}",
-        "#chrom\tstart_0based\tend\tLocusId\ttranscript_set_id\trow_byte_offset\trow_compressed_byte_length\t"
-        "pext_gene_name\texon_level_TPM_by_tissue\tpext_by_tissue",
+        "#chrom\tstart_0based\tend\tLocusId\ttranscript_set_id\trow_byte_offset\trow_compressed_byte_length",
     ]
     write_bgzipped_and_tabix_indexed_row_index(row_index_lines, header_lines, row_index_path)
     print("Distribution of the number of expressed tissue categories:")

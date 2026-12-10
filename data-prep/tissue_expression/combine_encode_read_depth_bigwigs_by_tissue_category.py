@@ -1,8 +1,8 @@
-"""IGV tracks of step 6 (see README.md): for one ENCODE tissue category and one strand, the per-base median read depth
+"""IGV tracks of step 4 (see README.md): for one ENCODE tissue category and one strand, the per-base median read depth
 in TPM across the category's experiments, from ENCODE's original per-base strand signal bigWigs.
 
 A category's experiments are those of all its tissue groups, embryonic and postnatal (tissue_to_tissue_category.tsv and
-step 4's manifest). Experiments with a replicate that has only an unstranded signal file are left out, since they have
+step 2's manifest). Experiments with a replicate that has only an unstranded signal file are left out, since they have
 no strand signal; in the current manifest that is ENCSR906HEV (muscle of trunk, embryonic).
 
 Each replicate's strand signal bigWig is downloaded from the manifest's address and checked against its md5. Its values
@@ -113,7 +113,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tissue-category", required=True, help="A category name of tissue_to_tissue_category.tsv")
     parser.add_argument("--strand", required=True, choices=STRANDS)
-    parser.add_argument("--manifest-tsv", required=True, help="Step 4's manifest")
+    parser.add_argument("--manifest-tsv", required=True, help="Step 2's manifest")
     parser.add_argument("--tissue-to-tissue-category-tsv", default=str(Path(__file__).parent / "tissue_to_tissue_category.tsv"))
     parser.add_argument("--replicate-multipliers-dir", required=True, help="Directory holding the experiments' "
                         "replicate_multipliers.json files")

@@ -15,7 +15,7 @@ from compute_encode_tpm_of_transcripts_spanning_catalog_loci import compute_tiss
 
 SCRIPT_DIR = Path(__file__).parent
 
-# The manifest columns (of step 4's manifest) that the script reads
+# The manifest columns (of step 2's manifest) that the script reads
 MANIFEST_COLUMNS_READ_BY_THE_SCRIPT = [
     "experiment", "tissue_group", "replicate", "donor", "tpm_table_accession", "tpm_table_url", "tpm_table_md5"]
 

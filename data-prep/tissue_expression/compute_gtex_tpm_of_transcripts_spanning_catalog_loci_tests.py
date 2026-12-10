@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 import pysam
 
-from compute_gtex_tpm_of_transcripts_spanning_catalog_loci import choose_gene_for_pext, \
-    compute_tissue_medians_in_tpm, format_hundredths
+from compute_gtex_tpm_of_transcripts_spanning_catalog_loci import compute_tissue_medians_in_tpm, format_hundredths, \
+    select_gtex_tissues_and_samples
 
 SCRIPT_DIR = Path(__file__).parent
 
@@ -40,7 +40,7 @@ LOCI = {
 
 
 def write_test_inputs(d):
-    """Writes the made-up GTF, TPM file, sample attributes, step 1 medians and catalog BED into directory d."""
+    """Writes the made-up GTF, TPM file, sample attributes and catalog BED into directory d."""
     gtf_lines = []
     for transcript_id, gene_id, gene_name, strand, exons, _ in TRANSCRIPTS:
         attributes = (f'gene_id "{gene_id}"; transcript_id "{transcript_id}"; gene_name "{gene_name}"; '
@@ -55,12 +55,6 @@ def write_test_inputs(d):
         for transcript_id, gene_id, _, _, _, values in TRANSCRIPTS:
             f.write("\t".join([transcript_id, gene_id] + [str(v) for v in values]) + "\n")
     (d / "attributes.txt").write_text("SAMPID\tSMTSD\n" + "".join(f"{s}\t{t}\n" for s, t in SAMPLE_TISSUES))
-
-    # Step 1's lower medians, in its column order (Bladder, Liver, WholeBlood)
-    with gzip.open(d / "medians.tsv.gz", "wt") as f:
-        f.write("transcript_id\tgene_id\tBladder\tLiver\tWholeBlood\n")
-        for transcript_id, gene_id, _, _, _, v in TRANSCRIPTS:
-            f.write(f"{transcript_id}\t{gene_id}\t{min(v[5:7])}\t{sorted(v[0:3])[1]}\t{min(v[3:5])}\n")
 
     with gzip.open(d / "catalog.bed.gz", "wt") as f:
         for start, end in sorted(LOCI.values()):
@@ -81,9 +75,21 @@ class HelperTests(unittest.TestCase):
         medians = compute_tissue_medians_in_tpm(np.array([[50, 50, 0, 10, 30]]), [slice(0, 3), slice(3, 5)])
         np.testing.assert_array_equal(medians, [[0.5, 0.2]])
 
-    def test_choose_gene_for_pext(self):
-        self.assertEqual(choose_gene_for_pext({"G2": np.array([1.0]), "G1": np.array([1.0])}), "G1")
-        self.assertEqual(choose_gene_for_pext({"G1": np.array([1.0]), "G2": np.array([3.0])}), "G2")
+    def test_select_gtex_tissues_and_samples(self):
+        included, columns, counts = select_gtex_tissues_and_samples(
+            ["s1", "s2", "s3", "s4"], {"s1": "Liver", "s2": "Lung", "s3": "Liver", "s4": "WholeBlood"},
+            ["Liver", "Lung", "WholeBlood"], 2)
+        self.assertEqual(included, ["Liver"])
+        self.assertEqual(columns, {"Liver": [0, 2], "Lung": [1], "WholeBlood": [3]})
+        self.assertEqual(counts, {"Liver": 2, "Lung": 1, "WholeBlood": 1})
+
+    def test_unknown_tissue_or_sample(self):
+        with self.assertRaises(ValueError):
+            select_gtex_tissues_and_samples(["s1"], {"s1": "Mystery"}, ["Liver"], 1)
+        # An unknown tissue below the minimum is left out without an error
+        self.assertEqual(select_gtex_tissues_and_samples(["s1"], {"s1": "Mystery"}, ["Liver"], 2)[0], [])
+        with self.assertRaises(ValueError):
+            select_gtex_tissues_and_samples(["s1"], {}, ["Liver"], 1)
 
 
 class EndToEndTests(unittest.TestCase):
@@ -97,7 +103,7 @@ class EndToEndTests(unittest.TestCase):
                 return subprocess.run(
                     [sys.executable, str(SCRIPT_DIR / "compute_gtex_tpm_of_transcripts_spanning_catalog_loci.py"),
                      "--transcript-tpm-tsv", str(d / "tpm.txt.gz"), "--sample-attributes-tsv", str(d / "attributes.txt"),
-                     "--median-transcript-tpm-tsv", str(d / "medians.tsv.gz"), "--gencode-gtf", str(d / "test.gtf.gz"),
+                     "--gencode-gtf", str(d / "test.gtf.gz"),
                      "--catalog-bed", str(d / "catalog.bed.gz"), "--min-samples-per-tissue", "2",
                      "--work-dir", str(d / "work"), "--output-dir", str(d)],
                     capture_output=True, text=True, cwd=SCRIPT_DIR)
@@ -142,13 +148,12 @@ class EndToEndTests(unittest.TestCase):
                 f.seek(offset)
                 row = gzip.decompress(f.read(length)).decode().rstrip("\n").split("\t")
             self.assertEqual(row, [index_lines[locus_id("exon")][4], "GENE1", "100,100", "0.5,0.5,0", "0.2,0.2"])
+            # The row index has only its fixed columns
+            self.assertEqual({len(fields) for fields in index_lines.values()}, {7})
 
-            # Exonic values: GENE4 is chosen over GENE3, which overlaps the locus only by an intron
-            self.assertEqual(index_lines[locus_id("exon_of_gene_in_a_larger_genes_intron")][7:],
-                             ["GENE4", "0,2,0", ",1,"])
-            # GENE1's transcripts each have a liver median of 0, so its liver pext is empty
-            self.assertEqual(index_lines[locus_id("exon")][7:], ["GENE1", "100,0.5,0.2", "1,,1"])
-            self.assertEqual(index_lines[locus_id("intron")][7:], ["", "", ""])
+            self.assertEqual((d / "GTExV10_tissues.tsv").read_text(),
+                             "tissue\ttissue_display_name\tnum_samples\tincluded\n"
+                             "Bladder\tBladder\t2\tyes\nLiver\tLiver\t3\tyes\nWholeBlood\tWhole Blood\t2\tyes\n")
 
             # A second run reuses the arrays
             self.assertIn("Reusing the per-chromosome arrays", run_script().stdout)

@@ -1,4 +1,4 @@
-"""Step 6 of the tissue expression pipeline (see README.md): joins the per-experiment outputs of
+"""Step 4 of the tissue expression pipeline (see README.md): joins the per-experiment outputs of
 compute_encode_total_rna_read_depth_for_one_experiment.py into the lookup service's read depth table.
 
 Subcommands:
@@ -180,7 +180,7 @@ def main():
     subparsers = parser.add_subparsers(dest="command", required=True)
     for name in ("combine-chromosome", "concatenate-chromosomes"):
         subparser = subparsers.add_parser(name)
-        subparser.add_argument("--manifest-tsv", required=True, help="Step 4's manifest")
+        subparser.add_argument("--manifest-tsv", required=True, help="Step 2's manifest")
         subparser.add_argument("--experiment-results-dir", required=True, help="Directory holding the experiments' "
                                "replicate_multipliers.json files and, for combine-chromosome, their per-chromosome "
                                "tables")

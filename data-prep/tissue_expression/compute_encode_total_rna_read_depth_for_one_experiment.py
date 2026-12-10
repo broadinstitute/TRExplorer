@@ -1,8 +1,8 @@
-"""Step 6 of the tissue expression pipeline (see README.md): the read depth next to every catalog locus in one ENCODE
+"""Step 4 of the tissue expression pipeline (see README.md): the read depth next to every catalog locus in one ENCODE
 total RNA-seq experiment, in TPM. Run by run_encode_total_rna_read_depth_on_modal.py, one call per experiment.
 
 Each replicate's signal files (plus and minus strand bigWigs, or one unstranded bigWig) and TPM table are downloaded from
-the addresses in step 4's manifest and checked against their md5.
+the addresses in step 2's manifest and checked against their md5.
 
 Depth at a base is the plus-strand value plus the size of the minus-strand value (minus-strand files hold negative
 values); a base the file doesn't cover counts as 0. A locus's depth is the mean depth over the --flank-size bp on each
@@ -15,7 +15,7 @@ is taken; each strand's own value is computed the same way from that strand alon
 Each replicate's depth is converted to TPM by multiplying it by that replicate's multiplier. The signal files are in
 reads per million uniquely mapped reads, so a depth d is d * U / 1e6 reads covering a base, and a transcript whose
 bases are covered that deeply has that times 1e6 / (L * S) TPM, where U is the replicate's number of uniquely mapped
-reads, L its mate read length (both from step 4's manifest) and S the sum over the transcripts of the replicate's own
+reads, L its mate read length (both from step 2's manifest) and S the sum over the transcripts of the replicate's own
 RSEM table of expected_count / effective_length (rows with an effective length above 0). The multiplier is therefore
 U / (L * S).
 
@@ -349,7 +349,7 @@ def format_depth_for_tsv(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--experiment", required=True, help="ENCODE experiment accession (ENCSR...)")
-    parser.add_argument("--manifest-tsv", required=True, help="Step 4's manifest")
+    parser.add_argument("--manifest-tsv", required=True, help="Step 2's manifest")
     parser.add_argument("--gencode-v29-gtf", required=True, help="GENCODE v29 GTF (ENCODE's gene model), for the "
                         "check of the multiplier")
     parser.add_argument("--gencode-v50-gtf", required=True, help="GENCODE v50 GTF, whose exons are removed from the "

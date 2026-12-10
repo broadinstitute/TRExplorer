@@ -50,36 +50,24 @@
         return sortedValues[lower] + (position - lower) * (sortedValues[upper] - sortedValues[lower])
     }
 
-    // Parses the gtexTpm part of a found locus into {geneNames, pextGeneName, upstreamExtensionBp, tissues}, with the
-    // tissues in alphabetical order of their display names, as on the GTEx portal. Each tissue is {displayName, color,
-    // tpmValues (one per sample), sortedTpmValues, exonLevelTpm, pext}. exonLevelTpm and pext are null for a locus outside
-    // the exons of pextGeneName (which is then ''), and pext also where it is undefined.
+    // Parses the gtexTpm part of a found locus into {geneNames, upstreamExtensionBp, tissues}, with the tissues in
+    // alphabetical order of their display names, as on the GTEx portal. Each tissue is {displayName, color,
+    // sortedTpmValues (one per sample, in ascending order)}.
     const parseGtexTpmPartOfTissueExpressionAnswer = (gtexTpm) => {
         const tissueIds = gtexTpm.headerValues.tissues.split(',')
         const [, geneNames, ...tpmValueListByTissue] = gtexTpm.row
         if (tpmValueListByTissue.length !== tissueIds.length) {
             throw new Error(`The row has ${tpmValueListByTissue.length} tissue columns, but the header names ${tissueIds.length} tissues`)
         }
-        const pextGeneName = gtexTpm.rowIndexColumns.pext_gene_name
-        const exonLevelTpmByTissue = pextGeneName ? gtexTpm.rowIndexColumns.exon_level_TPM_by_tissue.split(',') : []
-        const pextByTissue = pextGeneName ? gtexTpm.rowIndexColumns.pext_by_tissue.split(',') : []
-        const parseNumberOrNull = (text) => text === undefined || text === '' ? null : Number(text)
         return {
             geneNames: geneNames.split(','),
-            pextGeneName,
             upstreamExtensionBp: Number(gtexTpm.headerValues.transcript_region_upstream_extension_bp),
-            tissues: tissueIds.map((tissueId, i) => {
-                const tpmValues = tpmValueListByTissue[i].split(',').map(Number)
-                return {
-                    // A tissue missing from tissue_to_tissue_category.tsv is shown by its id, in gray
-                    displayName: GTEX_V10_TISSUE_BY_ID[tissueId]?.display_name || tissueId,
-                    color: GTEX_V10_TISSUE_BY_ID[tissueId]?.color || '#999999',
-                    tpmValues,
-                    sortedTpmValues: [...tpmValues].sort((a, b) => a - b),
-                    exonLevelTpm: parseNumberOrNull(exonLevelTpmByTissue[i]),
-                    pext: parseNumberOrNull(pextByTissue[i]),
-                }
-            }).sort((a, b) => a.displayName.localeCompare(b.displayName)),
+            tissues: tissueIds.map((tissueId, i) => ({
+                // A tissue missing from tissue_to_tissue_category.tsv is shown by its id, in gray
+                displayName: GTEX_V10_TISSUE_BY_ID[tissueId]?.display_name || tissueId,
+                color: GTEX_V10_TISSUE_BY_ID[tissueId]?.color || '#999999',
+                sortedTpmValues: tpmValueListByTissue[i].split(',').map(Number).sort((a, b) => a - b),
+            })).sort((a, b) => a.displayName.localeCompare(b.displayName)),
         }
     }
 
@@ -202,29 +190,16 @@
 
     // Draws the GTEx v10 plot (see parseGtexTpmPartOfTissueExpressionAnswer) on a canvas, replacing any chart there:
     // a violin per tissue in its GTEx portal color, with a box over the middle half of the samples, a line at the median,
-    // and dots for samples more than 1.5 box lengths beyond the box. For an exonic locus, a mark per tissue shows the
-    // exon-level TPM of pextGeneName. The log scale view plots log10(TPM + 1), since a log axis can't show the many
-    // samples at 0 TPM, and labels its ticks in TPM.
+    // and dots for samples more than 1.5 box lengths beyond the box. The log scale view plots log10(TPM + 1), since a log
+    // axis can't show the many samples at 0 TPM, and labels its ticks in TPM.
     const drawGtexTpmViolinPlot = (canvas, gtexTpmData, useLogScale) => {
         destroyExistingChart(canvas)
         const transform = useLogScale ? (tpm) => Math.log10(tpm + 1) : (tpm) => tpm
-        const {tissues, pextGeneName} = gtexTpmData
-        const pextExplanationLines = [
-            `The violin adds up every transcript spanning the locus, while this mark`,
-            `and pext describe one gene, ${pextGeneName}: its transcripts with an exon that`,
-            `overlaps the locus, so the two need not line up exactly. pext uses gnomAD's`,
-            `formula, but counts every transcript with an exon here, not only coding ones.`,
-        ]
+        const {tissues} = gtexTpmData
         new Chart(canvas, {
             data: {
                 labels: tissues.map(tissue => tissue.displayName),
                 datasets: [
-                    {
-                        type: 'line', label: 'exonLevelTpm', order: 0, showLine: false,
-                        data: tissues.map(tissue => tissue.exonLevelTpm == null ? null : transform(tissue.exonLevelTpm)),
-                        pointStyle: 'crossRot', pointRadius: 5, pointHoverRadius: 7, pointBorderWidth: 2,
-                        pointBorderColor: '#B00000', pointHoverBorderColor: '#B00000',
-                    },
                     {
                         type: 'boxplot', label: 'box', order: 1, grouped: false, barPercentage: 0.3, categoryPercentage: 1,
                         data: tissues.map(tissue => tissue.sortedTpmValues.map(transform)),
@@ -250,27 +225,20 @@
                     legend: {display: false},
                     dashedCutoffLine: {value: transform(MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED), label: `${MIN_TPM_TO_CALL_A_TISSUE_EXPRESSED} TPM`},
                     tooltip: {
-                        // One summary per tissue (from the box), then its exon-level mark
-                        filter: (item) => item.dataset.label === 'box' || (item.dataset.label === 'exonLevelTpm' && item.raw != null),
-                        itemSort: (a, b) => b.datasetIndex - a.datasetIndex,
+                        // One summary per tissue, from the box
+                        filter: (item) => item.dataset.label === 'box',
                         displayColors: false,
                         callbacks: {
                             title: (items) => items.length ? tissues[items[0].dataIndex].displayName : '',
                             label: (item) => {
-                                const tissue = tissues[item.dataIndex]
-                                if (item.dataset.label === 'exonLevelTpm') {
-                                    return `${pextGeneName} exon-level TPM: ${formatTpm(tissue.exonLevelTpm)}, pext: ${tissue.pext == null ? 'undefined' : formatTpm(tissue.pext)}`
-                                }
-                                const values = tissue.sortedTpmValues
+                                const values = tissues[item.dataIndex].sortedTpmValues
                                 return [
                                     `Median: ${formatTpm(computeQuantileOfSortedValues(values, 0.5))} TPM`,
                                     `Middle half of samples: ${formatTpm(computeQuantileOfSortedValues(values, 0.25))} to ${formatTpm(computeQuantileOfSortedValues(values, 0.75))} TPM`,
                                     `Samples: ${values.length}`,
                                 ]
                             },
-                            footer: (items) => items.some(item => item.dataset.label === 'exonLevelTpm') ? pextExplanationLines : [],
                         },
-                        footerFont: {weight: 'normal', size: 11},
                     },
                 },
                 scales: {
@@ -442,15 +410,12 @@
         parse: parseGtexTpmPartOfTissueExpressionAnswer,
         draw: drawGtexTpmViolinPlot,
         plotHeightPx: 560,
-        buildCaptionHtml: ({pextGeneName, upstreamExtensionBp}) => `
+        buildCaptionHtml: ({upstreamExtensionBp}) => `
             This plot shows GTEx v10 tissue expression (TPM: transcripts per million) combined across all transcripts (GENCODE v39) that
             overlap this locus, including promoter regions (up to ${upstreamExtensionBp.toLocaleString()} bp upstream of
             transcription start sites). Each dot represents a single sample. The box plot line represents the median, while
             the box spans the 25th to the 75th percentile. Outlier dots mark samples more than 1.5 box lengths beyond the
-            box. ${buildCutoffAndLogScaleCaptionHtml('samples')}
-            ${pextGeneName ? `Each red &times; marks the exon-level TPM of ${escapeHtmlText(pextGeneName)}, the gene's
-            transcripts with an exon that overlaps this locus. Hover over one for its pext (the share of the gene's
-            expression in those transcripts).` : ''}`,
+            box. ${buildCutoffAndLogScaleCaptionHtml('samples')}`,
     })
 
     const buildEncodeTpmSubsection = (encodeTpm) => buildTissueExpressionSubsection(encodeTpm, {

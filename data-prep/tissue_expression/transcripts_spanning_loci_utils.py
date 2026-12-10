@@ -1,6 +1,6 @@
 """Shared code of the tissue expression scripts (see README.md): the tissue to category file, GENCODE transcript models,
 the transcripts whose span (extended upstream of their start) overlaps each catalog locus, the per-category values,
-list and count that go into BigQuery, pext, and the lookup service's file format.
+list and count that go into BigQuery, and the lookup service's file format.
 """
 
 import collections
@@ -93,19 +93,10 @@ def read_tissue_to_tissue_category_tsv(path):
 
 
 def convert_gtex_tissue_name_to_gnomad_style(gtex_tissue_name):
-    """Converts a GTEx tissue name (the SMTSD sample attribute) to the form in gnomAD's pext file header, for example
-    "Brain - Anterior cingulate cortex (BA24)" to "Brain_Anteriorcingulatecortex_BA24".
+    """Converts a GTEx tissue name (the SMTSD sample attribute) to the form tissue_to_tissue_category.tsv uses (gnomAD's
+    form), for example "Brain - Anterior cingulate cortex (BA24)" to "Brain_Anteriorcingulatecortex_BA24".
     """
     return gtex_tissue_name.replace("-", "_").replace("(", "_").replace(")", "").replace(" ", "")
-
-
-def compute_lower_median(values, axis=-1):
-    """Returns the lower median along an axis: for an even number of values, the lower of the two middle ones. This is
-    how Hail's hl.median works, so gnomAD's pext uses it.
-    """
-    values = np.asarray(values)
-    k = (values.shape[axis] - 1) // 2
-    return np.take(np.partition(values, k, axis=axis), k, axis=axis)
 
 
 def parse_gencode_gtf_transcripts(gtf_path):
@@ -116,8 +107,8 @@ def parse_gencode_gtf_transcripts(gtf_path):
 
     Returns:
         list: one dict per transcript, in file order, with keys transcript_id, gene_id, gene_name, transcript_type,
-            chrom, strand, start_0based, end, exons and coding_sequence_intervals. The last two are lists of 0-based
-            half-open (start, end) intervals sorted by start. Ids keep their version, as in GTEx's and ENCODE's tables.
+            chrom, strand, start_0based, end and exons, a list of 0-based half-open (start, end) intervals sorted by
+            start. Ids keep their version, as in GTEx's and ENCODE's tables.
     """
     transcripts = {}
     opener = gzip.open if str(gtf_path).endswith("gz") else open
@@ -127,7 +118,7 @@ def parse_gencode_gtf_transcripts(gtf_path):
                 continue
             fields = line.rstrip("\n").split("\t")
             feature_type = fields[2]
-            if feature_type not in ("transcript", "exon", "CDS"):
+            if feature_type not in ("transcript", "exon"):
                 continue
             attributes = dict(
                 item.strip().split(" ", 1) for item in fields[8].split(";") if item.strip() and " " in item.strip())
@@ -144,16 +135,12 @@ def parse_gencode_gtf_transcripts(gtf_path):
                     "start_0based": start_0based,
                     "end": end,
                     "exons": [],
-                    "coding_sequence_intervals": [],
                 }
-            elif feature_type == "exon":
-                transcripts[transcript_id]["exons"].append((start_0based, end))
             else:
-                transcripts[transcript_id]["coding_sequence_intervals"].append((start_0based, end))
+                transcripts[transcript_id]["exons"].append((start_0based, end))
 
     for transcript in transcripts.values():
         transcript["exons"].sort()
-        transcript["coding_sequence_intervals"].sort()
     return list(transcripts.values())
 
 
@@ -288,13 +275,6 @@ def format_tissue_category_columns(value_by_category, expressed_category_codes, 
     with no tissue in the source gets an empty field."""
     return [expressed_category_codes, str(num_expressed_categories)] + [
         format_number_for_tsv(value_by_category[name]) if name in value_by_category else "" for name in category_names]
-
-
-def compute_expression_proportion(numerator_tpm, denominator_tpm):
-    """Returns pext as a numpy array: the share of a gene's expression (denominator_tpm, the sum over all its transcripts)
-    that is in the given transcripts (numerator_tpm), or nan where the gene's total is 0."""
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return np.where(np.asarray(denominator_tpm) == 0, np.nan, np.asarray(numerator_tpm) / denominator_tpm)
 
 
 def write_gzip_member(output_file, text):

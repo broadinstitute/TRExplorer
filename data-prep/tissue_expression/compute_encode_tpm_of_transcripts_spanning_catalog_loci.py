@@ -1,5 +1,5 @@
-"""Step 5 of the tissue expression pipeline (see README.md): the same metric as step 3, from ENCODE's own per-transcript
-TPM tables of its human tissue total RNA-seq experiments (step 4's manifest), on ENCODE's gene model, GENCODE v29.
+"""Step 3 of the tissue expression pipeline (see README.md): the same metric as step 1, from ENCODE's own per-transcript
+TPM tables of its human tissue total RNA-seq experiments (step 2's manifest), on ENCODE's gene model, GENCODE v29.
 
 For each distinct transcript set (the transcripts whose span, extended --promoter-size-upstream-of-transcript-start bp
 upstream of their start, overlaps a locus), each replicate's value is the summed TPM of the set's transcripts. An
@@ -108,14 +108,14 @@ def print_agreement_with_gtex(encode_columns_path, gtex_columns_path, encode_pre
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--manifest-tsv", required=True, help="Step 4's manifest")
+    parser.add_argument("--manifest-tsv", required=True, help="Step 2's manifest")
     parser.add_argument("--gencode-gtf", required=True, help="GENCODE v29 GTF (ENCODE's gene model)")
     parser.add_argument("--catalog-bed", required=True, help="The catalog BED")
     parser.add_argument("--tissue-to-tissue-category-tsv", default=str(Path(__file__).parent / "tissue_to_tissue_category.tsv"))
     parser.add_argument("--promoter-size-upstream-of-transcript-start", type=int, default=1000)
     parser.add_argument("--min-tpm-to-call-a-tissue-expressed", type=float, default=0.3)
     parser.add_argument("--column-name-prefix", default="ENCODETotalRNA")
-    parser.add_argument("--gtex-columns-tsv", help="Step 3's BigQuery table, to print how often the sources agree")
+    parser.add_argument("--gtex-columns-tsv", help="Step 1's BigQuery table, to print how often the sources agree")
     parser.add_argument("--work-dir", default="work_encode_tpm_tables")
     parser.add_argument("--output-dir", default=".")
     args = parser.parse_args()
