@@ -9520,6 +9520,9 @@ gtag('config', 'G-6R8FPBQRFH');
     // confidence score) of 70 or more
     const MIN_FRACTION_OF_ALPHAFOLD_RESIDUES_WITH_CONFIDENT_PLDDT = 0.1
 
+    // AlphaFold DB has whole-protein models only of proteins up to this length
+    const MAX_PROTEIN_LENGTH_WITH_AN_ALPHAFOLD_MODEL = 2700
+
     const PROTEIN_STRUCTURE_COLORS = {chain: '#9e9e9e', faded: '#e4e4e4', repeat: '#d32f2f'}
 
     // Why the repeat wasn't placed on the UniProt sequence (reasonRepeatNotPlaced), as shown on the page
@@ -9842,7 +9845,9 @@ gtag('config', 'G-6R8FPBQRFH');
             : alphaFold.hasOtherIsoformModels
                 ? `AlphaFold has models of other isoforms of this protein only (see the ${alphaFoldEntryLink}).`
             : !alphaFold.answer
-                ? 'AlphaFold has no model of this protein (e.g. it is longer than 2,700 amino acids).'
+                ? (details.uniprotSequenceLength > MAX_PROTEIN_LENGTH_WITH_AN_ALPHAFOLD_MODEL
+                    ? `AlphaFold has no model of this protein because it is longer than ${MAX_PROTEIN_LENGTH_WITH_AN_ALPHAFOLD_MODEL.toLocaleString()} amino acids.`
+                    : 'AlphaFold has no model of this protein.')
                 : alphaFoldCheckFailures.length
                     ? `The AlphaFold model isn't offered because ${alphaFoldCheckFailures.map(escapeHtmlText).join('; ')} (see the ${alphaFoldEntryLink}).`
                     : ''

@@ -245,8 +245,20 @@ def test_without_an_alphafold_model_the_best_remaining_structure_is_shown(open_l
         open_locus_page, make_details([FUSION_STRUCTURE]), alphafold_api_status=404)
     section = wait_for_section(page, events, "section => section.caption && section.caption.startsWith('PDB 9BIG')")
     assert section["pickerOptions"] == [section["selectedOption"]]
-    assert "AlphaFold has no model of this protein" in section["text"]
+    # The fixtures' protein has 40 amino acids, so its length isn't given as the reason
+    assert "AlphaFold has no model of this protein." in section["text"]
+    assert "longer than" not in section["text"]
     # The browser logs the AlphaFold API's 404, which the page can't prevent
+    events["consoleErrors"] = [error for error in events["consoleErrors"] if "status of 404" not in error]
+    assert_no_unexpected_requests_and_no_errors(events)
+
+
+def test_a_protein_too_long_for_alphafold_gets_that_reason(open_locus_page):
+    page, events, _ = open_locus_page_with_protein_structure_details(
+        open_locus_page, make_details([], uniprotSequenceLength=3159), alphafold_api_status=404)
+    section = wait_for_section(page, events, "section => !section.isLoading && section.text.includes('No experimental')")
+    assert ("No experimental structure resolves this repeat (UniProt P42858 aa 18-27). AlphaFold has no model of this "
+            "protein because it is longer than 2,700 amino acids.") in section["text"]
     events["consoleErrors"] = [error for error in events["consoleErrors"] if "status of 404" not in error]
     assert_no_unexpected_requests_and_no_errors(events)
 
