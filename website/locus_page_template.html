@@ -348,6 +348,10 @@
     // setSelectedSampleCodes)
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_selected_sample_ids'] = ''
     DEFAULT_GLOBAL_PAGE_STATE['asm305_selected_sample_ids'] = ''
+    // The motif picked in the Motif dropdown of the HPRC256 and of the Asm305 LPS charts, or '' for the catalog motif
+    // (see renderLpsMotifDropdowns)
+    DEFAULT_GLOBAL_PAGE_STATE['hprc256_lps_motif'] = ''
+    DEFAULT_GLOBAL_PAGE_STATE['asm305_lps_motif'] = ''
     // The search page's column selection and uploaded panel id, which this page doesn't use. They are kept in the URL so
     // that the 'Back to search page' link reopens the search page with the same columns, and so that the search page can
     // tell when the panel the search used is no longer available.
@@ -774,6 +778,9 @@
 
             const refreshAllPanels = (newInterval) => {
                 GLOBAL_PAGE_STATE['hprc256_interval'] = newInterval === defaultInterval ? '' : newInterval
+                // Each interval has its own motifs, so the LPS charts' Motif dropdowns list the new interval's (and go
+                // back to the catalog motif if it doesn't have the picked one)
+                renderLpsMotifDropdowns(HPRC256_PER_SAMPLE_DATASET, row)
                 // Re-render each of the 4 HPRC256 stratified panels with the new
                 // interval. handleHprc256DropdownChange reads GLOBAL_PAGE_STATE so
                 // we only need to fire it once per .hprc256-stratum-controls block.

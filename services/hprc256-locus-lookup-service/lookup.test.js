@@ -36,7 +36,7 @@ const DATA_FILE_HEADER_TEXT = [
     SAMPLE_IDS_HEADER_LINE,
     '##source_vcf=trgt-hprc.unique_trids.vcf.gz',
     '##per_sample_entry_fields=code|population|sex|lps|total_length|allele_sequence_row_ids|purity|methylation',
-    '#chrom\tstart_0based\tend_1based\tLocusId\tinterval\tvc\ttrid\tper_sample_entries\tunique_alleles',
+    '#chrom\tstart_0based\tend_1based\tLocusId\tinterval\tvc\ttrid\tper_sample_entries\tunique_alleles\tmotif_lps',
     '',
 ].join('\n')
 const ROW_INDEX_HEADER_TEXT = [
@@ -121,11 +121,12 @@ describe('parseSampleIdsInCodeOrderFromHeader', () => {
 const dataRow = (chrom, start, end, locusId, vc = '', trid = locusId) => [
     chrom, String(start), String(end), locusId, `${chrom}:${start}-${end}`, vc, trid,
     `entries of ${locusId} in ${chrom}:${start}-${end}`, `alleles of ${locusId} in ${chrom}:${start}-${end}`,
+    `motif LPS of ${locusId} in ${chrom}:${start}-${end}`,
 ]
 
 /* The response body's form of a data file row made by dataRow. */
 const intervalOfRow = (row) => ({
-    interval: row[4], vc: row[5], trid: row[6], perSampleEntries: row[7], uniqueAlleles: row[8],
+    interval: row[4], vc: row[5], trid: row[6], perSampleEntries: row[7], uniqueAlleles: row[8], motifLps: row[9],
 })
 
 /* Builds the two files of a table from data rows given in data file order: the data file's bytes (a
@@ -346,11 +347,23 @@ describe('lookupLocus', () => {
         assert.match(errors[0], /do not hold the row of 4-93448788-93448861-CCCTT in 4:93448788-93448861: they start with "4\\t93448783/)
     })
 
-    test('reports a data file row that does not have 9 columns', async () => {
-        const { table } = fakeTable({ dataRows: [EXAMPLE_STANDALONE_ROW.slice(0, 8)] })
+    test('returns an empty motifLps for a row whose motif_lps column is empty', async () => {
+        const rowWithEmptyMotifLps = [...EXAMPLE_STANDALONE_ROW.slice(0, 9), '']
+        const { table } = fakeTable({ dataRows: [rowWithEmptyMotifLps] })
         const { intervals, errors } = await lookupLocus(table, EXAMPLE_LOCUS)
-        assert.deepEqual(intervals, [])
-        assert.match(errors[0], /do not hold the row of/)
+        assert.deepEqual(errors, [])
+        assert.deepEqual(intervals, [intervalOfRow(rowWithEmptyMotifLps)])
+        assert.equal(intervals[0].motifLps, '')
+    })
+
+    test('reports a data file row that does not have 10 columns', async () => {
+        // 9 columns: a row of the data files that had no motif_lps column
+        for (const dataRow of [EXAMPLE_STANDALONE_ROW.slice(0, 9), EXAMPLE_STANDALONE_ROW.slice(0, 8)]) {
+            const { table } = fakeTable({ dataRows: [dataRow] })
+            const { intervals, errors } = await lookupLocus(table, EXAMPLE_LOCUS)
+            assert.deepEqual(intervals, [])
+            assert.match(errors[0], /do not hold the row of/)
+        }
     })
 
     test('reports data file bytes that are not a gzip member', async () => {

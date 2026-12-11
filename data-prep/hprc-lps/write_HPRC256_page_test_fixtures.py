@@ -24,8 +24,9 @@ Usage (reads the per-sample TSV through its row index, so only the chosen LocusI
     python3 write_HPRC256_page_test_fixtures.py
 
 --per-sample-tsv can instead name one or more smaller per-sample TSVs written by
-write_HPRC256_per_sample_values_and_allele_sequences_by_locus.py for some regions, which together must hold every
-chosen LocusId (the default ones are on chr4, chr21 and chrX).
+write_HPRC256_per_sample_values_and_allele_sequences_by_locus.py for some regions and given the motif_lps column by
+add_motif_lps_column_to_per_sample_data_file.py, which together must hold every chosen LocusId (the default ones are on
+chr4, chr21 and chrX).
 """
 
 import argparse
@@ -42,7 +43,7 @@ import pysam
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from check_HPRC256_per_sample_values_against_bigquery_tables import (  # noqa: E402
-    DEFAULT_INPUT_DIR, DEFAULT_PER_SAMPLE_TSV, DEFAULT_REFERENCE_TSV_PATHS, LIVE_TABLE_COLUMN_TYPES,
+    DEFAULT_INPUT_DIR, DEFAULT_PER_SAMPLE_TSV, DEFAULT_REFERENCE_TSV_PATHS, LIVE_TABLE_COLUMN_TYPES, MOTIF_LPS_COLUMN,
     REFERENCE_KEY_COLUMNS, REFERENCE_TABLES, iterate_per_sample_rows_of_locus_id, keep_reference_rows_the_loader_kept,
     read_sample_ids_from_per_sample_tsv_header)
 from decompose_hprc_alleles import chrom_to_index, parse_trid  # noqa: E402
@@ -88,7 +89,8 @@ def build_service_response(locus_id, sample_ids, rows):
         "locusId": locus_id,
         "sampleIdsInCodeOrder": sample_ids,
         "intervals": [{"interval": row["interval"], "vc": row["vc"], "trid": row["trid"],
-                       "perSampleEntries": row["per_sample_entries"], "uniqueAlleles": row["unique_alleles"]}
+                       "perSampleEntries": row["per_sample_entries"], "uniqueAlleles": row["unique_alleles"],
+                       "motifLps": row[MOTIF_LPS_COLUMN]}
                       for row in rows],
         "errors": [],
     }
@@ -111,8 +113,13 @@ def read_service_responses(per_sample_tsv_paths, locus_ids):
         with open(per_sample_tsv_path, "rb") as data_file, \
                 pysam.TabixFile(str(get_row_index_path(per_sample_tsv_path))) as row_index:
             for locus_id in locus_ids:
-                rows = [dict(zip(OUTPUT_COLUMNS, line.rstrip("\n").split("\t")))
-                        for _, line in iterate_per_sample_rows_of_locus_id(data_file, row_index, locus_id)]
+                rows = []
+                for _, line in iterate_per_sample_rows_of_locus_id(data_file, row_index, locus_id):
+                    fields = line.rstrip("\n").split("\t")
+                    if len(fields) != len(OUTPUT_COLUMNS) + 1:
+                        raise ValueError(f"{per_sample_tsv_path} has no {MOTIF_LPS_COLUMN} column, which the lookup "
+                                         f"service returns as motifLps")
+                    rows.append(dict(zip(OUTPUT_COLUMNS + [MOTIF_LPS_COLUMN], fields)))
                 if not rows:
                     continue
                 if locus_id in service_responses:

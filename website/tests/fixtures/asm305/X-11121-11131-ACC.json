@@ -1,6 +1,6 @@
 {
  "locusId": "X-11121-11131-ACC",
- "description": "The lookup service's response to ?locusId=X-11121-11131-ACC&source=asm305, and the locus's Asm305 catalog columns, read from the local Asm305_allele_sequences_by_locus.tsv.gz and Asm305_motif_frequencies_by_locus.tsv.gz",
+ "description": "The lookup service's response to ?locusId=X-11121-11131-ACC&source=asm305, and the locus's Asm305 catalog columns, read from the local Asm305_allele_sequences_by_locus.with_motif_lps.tsv.gz and Asm305_motif_frequencies_by_locus.tsv.gz",
  "serviceResponse": {
   "locusId": "X-11121-11131-ACC",
   "sampleIdsInCodeOrder": [

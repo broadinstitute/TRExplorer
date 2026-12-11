@@ -2866,9 +2866,57 @@ gtag('config', 'G-6R8FPBQRFH');
         })
     }
 
+    // Parses one interval's motifLps: the LPS of each motif of the interval's TRGT record other than the LocusId's own
+    // motif (whose LPS is each per-sample entry's lps field), as entries joined by ";", each
+    // "motif|is_catalog|ref_lps|cells". is_catalog is 1 for the motif of another catalog locus in the record's variation
+    // cluster and 0 for a motif strict-lps discovered, ref_lps is the motif's LPS in the reference allele, and cells are
+    // the samples' LPS values in code order, joined by single spaces, each in the form of an entry's lps field (e.g.
+    // "13,16", "5", ".,." or "."). Returns the entries in their order, each {motif, isCatalogMotif, referenceLps,
+    // lpsCells}, or [] when the string is empty or missing (the record has no other motif, or the lookup service's
+    // data predates this field).
+    const parseLpsOfOtherMotifs = (motifLpsString, numSamples) => {
+        if (!motifLpsString) return []
+        return motifLpsString.split(';').map(entry => {
+            const fields = entry.split('|')
+            if (fields.length !== 4) {
+                throw new Error(`Expected 4 fields in the motif LPS entry "${entry.slice(0, 100)}", found ${fields.length}`)
+            }
+            const [motif, isCatalog, referenceLps, cells] = fields
+            if (!/^[A-Z]+$/.test(motif) || (isCatalog !== '0' && isCatalog !== '1') || !/^\d+$/.test(referenceLps)) {
+                throw new Error(`Unexpected motif, is_catalog or ref_lps in the motif LPS entry "${entry.slice(0, 100)}"`)
+            }
+            const lpsCells = cells.split(' ')
+            if (lpsCells.length !== numSamples) {
+                throw new Error(`Expected ${numSamples} LPS values of the motif ${motif}, found ${lpsCells.length}`)
+            }
+            return {motif, isCatalogMotif: isCatalog === '1', referenceLps: parseInt(referenceLps, 10), lpsCells}
+        })
+    }
+
+    // The per-sample data of an interval with each sample's lps replaced by its LPS of another motif of the interval
+    // (one of the interval's otherLpsMotifs), cached by interval data and motif
+    const INTERVAL_DATA_WITH_LPS_OF_OTHER_MOTIF_BY_INTERVAL_DATA = new WeakMap()
+    const getIntervalDataWithLpsOfOtherMotif = (intervalData, motif) => {
+        if (!INTERVAL_DATA_WITH_LPS_OF_OTHER_MOTIF_BY_INTERVAL_DATA.has(intervalData)) {
+            INTERVAL_DATA_WITH_LPS_OF_OTHER_MOTIF_BY_INTERVAL_DATA.set(intervalData, new Map())
+        }
+        const intervalDataByMotif = INTERVAL_DATA_WITH_LPS_OF_OTHER_MOTIF_BY_INTERVAL_DATA.get(intervalData)
+        if (!intervalDataByMotif.has(motif)) {
+            const otherMotif = intervalData.otherLpsMotifs.find(otherLpsMotif => otherLpsMotif.motif === motif)
+            if (!otherMotif) throw new Error(`The interval ${intervalData.interval} has no LPS values of the motif ${motif}`)
+            intervalDataByMotif.set(motif, {
+                ...intervalData,
+                // catalogLps keeps the catalog motif's values, which order a sample's equal-length alleles in the panel
+                samples: intervalData.samples.map((sample, sampleIndex) => ({
+                    ...sample, lps: otherMotif.lpsCells[sampleIndex], catalogLps: sample.lps})),
+            })
+        }
+        return intervalDataByMotif.get(motif)
+    }
+
     // Parses the lookup service's response for a locus (HPRC256 or Asm305), whose samples are of the given populations,
-    // into {locusId, sampleIdsInCodeOrder, populations, intervals}, with each interval's samples parsed, or null when
-    // the locus has no intervals
+    // into {locusId, sampleIdsInCodeOrder, populations, intervals}, with each interval's samples and other motifs'
+    // LPS values parsed, or null when the locus has no intervals
     const parseHprc256LocusLookupServiceResponse = (response, locusId, populations) => {
         if (response.locusId !== locusId) {
             throw new Error(`The HPRC256 locus lookup service returned data for ${response.locusId} instead of ${locusId}`)
@@ -2893,6 +2941,7 @@ gtag('config', 'G-6R8FPBQRFH');
                     uniqueAllelesString: intervalData.uniqueAlleles,
                     samples: parseHprc256PerSampleEntries(
                         intervalData.perSampleEntries, response.sampleIdsInCodeOrder, populations),
+                    otherLpsMotifs: parseLpsOfOtherMotifs(intervalData.motifLps, response.sampleIdsInCodeOrder.length),
                 }
             }),
         }
@@ -2902,7 +2951,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // promise of null when the locus has no intervals, or else of {locusId, sampleIdsInCodeOrder, populations,
     // intervals}, where populations are those the samples can have (see listPopulationsOfLookupServiceSource),
     // intervals are narrowest first, each {interval, vc, trid, chrom, vcfStart0based, vcfEnd1based, uniqueAllelesString,
-    // samples}, and samples are in code order, each {code, sampleId, population, sex, lps, totalLength,
+    // samples, otherLpsMotifs (see parseLpsOfOtherMotifs)}, and samples are in code order, each {code, sampleId, population, sex, lps, totalLength,
     // alleleSequenceRowIds, purityCells, methylationCells}. The promise rejects when the service doesn't answer with
     // HTTP 200 or reports errors.
     const fetchLocusDataFromLookupService = (locusId, lookupServiceSource) => {
@@ -3106,8 +3155,10 @@ gtag('config', 'G-6R8FPBQRFH');
     // has a value in the kind's perSampleField there. A falsy interval means the narrowest interval that has a row. The
     // rows have the fields of the former HPRC256 BigQuery tables, which the parity tests' fixtures record, and the rows
     // of the LPS and total allele length kinds also a TRID field. The rows of the Asm305 kinds, computed the same way
-    // from the Asm305 per-genome data, also have the MID strata.
-    const buildHprc256StratifiedRowFromLocusData = (chartKind, locusData, interval) => {
+    // from the Asm305 per-genome data, also have the MID strata. For an LPS kind, a non-empty lpsMotif computes the row
+    // from the LPS values of that other motif of the interval (see getIntervalDataWithLpsOfOtherMotif) instead of the
+    // catalog motif's.
+    const buildHprc256StratifiedRowFromLocusData = (chartKind, locusData, interval, lpsMotif = '') => {
         const cfg = HPRC256_STRATIFIED_CHARTS[chartKind]
         if (!cfg) throw new Error(`Unknown stratified chart kind: ${chartKind}`)
         if (!locusData) return null
@@ -3118,8 +3169,9 @@ gtag('config', 'G-6R8FPBQRFH');
             const row = cfg.chartType === 'sizeAndValueHeatmap'
                 ? buildHprc256SizeAndValueDistributionRow(locusData.locusId, intervalData, cfg.perSampleField,
                     cfg.unsuffixedColumn, locusData.populations)
-                : buildHprc256AlleleSizeRow(
-                    locusData.locusId, intervalData, cfg.perSampleField, locusData.populations)
+                : buildHprc256AlleleSizeRow(locusData.locusId,
+                    lpsMotif ? getIntervalDataWithLpsOfOtherMotif(intervalData, lpsMotif) : intervalData,
+                    cfg.perSampleField, locusData.populations)
             if (row) return row
         }
         return null
@@ -3212,12 +3264,15 @@ gtag('config', 'G-6R8FPBQRFH');
     //       #<prefix>-selected-samples-table, #<prefix>-selected-samples-allele-sequences-table and
     //       #<prefix>-clear-selected-samples-button)
     //   selectedSampleIdsPageStateKey: the page state key that keeps the ids of its selected samples in the URL
+    //   lpsMotifPageStateKey: the page state key that keeps the motif picked in its LPS charts' Motif dropdown, '' for
+    //       the catalog motif (see findSelectedOtherLpsMotif)
     //   alleleSequencesSource: the key in ALLELE_SEQUENCES_SOURCES of its allele sequences, whose rows its selection
     //       marks while the Allele Sequences section shows them
     //   getAlleleSequencesInterval: (mainCatalogRow) => the interval of its allele sequences that the Allele Sequences
     //       table (and the panel's allele sequences table) shows
     //   listPanelColumns: (mainCatalogRow) => the value columns of its selected samples table, each {header, interval,
-    //       format}, where format(sample, intervalData) gives a sample's value at the interval
+    //       format, followsSelectedLpsMotif}, where format(sample, intervalData) gives a sample's value at the interval,
+    //       and followsSelectedLpsMotif says that the column shows the LPS of the motif picked in the Motif dropdown
     //   selectionState: its selection (see buildEmptySampleSelectionState)
     const HPRC256_PER_SAMPLE_DATASET = {
         name: 'HPRC256',
@@ -3229,11 +3284,12 @@ gtag('config', 'G-6R8FPBQRFH');
         sampleIdColumnHeader: 'Sample ID',
         elementIdPrefix: 'hprc256',
         selectedSampleIdsPageStateKey: 'hprc256_selected_sample_ids',
+        lpsMotifPageStateKey: 'hprc256_lps_motif',
         alleleSequencesSource: '',
         getAlleleSequencesInterval: (mainCatalogRow) => getHprc256AlleleSequencesTableInterval(mainCatalogRow),
         listPanelColumns: (mainCatalogRow) => [
             {header: 'LPS alleles', interval: HPRC256_STRATIFIED_CHARTS.allele.getSelectedInterval(mainCatalogRow),
-             format: formatHprc256LpsAllelesForPanel},
+             format: formatHprc256LpsAllelesForPanel, followsSelectedLpsMotif: true},
             {header: 'Total length alleles',
              interval: HPRC256_STRATIFIED_CHARTS.totalLengthAllele.getSelectedInterval(mainCatalogRow),
              format: formatHprc256TotalLengthAllelesForPanel},
@@ -3258,10 +3314,12 @@ gtag('config', 'G-6R8FPBQRFH');
         sampleIdColumnHeader: 'Genome ID',
         elementIdPrefix: 'asm305',
         selectedSampleIdsPageStateKey: 'asm305_selected_sample_ids',
+        lpsMotifPageStateKey: 'asm305_lps_motif',
         alleleSequencesSource: ASM305_LOOKUP_SERVICE_SOURCE,
         getAlleleSequencesInterval: (mainCatalogRow) => getAsm305Interval(mainCatalogRow),
         listPanelColumns: (mainCatalogRow) => [
-            {header: 'LPS alleles', interval: getAsm305Interval(mainCatalogRow), format: formatHprc256LpsAllelesForPanel},
+            {header: 'LPS alleles', interval: getAsm305Interval(mainCatalogRow), format: formatHprc256LpsAllelesForPanel,
+             followsSelectedLpsMotif: true},
             {header: 'Total length alleles', interval: getAsm305Interval(mainCatalogRow),
              format: formatHprc256TotalLengthAllelesForPanel},
             {header: 'Allele lengths (bp)', interval: getAsm305Interval(mainCatalogRow),
@@ -3296,6 +3354,81 @@ gtag('config', 'G-6R8FPBQRFH');
     // The per-sample data of one of the locus's intervals in a dataset, or undefined when the locus has none there
     const findIntervalData = (dataset, interval) =>
         dataset.selectionState.locusData.intervals.find(intervalData => intervalData.interval === interval)
+
+    // The LPS chart kinds (allele histogram and genotype heatmap) of a dataset, which share its Motif dropdown
+    const listLpsChartKindsOfDataset = (dataset) => Object.keys(HPRC256_STRATIFIED_CHARTS).filter(chartKind =>
+        HPRC256_STRATIFIED_CHARTS[chartKind].perSampleDataset === dataset
+        && HPRC256_STRATIFIED_CHARTS[chartKind].perSampleField === 'lps')
+
+    // The other motifs (see parseLpsOfOtherMotifs) whose LPS a dataset's LPS charts can show at the interval they show
+    // now. [] when the locus page offers no Motif dropdown for them: before initializeSampleSelection has set up the
+    // dataset's selection for this catalog row (e.g. on the search page), when the safety check turned off one of the
+    // dataset's LPS chart kinds, or when the interval has no other motif.
+    const listOtherLpsMotifsOfDataset = (dataset, mainCatalogRow) => {
+        const state = dataset.selectionState
+        const lpsChartKinds = listLpsChartKindsOfDataset(dataset)
+        if (!state.isInitialized || state.mainCatalogRow !== mainCatalogRow
+                || lpsChartKinds.some(chartKind => state.chartKindsTurnedOff.has(chartKind))) {
+            return []
+        }
+        const intervalData = findIntervalData(
+            dataset, HPRC256_STRATIFIED_CHARTS[lpsChartKinds[0]].getSelectedInterval(mainCatalogRow))
+        return intervalData ? intervalData.otherLpsMotifs : []
+    }
+
+    // The other motif picked in a dataset's Motif dropdown, as {motif, isCatalogMotif, referenceLps, lpsCells}, or null
+    // when the LPS charts show the catalog motif
+    const findSelectedOtherLpsMotif = (dataset, mainCatalogRow) => listOtherLpsMotifsOfDataset(dataset, mainCatalogRow)
+        .find(otherLpsMotif => otherLpsMotif.motif === GLOBAL_PAGE_STATE[dataset.lpsMotifPageStateKey]) || null
+
+    // The other motif whose LPS a stratified chart shows (see findSelectedOtherLpsMotif), or null for the catalog motif
+    // and for the charts that don't show LPS
+    const findSelectedOtherLpsMotifOfChartKind = (chartKind, mainCatalogRow) => {
+        const cfg = HPRC256_STRATIFIED_CHARTS[chartKind]
+        return cfg.perSampleField === 'lps' ? findSelectedOtherLpsMotif(cfg.perSampleDataset, mainCatalogRow) : null
+    }
+
+    // A Motif dropdown option's label: the catalog motif, another catalog locus's motif in the variation cluster, or a
+    // motif strict-lps discovered
+    const describeLpsMotifOption = (motif, isCatalogMotif, isOwnMotif) =>
+        `${motif} (${isOwnMotif ? 'catalog' : isCatalogMotif ? 'catalog, other locus' : 'discovered'})`
+
+    // Shows a Motif dropdown in each of a dataset's LPS charts' Population/Sex rows, listing the catalog motif (selected
+    // by default) and the other motifs of the interval the charts show, when there are any (see
+    // listOtherLpsMotifsOfDataset), and removes the dropdowns otherwise. A picked motif that the interval doesn't list
+    // is set back to the catalog motif. Picking a motif in one copy sets every copy and draws the dataset's LPS charts
+    // again with that motif's values. Called once the dataset's selection is set up and whenever the charts' interval
+    // changes; does nothing before the selection is set up for this catalog row.
+    const renderLpsMotifDropdowns = (dataset, mainCatalogRow) => {
+        const state = dataset.selectionState
+        if (!state.isInitialized || state.mainCatalogRow !== mainCatalogRow) return
+        const otherLpsMotifs = listOtherLpsMotifsOfDataset(dataset, mainCatalogRow)
+        if (GLOBAL_PAGE_STATE[dataset.lpsMotifPageStateKey]
+                && !otherLpsMotifs.some(otherLpsMotif => otherLpsMotif.motif === GLOBAL_PAGE_STATE[dataset.lpsMotifPageStateKey])) {
+            GLOBAL_PAGE_STATE[dataset.lpsMotifPageStateKey] = ''
+            writePersistentPageStateToUrl(true)
+        }
+        const lpsChartControls = listStratumControlsOfLocusPage(dataset).filter(
+            controlsEl => HPRC256_STRATIFIED_CHARTS[controlsEl.dataset.chartKind].perSampleField === 'lps')
+        $(lpsChartControls).find('.lps-motif-select-label').remove()
+        if (otherLpsMotifs.length === 0) return
+        const selectedMotif = GLOBAL_PAGE_STATE[dataset.lpsMotifPageStateKey]
+        const optionsHtml = [
+            {value: '', label: describeLpsMotifOption(mainCatalogRow.ReferenceMotif, true, true)},
+            ...otherLpsMotifs.map(({motif, isCatalogMotif}) => ({value: motif, label: describeLpsMotifOption(motif, isCatalogMotif, false)})),
+        ].map(({value, label}) => `<option value="${escapeHtmlText(value)}" ${value === selectedMotif ? 'selected' : ''}>${escapeHtmlText(label)}</option>`).join('')
+        for (const controlsEl of lpsChartControls) {
+            $(controlsEl).find('.hprc256-stratum-empty-note').before(
+                // A discovered motif can be long, so the dropdown has a maximum width (the browser cuts off longer options)
+                `<label class="lps-motif-select-label" style="display: inline-flex; align-items: center; max-width: 100%;"><b>Motif:</b>&nbsp;&nbsp;<select class="lps-motif-select" style="max-width: 16em; text-overflow: ellipsis;">${optionsHtml}</select></label>`)
+        }
+        $(lpsChartControls).find('.lps-motif-select').on('change', function() {
+            GLOBAL_PAGE_STATE[dataset.lpsMotifPageStateKey] = this.value
+            $(lpsChartControls).find('.lps-motif-select').val(this.value)
+            // handleHprc256DropdownChange keeps the motif in the URL, without a history entry
+            for (const lpsChartControlsEl of lpsChartControls) handleHprc256DropdownChange(lpsChartControlsEl, mainCatalogRow)
+        })
+    }
 
     // The interval whose HPRC256 allele sequences the Allele Sequences table shows: its own interval selector's, or else
     // the charts' interval
@@ -3348,12 +3481,16 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     // The samples that a stratified chart of the locus page shows now, at its interval and with its Population and Sex
-    // filter ('' for All), each with its values in the chart (see parseHprc256SampleValuesForChartKind), or null when
-    // the locus has no per-sample data at the chart's interval
+    // filter ('' for All) and LPS motif, each with its values in the chart (see parseHprc256SampleValuesForChartKind),
+    // or null when the locus has no per-sample data at the chart's interval
     const listHprc256SampleValuesShownInChart = (chartKind, mainCatalogRow) => {
         const cfg = HPRC256_STRATIFIED_CHARTS[chartKind]
-        const intervalData = findIntervalData(cfg.perSampleDataset, cfg.getSelectedInterval(mainCatalogRow))
-        if (!intervalData) return null
+        const catalogMotifIntervalData = findIntervalData(cfg.perSampleDataset, cfg.getSelectedInterval(mainCatalogRow))
+        if (!catalogMotifIntervalData) return null
+        const selectedOtherLpsMotif = findSelectedOtherLpsMotifOfChartKind(chartKind, mainCatalogRow)
+        const intervalData = selectedOtherLpsMotif
+            ? getIntervalDataWithLpsOfOtherMotif(catalogMotifIntervalData, selectedOtherLpsMotif.motif)
+            : catalogMotifIntervalData
         const population = GLOBAL_PAGE_STATE[cfg.urlPopField]
         const sex = GLOBAL_PAGE_STATE[cfg.urlSexField]
         return intervalData.samples
@@ -3638,7 +3775,8 @@ gtag('config', 'G-6R8FPBQRFH');
     // The panel lists a sample's alleles shortest first in every column. A sample's LPS values and allele sequences are
     // stored in the same (genotype) order, so the LPS column follows the order of the allele sequences' lengths, which
     // keeps each LPS value at the position of its own allele's length (an interrupted allele can be the longer one and
-    // have the smaller LPS); alleles of equal length are ordered by LPS. Total length, purity and methylation are
+    // have the smaller LPS); alleles of equal length are ordered by the catalog motif's LPS, also when the column shows
+    // another motif's LPS, so that it lines up with the allele sequences table. Total length, purity and methylation are
     // stored in another order (that of FORMAT/AL) and are sorted by their own size, the allele's length in whole
     // repeats. That gives the same order, except between two alleles with the same whole number of repeats, whose
     // values the data doesn't link to an allele sequence. Each column shows its own interval (named in its header when
@@ -3668,7 +3806,9 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     // A sample's LPS alleles as the panel shows them, e.g. "9, 85", in the order of its allele sequences' lengths (then
-    // by LPS), or '-' when it has no value at the interval
+    // by the catalog motif's LPS, as the allele sequences table orders them), or '-' when it has no value at the
+    // interval. For another motif (see getIntervalDataWithLpsOfOtherMotif), sample.lps holds that motif's values and
+    // sample.catalogLps the catalog motif's.
     const formatHprc256LpsAllelesForPanel = (sample, intervalData) => {
         if (!sample.lps) return '-'
         const lpsValues = sample.lps.split(',')
@@ -3676,8 +3816,10 @@ gtag('config', 'G-6R8FPBQRFH');
         if (lengths.length !== lpsValues.length) {
             return sortHprc256AllelesSmallestFirst(lpsValues, lps => lps).join(', ')
         }
-        return sortHprc256AllelesSmallestFirst(lpsValues.map((lps, position) => ({lps, length: lengths[position]})),
-            allele => allele.length, allele => allele.lps).map(allele => allele.lps).join(', ')
+        const catalogLpsValues = (sample.catalogLps ?? sample.lps).split(',')
+        return sortHprc256AllelesSmallestFirst(
+            lpsValues.map((lps, position) => ({lps, length: lengths[position], catalogLps: catalogLpsValues[position]})),
+            allele => allele.length, allele => allele.catalogLps).map(allele => allele.lps).join(', ')
     }
 
     // A sample's total length alleles as the panel shows them, e.g. "9, 15", or '-' when it has no value at the interval
@@ -3761,8 +3903,20 @@ gtag('config', 'G-6R8FPBQRFH');
             alleleSequencesTableContainer.html('')
             return
         }
-        const columns = dataset.listPanelColumns(state.mainCatalogRow).map(
-            column => ({...column, intervalData: findIntervalData(dataset, column.interval)}))
+        // The LPS column shows the LPS of the motif picked in the dataset's Motif dropdown, named in its header when it
+        // isn't the catalog motif. Its samples come from that motif's values, while the interval data (whose parsed
+        // allele sequences are cached by object) stays the interval's own.
+        const selectedOtherLpsMotif = findSelectedOtherLpsMotif(dataset, state.mainCatalogRow)
+        const columns = dataset.listPanelColumns(state.mainCatalogRow).map(column => {
+            const intervalData = findIntervalData(dataset, column.interval)
+            if (!intervalData) return {...column, intervalData}
+            return column.followsSelectedLpsMotif && selectedOtherLpsMotif
+                // A long motif is one word, so it may break anywhere to keep the column narrow
+                ? {...column, intervalData, header: `${column.header} (<span style="overflow-wrap: anywhere;">${
+                    escapeHtmlText(selectedOtherLpsMotif.motif)}</span>)`,
+                   samples: getIntervalDataWithLpsOfOtherMotif(intervalData, selectedOtherLpsMotif.motif).samples}
+                : {...column, intervalData, samples: intervalData.samples}
+        })
         // The columns can show different intervals only when the locus has more than one
         const showsIntervals = state.locusData.intervals.length > 1
         const headerCellsHtml = [dataset.sampleIdColumnHeader, 'Population', 'Sex'].map(header => `<th>${header}</th>`).join('')
@@ -3773,7 +3927,7 @@ gtag('config', 'G-6R8FPBQRFH');
         const rowsHtml = state.locusData.intervals[0].samples.map((sample, sampleIndex) => {
             if (!state.selectedSampleCodes.has(sample.code)) return ''
             const valueCellsHtml = columns.map(column => `<td>${escapeHtmlText(column.intervalData
-                ? column.format(column.intervalData.samples[sampleIndex], column.intervalData)
+                ? column.format(column.samples[sampleIndex], column.intervalData)
                 : '-')}</td>`).join('')
             return `<tr><td>${escapeHtmlText(sample.sampleId)}</td><td>${escapeHtmlText(sample.population)}</td>`
                 + `<td>${HPRC256_KARYOTYPE_BY_SEX[sample.sex]}</td>${valueCellsHtml}</tr>`
@@ -3841,8 +3995,9 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // Sets up a dataset's sample selection on the locus page once the locus's per-sample data of that dataset arrives:
     // runs the safety check (see findChartKindsWhoseCatalogValuesDifferFromPerSampleData), restores the selected samples
-    // from the page state (ignoring ids that aren't the dataset's samples), shows the dataset's panel, and redraws each
-    // of its stratified charts with their sampleSelection and the Allele Sequences table with the selection. Does nothing
+    // from the page state (ignoring ids that aren't the dataset's samples), shows the dataset's panel and the Motif
+    // dropdowns of its LPS charts (see renderLpsMotifDropdowns), and redraws each of its stratified charts with their
+    // sampleSelection and LPS motif, and the Allele Sequences table with the selection. Does nothing
     // more for a locus without per-sample data, or when the page has moved on to another locus by the time the data
     // arrives.
     const initializeSampleSelection = async (dataset, mainCatalogRow) => {
@@ -3863,6 +4018,7 @@ gtag('config', 'G-6R8FPBQRFH');
         state.isInitialized = true
 
         renderSampleSelectionPanel(dataset)
+        renderLpsMotifDropdowns(dataset, mainCatalogRow)
         // A click on a selectable Allele Sequences table row selects the samples that have that allele sequence, in the
         // dataset whose allele sequences the table shows, or clears that selection when they are exactly its selected
         // samples. A click that ends a text selection (e.g. to copy a sequence) does nothing.
@@ -3880,7 +4036,8 @@ gtag('config', 'G-6R8FPBQRFH');
                 turnOffHprc256StratumDropdowns(controlsEl,
                     `The ${dataset.name} ${dataset.perSampleDataName} does not match this locus's catalog values for this chart`)
             }
-            // The chart was drawn before the per-sample data arrived, so it's drawn again with its sampleSelection
+            // The chart was drawn before the per-sample data arrived, so it's drawn again with its sampleSelection and
+            // the LPS motif restored from the page state
             handleHprc256DropdownChange(controlsEl, mainCatalogRow)
         }
         applySampleSelectionsToAlleleSequencesTable()
@@ -4277,6 +4434,25 @@ gtag('config', 'G-6R8FPBQRFH');
         'TenK10K_BiallelicHistogram': TENK10K_DATASET_DESCRIPTION,
         'HPRC256_AlleleSizeAndPurityDistribution': HPRC256_DATASET_DESCRIPTION,
         'HPRC256_AlleleSizeAndMethylationDistribution': HPRC256_DATASET_DESCRIPTION,
+    }
+
+    // Shows the subtitle of an HPRC256 or Asm305 LPS chart (allele histogram or genotype heatmap), given its stratum
+    // controls: its default subtitle, or, when the chart shows the LPS of another motif than the catalog motif
+    // (otherLpsMotif, see parseLpsOfOtherMotifs), one that names that motif
+    const renderLpsChartSubtitle = (controlsEl, otherLpsMotif) => {
+        const columnName = HPRC256_STRATIFIED_CHARTS[controlsEl.dataset.chartKind].mainColumn
+        const subtitleEl = controlsEl.parentElement.querySelector('.chart-subtitle')
+        if (!otherLpsMotif) {
+            subtitleEl.innerHTML = ALLELE_FREQUENCY_CHART_SUBTITLES[columnName]
+            return
+        }
+        const datasetDescription = columnName.startsWith('Asm305') ? ASM305_DATASET_DESCRIPTION : HPRC256_DATASET_DESCRIPTION
+        // A long motif is one word, so it may break anywhere to keep the subtitle within the chart's width
+        const motif = `<span style="overflow-wrap: anywhere;">${escapeHtmlText(otherLpsMotif.motif)}</span>`
+        const motifDescription = otherLpsMotif.isCatalogMotif
+            ? `${motif}, the motif of another catalog locus in this variation cluster`
+            : `${motif}, a motif that <a href="${STRICT_LPS_REPOSITORY_URL}" target="_blank">strict-lps</a> discovered in these alleles, counting only copies outside every copy of a catalog motif`
+        subtitleEl.innerHTML = `${datasetDescription}; each allele's LPS is the longest pure stretch of ${motifDescription}.`
     }
 
     const STDEV_HELP_TEXTS = {
@@ -4678,6 +4854,8 @@ gtag('config', 'G-6R8FPBQRFH');
         'asm305_total_length_biallelic_pop': 'asm305totallengthbp',
         'asm305_total_length_biallelic_sex': 'asm305totallengthbs',
         'asm305_selected_sample_ids': 'asm305ssi',
+        'hprc256_lps_motif': 'hprc256lpsmotif',
+        'asm305_lps_motif': 'asm305lpsmotif',
         // 'source' is the alias of sourceCatalog
         'allele_sequences_source': 'alleleSource',
         'summary_stats_allele_group': 'summaryStatsFor',
@@ -4821,17 +4999,19 @@ gtag('config', 'G-6R8FPBQRFH');
         return await response.json()
     }
 
-    // The window.searchResults key under which a chart's stratified row for a locus and interval is cached. A LocusId can
-    // be genotyped under multiple TRGT intervals, so each (locus, interval) needs its own cache slot.
-    const buildHprc256StratifiedRowCacheKey = (cfg, locusId, interval) =>
-        cfg.cacheKey + '__' + locusId + (interval ? ('__' + interval) : '')
+    // The window.searchResults key under which a chart's stratified row for a locus, interval and LPS motif ('' for the
+    // catalog motif) is cached. A LocusId can be genotyped under multiple TRGT intervals, and its LPS charts can show
+    // other motifs, so each (locus, interval, motif) needs its own cache slot.
+    const buildHprc256StratifiedRowCacheKey = (cfg, locusId, interval, lpsMotif) =>
+        cfg.cacheKey + '__' + locusId + (interval ? ('__' + interval) : '') + (lpsMotif ? ('__motif__' + lpsMotif) : '')
 
     // The stratified row of a chart kind for a locus and one of its intervals (the narrowest one that has a row when
     // interval is falsy), computed from the locus's per-sample data of the chart kind's dataset from the HPRC256 locus
-    // lookup service, or null where there is none (see buildHprc256StratifiedRowFromLocusData)
-    const fetchHprc256StratifiedRow = async (chartKind, locusId, interval) => {
+    // lookup service, or null where there is none (see buildHprc256StratifiedRowFromLocusData). A non-empty lpsMotif
+    // computes an LPS kind's row from the LPS values of that other motif of the interval.
+    const fetchHprc256StratifiedRow = async (chartKind, locusId, interval, lpsMotif = '') => {
         const cfg = HPRC256_STRATIFIED_CHARTS[chartKind]
-        const cacheKey = buildHprc256StratifiedRowCacheKey(cfg, locusId, interval)
+        const cacheKey = buildHprc256StratifiedRowCacheKey(cfg, locusId, interval, lpsMotif)
         if (window.searchResults && cacheKey in window.searchResults) {
             return window.searchResults[cacheKey]
         }
@@ -4839,7 +5019,7 @@ gtag('config', 'G-6R8FPBQRFH');
         // second stratum change) waits for it rather than computing the row again. A failed fetch is removed from the
         // cache, so it can be retried.
         const stratifiedRowPromise = fetchLocusDataFromLookupService(locusId, cfg.perSampleDataset.lookupServiceSource).then(
-            locusData => buildHprc256StratifiedRowFromLocusData(chartKind, locusData, interval))
+            locusData => buildHprc256StratifiedRowFromLocusData(chartKind, locusData, interval, lpsMotif))
         const cache = window.searchResults
         if (cache) {
             cache[cacheKey] = stratifiedRowPromise
@@ -4898,21 +5078,26 @@ gtag('config', 'G-6R8FPBQRFH');
         const activeInterval = cfg.getSelectedInterval(mainCatalogRow)
         const catalogInterval = cfg.getCatalogInterval(mainCatalogRow)
         const usingNonDefaultInterval = !!(activeInterval && catalogInterval && activeInterval !== catalogInterval)
+        // On the locus page, an LPS chart can show the LPS of another motif than the catalog motif (picked in its
+        // dataset's Motif dropdown), which only the per-sample data has
+        const selectedOtherLpsMotif = findSelectedOtherLpsMotifOfChartKind(chartKind, mainCatalogRow)
+        const lpsMotif = selectedOtherLpsMotif ? selectedOtherLpsMotif.motif : ''
+        if (cfg.perSampleField === 'lps') renderLpsChartSubtitle(controlsEl, selectedOtherLpsMotif)
 
         let histogramString
         let fixedRanges
         try {
-            if (!stratum && !usingNonDefaultInterval) {
+            if (!stratum && !usingNonDefaultInterval && !lpsMotif) {
                 histogramString = mainCatalogRow[cfg.mainColumn]
             } else {
                 const stratifiedColName = stratum ? `${cfg.unsuffixedColumn}__${stratum}` : cfg.unsuffixedColumn
                 // fetchHprc256StratifiedRow returns a cached row right away, so the spinner is shown only for a row that
                 // isn't cached yet
-                const isRowCached = window.searchResults
-                    && buildHprc256StratifiedRowCacheKey(cfg, mainCatalogRow.LocusId, activeInterval) in window.searchResults
+                const isRowCached = window.searchResults && buildHprc256StratifiedRowCacheKey(
+                    cfg, mainCatalogRow.LocusId, activeInterval, lpsMotif) in window.searchResults
                 if (!isRowCached) showHprc256SpinnerOverlay(containerEl)
                 try {
-                    const fetchedRow = await fetchHprc256StratifiedRow(chartKind, mainCatalogRow.LocusId, activeInterval)
+                    const fetchedRow = await fetchHprc256StratifiedRow(chartKind, mainCatalogRow.LocusId, activeInterval, lpsMotif)
                     histogramString = fetchedRow ? fetchedRow[stratifiedColName] : null
                 } finally {
                     if (!isRowCached) hideHprc256SpinnerOverlay(containerEl)
@@ -4920,17 +5105,17 @@ gtag('config', 'G-6R8FPBQRFH');
             }
 
             // The fixed axis and color ranges, which don't change as the user flips between strata. The ones that
-            // renderChartsInPolymorphismDialog saved on the canvas come from the catalog row's interval, so for another
-            // interval they're computed from that interval's unstratified values instead, so that its alleles outside
-            // the catalog interval's range still show.
+            // renderChartsInPolymorphismDialog saved on the canvas come from the catalog row's interval and motif, so
+            // for another interval or LPS motif they're computed from that interval's and motif's unstratified values
+            // instead, so that its alleles outside the catalog values' range still show.
             // The purity and methylation heatmaps share their ranges, and their catalog columns can describe different
             // intervals (see getHprc256MethylationCatalogInterval), so they keep the saved ranges exactly when the default
             // interval is selected, which keeps the two charts' ranges the same.
             const parseSavedRange = (value) => value != null ? parseFloat(value) : null
             const isShowingAnotherIntervalThanTheSavedRanges = cfg.chartType === 'sizeAndValueHeatmap'
                 ? !!GLOBAL_PAGE_STATE['hprc256_interval'] : usingNonDefaultInterval
-            fixedRanges = isShowingAnotherIntervalThanTheSavedRanges
-                ? await computeHprc256FixedRangesForInterval(chartKind, mainCatalogRow.LocusId, activeInterval)
+            fixedRanges = isShowingAnotherIntervalThanTheSavedRanges || lpsMotif
+                ? await computeHprc256FixedRangesForInterval(chartKind, mainCatalogRow.LocusId, activeInterval, lpsMotif)
                 : {
                     minAlleleSize: parseSavedRange(canvasEl.dataset.fixedMinAlleleSize),
                     maxAlleleSize: parseSavedRange(canvasEl.dataset.fixedMaxAlleleSize),
@@ -4967,9 +5152,17 @@ gtag('config', 'G-6R8FPBQRFH');
 
         // The reference allele size comes from the catalog row, so it describes the catalog's interval. For another
         // interval, whose alleles are measured over a different span, the chart shows no reference allele. Nor does it
-        // when the catalog row gave none (see getReferenceAlleleSizeForColumn), which the canvas holds as "null".
+        // when the catalog row gave none (see getReferenceAlleleSizeForColumn), which the canvas holds as "null". The
+        // LPS of another motif is marked at that motif's LPS in the reference allele of the interval shown.
         const catalogRefAlleleSize = parseInt(canvasEl.dataset.refAlleleSize)
-        const refAlleleSize = usingNonDefaultInterval || Number.isNaN(catalogRefAlleleSize) ? null : catalogRefAlleleSize
+        const refAlleleSize = selectedOtherLpsMotif ? selectedOtherLpsMotif.referenceLps
+            : usingNonDefaultInterval || Number.isNaN(catalogRefAlleleSize) ? null : catalogRefAlleleSize
+        // Another motif's reference LPS can be outside its samples' range (e.g. 0 when every sample has a few copies),
+        // so its range is widened to include it, which keeps the reference allele marked
+        if (selectedOtherLpsMotif && fixedRanges.minAlleleSize != null) {
+            fixedRanges = {...fixedRanges, minAlleleSize: Math.min(fixedRanges.minAlleleSize, refAlleleSize),
+                           maxAlleleSize: Math.max(fixedRanges.maxAlleleSize, refAlleleSize)}
+        }
         // On the locus page, once its per-sample data has arrived, the user can select samples in the chart
         const sampleSelection = getHprc256SampleSelectionOptionsForChart(chartKind, mainCatalogRow)
         const sharedOpts = {
@@ -5011,10 +5204,11 @@ gtag('config', 'G-6R8FPBQRFH');
     }
 
     // The fixed axis and color ranges of a stratified chart for one of the locus's intervals other than the catalog
-    // row's. They are computed the way renderChartsInPolymorphismDialog computes them from the catalog row, but from that
-    // interval's unstratified ("All") values. Returns {minAlleleSize, maxAlleleSize, maxCount} for the allele histograms
-    // and genotype heatmaps, {minX, maxX, maxCount} for the purity and methylation heatmaps, or {} if there is no data.
-    const computeHprc256FixedRangesForInterval = async (chartKind, locusId, interval) => {
+    // row's, or for another LPS motif (lpsMotif, '' for the catalog motif). They are computed the way
+    // renderChartsInPolymorphismDialog computes them from the catalog row, but from that interval's (and motif's)
+    // unstratified ("All") values. Returns {minAlleleSize, maxAlleleSize, maxCount} for the allele histograms and
+    // genotype heatmaps, {minX, maxX, maxCount} for the purity and methylation heatmaps, or {} if there is no data.
+    const computeHprc256FixedRangesForInterval = async (chartKind, locusId, interval, lpsMotif) => {
         if (HPRC256_STRATIFIED_CHARTS[chartKind].chartType === 'sizeAndValueHeatmap') {
             // The purity and methylation heatmaps share one range, as in computeStratifiedChartGlobalRanges
             const [purityRow, methylationRow] = await Promise.all([
@@ -5026,7 +5220,7 @@ gtag('config', 'G-6R8FPBQRFH');
                 methylationRow && methylationRow.AlleleSizeAndMethylationDistribution)
             return range ? {minX: range.xMin, maxX: range.xMax, maxCount: range.maxCount} : {}
         }
-        const lpsRow = await fetchHprc256StratifiedRow(chartKind, locusId, interval)
+        const lpsRow = await fetchHprc256StratifiedRow(chartKind, locusId, interval, lpsMotif)
         const range = lpsRow && computeAlleleSizeRange(lpsRow.BiallelicHistogram, lpsRow.AlleleSizeHistogram)
         if (!range) return {}
         return {
@@ -5653,7 +5847,7 @@ gtag('config', 'G-6R8FPBQRFH');
                     <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px">
                 ${columnsWithData.map(columnName => `
                         <div style="border-top: 1px dashed #ccc; padding: 23px 20px 15px 15px;">
-                            <div style="margin-bottom: 5px;"><b>${ALLELE_FREQUENCY_CHART_TITLES[columnName]}</b><br /><span style="color: #686868;">${ALLELE_FREQUENCY_CHART_SUBTITLES[columnName]}${columnName.startsWith('HPRC256TotalLength_') ? describeHprc256TotalLengthInterval(row) : ''}${columnName === 'HPRC256_AlleleSizeAndMethylationDistribution' ? describeHprc256MethylationInterval(row) : ''}</span></div>
+                            <div style="margin-bottom: 5px;"><b>${ALLELE_FREQUENCY_CHART_TITLES[columnName]}</b><br /><span class="chart-subtitle" style="color: #686868;">${ALLELE_FREQUENCY_CHART_SUBTITLES[columnName]}${columnName.startsWith('HPRC256TotalLength_') ? describeHprc256TotalLengthInterval(row) : ''}${columnName === 'HPRC256_AlleleSizeAndMethylationDistribution' ? describeHprc256MethylationInterval(row) : ''}</span></div>
                             ${renderCanvas(columnName)}
                             ${renderHprc256StratumControlsForColumn(columnName)}
                         </div>
@@ -8838,7 +9032,7 @@ gtag('config', 'G-6R8FPBQRFH');
         </a>
     </div>
     <div class="seven wide column" id="header-nav" style="min-width: 700px">
-        <a href="#" id="whats-new-link" style="white-space: nowrap">What's New<span style="font-size: calc(1em - 2px); padding-left: 10px">(12/9/2026)</span></a>
+        <a href="#" id="whats-new-link" style="white-space: nowrap">What's New<span style="font-size: calc(1em - 2px); padding-left: 10px">(12/11/2026)</span></a>
         <a href="#" id="about-link" style="padding-left: 40px">About</a>
         <a href="#" id="faq-link">FAQ</a>
         <a href="#" id="downloads-link">Downloads</a>
@@ -9844,18 +10038,6 @@ gtag('config', 'G-6R8FPBQRFH');
         if (!proteinStructureViewerElement) {
             proteinStructureViewerElement = document.createElement('div')
             proteinStructureViewerElement.style.cssText = 'width: 100%; height: 450px; position: relative; border: 1px solid #ddd;'
-            // 3Dmol.js zooms in when the scroll wheel turns toward the user (or two fingers move up on a touchpad with
-            // natural scrolling), the reverse of maps and most viewers. So this listener, which runs before 3Dmol's
-            // own listener on the canvas inside, zooms the other way and keeps 3Dmol from also handling the event.
-            // A touchpad pinch, which the browser reports as a wheel event with ctrlKey set, is left to 3Dmol since
-            // it already zooms in the right direction.
-            proteinStructureViewerElement.addEventListener('wheel', (event) => {
-                if (event.ctrlKey || !proteinStructureViewer) return
-                event.preventDefault()
-                event.stopPropagation()
-                // deltaMode 1 means deltaY counts lines (e.g. Firefox with a mouse wheel) rather than pixels
-                proteinStructureViewer.zoom(Math.exp(-event.deltaY * (event.deltaMode === 1 ? 20 : 1) / 500))
-            }, {capture: true, passive: false})
         }
         $('#protein-structure-viewer-slot').append(proteinStructureViewerElement)
         let shownOption = defaultOption
@@ -10081,6 +10263,10 @@ gtag('config', 'G-6R8FPBQRFH');
     // setSelectedSampleCodes)
     DEFAULT_GLOBAL_PAGE_STATE['hprc256_selected_sample_ids'] = ''
     DEFAULT_GLOBAL_PAGE_STATE['asm305_selected_sample_ids'] = ''
+    // The motif picked in the Motif dropdown of the HPRC256 and of the Asm305 LPS charts, or '' for the catalog motif
+    // (see renderLpsMotifDropdowns)
+    DEFAULT_GLOBAL_PAGE_STATE['hprc256_lps_motif'] = ''
+    DEFAULT_GLOBAL_PAGE_STATE['asm305_lps_motif'] = ''
     // The search page's column selection and uploaded panel id, which this page doesn't use. They are kept in the URL so
     // that the 'Back to search page' link reopens the search page with the same columns, and so that the search page can
     // tell when the panel the search used is no longer available.
@@ -10507,6 +10693,9 @@ gtag('config', 'G-6R8FPBQRFH');
 
             const refreshAllPanels = (newInterval) => {
                 GLOBAL_PAGE_STATE['hprc256_interval'] = newInterval === defaultInterval ? '' : newInterval
+                // Each interval has its own motifs, so the LPS charts' Motif dropdowns list the new interval's (and go
+                // back to the catalog motif if it doesn't have the picked one)
+                renderLpsMotifDropdowns(HPRC256_PER_SAMPLE_DATASET, row)
                 // Re-render each of the 4 HPRC256 stratified panels with the new
                 // interval. handleHprc256DropdownChange reads GLOBAL_PAGE_STATE so
                 // we only need to fire it once per .hprc256-stratum-controls block.

@@ -3,9 +3,10 @@ fixtures/hprc256/, the response the lookup service gives with source=asm305 (wit
 and the locus's three Asm305 motif frequency catalog columns. Each goes to fixtures/asm305/<LocusId>.json.
 
 Everything is read from the local copies of the Asm305 files, with no network request:
-  - the allele sequences table, Asm305_allele_sequences_by_locus.tsv.gz, with its row index
-    (.row_offsets.tsv.gz and .tbi), which have the format of the HPRC256 per-sample table. A locus's rows are read and
-    turned into the lookup service's response with the functions that write the HPRC256 fixtures
+  - the allele sequences table with its motif_lps column, Asm305_allele_sequences_by_locus.with_motif_lps.tsv.gz,
+    with its row index (.row_offsets.tsv.gz and .tbi), which have the format of the HPRC256 per-sample table. A
+    locus's rows are read and turned into the lookup service's response with the functions that write the HPRC256
+    fixtures
     (data-prep/hprc-lps/write_HPRC256_page_test_fixtures.py), which find them the way
     services/hprc256-locus-lookup-service/lookup.js does: the row index lines at the locus's first base that name its
     LocusId give the byte offset and length of each row's gzip member in the data file. The genome ids, in code order,
@@ -35,12 +36,16 @@ DEFAULT_ASM305_DATA_DIR = REPO_ROOT / "data-prep" / "assemblies" / "Asm305_data_
 # The HPRC256 fixture writer and the modules it reads rows with are in data-prep/hprc-lps
 sys.path.append(str(REPO_ROOT / "data-prep" / "hprc-lps"))
 
-from check_HPRC256_per_sample_values_against_bigquery_tables import iterate_per_sample_rows_of_locus_id  # noqa: E402
+from check_HPRC256_per_sample_values_against_bigquery_tables import (  # noqa: E402
+    MOTIF_LPS_COLUMN, iterate_per_sample_rows_of_locus_id)
 from write_HPRC256_page_test_fixtures import build_service_response  # noqa: E402
 from write_HPRC256_per_sample_values_and_allele_sequences_by_locus import OUTPUT_COLUMNS  # noqa: E402
 
-ASM305_ALLELE_SEQUENCES_FILE_NAME = "Asm305_allele_sequences_by_locus.tsv.gz"
-ASM305_ROW_INDEX_FILE_NAME = "Asm305_allele_sequences_by_locus.row_offsets.tsv.gz"
+# The allele sequences table with the motif_lps column that
+# data-prep/hprc-lps/add_motif_lps_column_to_per_sample_data_file.py adds, which the lookup service reads
+ASM305_ALLELE_SEQUENCES_FILE_NAME = "Asm305_allele_sequences_by_locus.with_motif_lps.tsv.gz"
+ASM305_ROW_INDEX_FILE_NAME = "Asm305_allele_sequences_by_locus.with_motif_lps.row_offsets.tsv.gz"
+ASM305_ALLELE_SEQUENCES_COLUMNS = OUTPUT_COLUMNS + [MOTIF_LPS_COLUMN]
 ASM305_MOTIF_FREQUENCIES_FILE_NAME = "Asm305_motif_frequencies_by_locus.tsv.gz"
 
 # The row index header line that lists the genome ids in code order
@@ -70,7 +75,8 @@ def read_asm305_sample_ids_in_code_order(row_index_file):
 
 
 def read_asm305_rows_of_locus(row_index_file, data_file, locus_id):
-    """Returns the Asm305 table rows of a locus, each as {column: value} with the columns of OUTPUT_COLUMNS.
+    """Returns the Asm305 table rows of a locus, each as {column: value} with the columns of
+    ASM305_ALLELE_SEQUENCES_COLUMNS.
 
     Args:
         row_index_file: the row index, a pysam.TabixFile
@@ -83,10 +89,10 @@ def read_asm305_rows_of_locus(row_index_file, data_file, locus_id):
     rows = []
     for interval, line in iterate_per_sample_rows_of_locus_id(data_file, row_index_file, locus_id):
         row_fields = line.rstrip("\n").split("\t")
-        if len(row_fields) != len(OUTPUT_COLUMNS):
+        if len(row_fields) != len(ASM305_ALLELE_SEQUENCES_COLUMNS):
             raise ValueError(f"The row of {locus_id} in {interval} has {len(row_fields)} columns, expected "
-                             f"{len(OUTPUT_COLUMNS)}")
-        rows.append(dict(zip(OUTPUT_COLUMNS, row_fields)))
+                             f"{len(ASM305_ALLELE_SEQUENCES_COLUMNS)}")
+        rows.append(dict(zip(ASM305_ALLELE_SEQUENCES_COLUMNS, row_fields)))
     return rows
 
 

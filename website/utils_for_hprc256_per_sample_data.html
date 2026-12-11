@@ -168,9 +168,57 @@
         })
     }
 
+    // Parses one interval's motifLps: the LPS of each motif of the interval's TRGT record other than the LocusId's own
+    // motif (whose LPS is each per-sample entry's lps field), as entries joined by ";", each
+    // "motif|is_catalog|ref_lps|cells". is_catalog is 1 for the motif of another catalog locus in the record's variation
+    // cluster and 0 for a motif strict-lps discovered, ref_lps is the motif's LPS in the reference allele, and cells are
+    // the samples' LPS values in code order, joined by single spaces, each in the form of an entry's lps field (e.g.
+    // "13,16", "5", ".,." or "."). Returns the entries in their order, each {motif, isCatalogMotif, referenceLps,
+    // lpsCells}, or [] when the string is empty or missing (the record has no other motif, or the lookup service's
+    // data predates this field).
+    const parseLpsOfOtherMotifs = (motifLpsString, numSamples) => {
+        if (!motifLpsString) return []
+        return motifLpsString.split(';').map(entry => {
+            const fields = entry.split('|')
+            if (fields.length !== 4) {
+                throw new Error(`Expected 4 fields in the motif LPS entry "${entry.slice(0, 100)}", found ${fields.length}`)
+            }
+            const [motif, isCatalog, referenceLps, cells] = fields
+            if (!/^[A-Z]+$/.test(motif) || (isCatalog !== '0' && isCatalog !== '1') || !/^\d+$/.test(referenceLps)) {
+                throw new Error(`Unexpected motif, is_catalog or ref_lps in the motif LPS entry "${entry.slice(0, 100)}"`)
+            }
+            const lpsCells = cells.split(' ')
+            if (lpsCells.length !== numSamples) {
+                throw new Error(`Expected ${numSamples} LPS values of the motif ${motif}, found ${lpsCells.length}`)
+            }
+            return {motif, isCatalogMotif: isCatalog === '1', referenceLps: parseInt(referenceLps, 10), lpsCells}
+        })
+    }
+
+    // The per-sample data of an interval with each sample's lps replaced by its LPS of another motif of the interval
+    // (one of the interval's otherLpsMotifs), cached by interval data and motif
+    const INTERVAL_DATA_WITH_LPS_OF_OTHER_MOTIF_BY_INTERVAL_DATA = new WeakMap()
+    const getIntervalDataWithLpsOfOtherMotif = (intervalData, motif) => {
+        if (!INTERVAL_DATA_WITH_LPS_OF_OTHER_MOTIF_BY_INTERVAL_DATA.has(intervalData)) {
+            INTERVAL_DATA_WITH_LPS_OF_OTHER_MOTIF_BY_INTERVAL_DATA.set(intervalData, new Map())
+        }
+        const intervalDataByMotif = INTERVAL_DATA_WITH_LPS_OF_OTHER_MOTIF_BY_INTERVAL_DATA.get(intervalData)
+        if (!intervalDataByMotif.has(motif)) {
+            const otherMotif = intervalData.otherLpsMotifs.find(otherLpsMotif => otherLpsMotif.motif === motif)
+            if (!otherMotif) throw new Error(`The interval ${intervalData.interval} has no LPS values of the motif ${motif}`)
+            intervalDataByMotif.set(motif, {
+                ...intervalData,
+                // catalogLps keeps the catalog motif's values, which order a sample's equal-length alleles in the panel
+                samples: intervalData.samples.map((sample, sampleIndex) => ({
+                    ...sample, lps: otherMotif.lpsCells[sampleIndex], catalogLps: sample.lps})),
+            })
+        }
+        return intervalDataByMotif.get(motif)
+    }
+
     // Parses the lookup service's response for a locus (HPRC256 or Asm305), whose samples are of the given populations,
-    // into {locusId, sampleIdsInCodeOrder, populations, intervals}, with each interval's samples parsed, or null when
-    // the locus has no intervals
+    // into {locusId, sampleIdsInCodeOrder, populations, intervals}, with each interval's samples and other motifs'
+    // LPS values parsed, or null when the locus has no intervals
     const parseHprc256LocusLookupServiceResponse = (response, locusId, populations) => {
         if (response.locusId !== locusId) {
             throw new Error(`The HPRC256 locus lookup service returned data for ${response.locusId} instead of ${locusId}`)
@@ -195,6 +243,7 @@
                     uniqueAllelesString: intervalData.uniqueAlleles,
                     samples: parseHprc256PerSampleEntries(
                         intervalData.perSampleEntries, response.sampleIdsInCodeOrder, populations),
+                    otherLpsMotifs: parseLpsOfOtherMotifs(intervalData.motifLps, response.sampleIdsInCodeOrder.length),
                 }
             }),
         }
@@ -204,7 +253,7 @@
     // promise of null when the locus has no intervals, or else of {locusId, sampleIdsInCodeOrder, populations,
     // intervals}, where populations are those the samples can have (see listPopulationsOfLookupServiceSource),
     // intervals are narrowest first, each {interval, vc, trid, chrom, vcfStart0based, vcfEnd1based, uniqueAllelesString,
-    // samples}, and samples are in code order, each {code, sampleId, population, sex, lps, totalLength,
+    // samples, otherLpsMotifs (see parseLpsOfOtherMotifs)}, and samples are in code order, each {code, sampleId, population, sex, lps, totalLength,
     // alleleSequenceRowIds, purityCells, methylationCells}. The promise rejects when the service doesn't answer with
     // HTTP 200 or reports errors.
     const fetchLocusDataFromLookupService = (locusId, lookupServiceSource) => {
@@ -408,8 +457,10 @@
     // has a value in the kind's perSampleField there. A falsy interval means the narrowest interval that has a row. The
     // rows have the fields of the former HPRC256 BigQuery tables, which the parity tests' fixtures record, and the rows
     // of the LPS and total allele length kinds also a TRID field. The rows of the Asm305 kinds, computed the same way
-    // from the Asm305 per-genome data, also have the MID strata.
-    const buildHprc256StratifiedRowFromLocusData = (chartKind, locusData, interval) => {
+    // from the Asm305 per-genome data, also have the MID strata. For an LPS kind, a non-empty lpsMotif computes the row
+    // from the LPS values of that other motif of the interval (see getIntervalDataWithLpsOfOtherMotif) instead of the
+    // catalog motif's.
+    const buildHprc256StratifiedRowFromLocusData = (chartKind, locusData, interval, lpsMotif = '') => {
         const cfg = HPRC256_STRATIFIED_CHARTS[chartKind]
         if (!cfg) throw new Error(`Unknown stratified chart kind: ${chartKind}`)
         if (!locusData) return null
@@ -420,8 +471,9 @@
             const row = cfg.chartType === 'sizeAndValueHeatmap'
                 ? buildHprc256SizeAndValueDistributionRow(locusData.locusId, intervalData, cfg.perSampleField,
                     cfg.unsuffixedColumn, locusData.populations)
-                : buildHprc256AlleleSizeRow(
-                    locusData.locusId, intervalData, cfg.perSampleField, locusData.populations)
+                : buildHprc256AlleleSizeRow(locusData.locusId,
+                    lpsMotif ? getIntervalDataWithLpsOfOtherMotif(intervalData, lpsMotif) : intervalData,
+                    cfg.perSampleField, locusData.populations)
             if (row) return row
         }
         return null

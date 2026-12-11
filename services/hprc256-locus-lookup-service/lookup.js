@@ -37,7 +37,7 @@ import { TabixIndexedFile } from '@gmod/tabix'
 export const HPRC256_TABLE_SETTINGS = {
     dataFileUrlEnvironmentVariableName: 'HPRC256_TABLE_URL',
     dataFilePathEnvironmentVariableName: 'HPRC256_TABLE_PATH',
-    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/HPRC256_data_for_each_locus_page/2026_05_19_strict_lps/HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz',
+    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/HPRC256_data_for_each_locus_page/2026_12_10_strict_lps_with_motif_lps/HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps_with_motif_lps.tsv.gz',
     sampleIdsInCodeOrderHeaderPrefix: '##HPRC256_sample_ids_in_code_order=',
     sampleIdCount: 256,
 }
@@ -45,7 +45,7 @@ export const HPRC256_TABLE_SETTINGS = {
 export const ASM305_TABLE_SETTINGS = {
     dataFileUrlEnvironmentVariableName: 'ASM305_TABLE_URL',
     dataFilePathEnvironmentVariableName: 'ASM305_TABLE_PATH',
-    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/Asm305_data_for_each_locus_page/2026_12_04_v2/Asm305_allele_sequences_by_locus.tsv.gz',
+    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/Asm305_data_for_each_locus_page/2026_12_10_with_motif_lps/Asm305_allele_sequences_by_locus.with_motif_lps.tsv.gz',
     sampleIdsInCodeOrderHeaderPrefix: '##Asm305_sample_ids_in_code_order=',
     sampleIdCount: 305,
 }
@@ -85,8 +85,9 @@ const ROW_INDEX_FILE_SUFFIX = '.row_offsets.tsv.gz'
 const ROW_INDEX_COLUMN_COUNT = 7
 
 // The data file's columns: chrom, start_0based, end_1based, LocusId, interval, vc, trid,
-// per_sample_entries, unique_alleles.
-const DATA_FILE_COLUMN_COUNT = 9
+// per_sample_entries, unique_alleles, motif_lps (written by
+// ../../data-prep/hprc-lps/add_motif_lps_column_to_per_sample_data_file.py).
+const DATA_FILE_COLUMN_COUNT = 10
 
 // Tabix indexes positions below 2^29; @gmod/tabix warns on every query that starts beyond it.
 const TABIX_MAX_POSITION = 2 ** 29
@@ -284,14 +285,14 @@ const readDataFileRow = async (table, locus, rowIndexLine) => {
     return fields
 }
 
-/* Returns the table rows of the locus, as { interval, vc, trid, perSampleEntries, uniqueAlleles },
- * narrowest interval first: ordered by end minus start, then by the interval string. */
+/* Returns the table rows of the locus, as { interval, vc, trid, perSampleEntries, uniqueAlleles,
+ * motifLps }, narrowest interval first: ordered by end minus start, then by the interval string. */
 const readIntervalsOfLocus = async (table, locus) => {
     const rowIndexLines = await readRowIndexLinesOfLocus(table, locus)
     const rows = await Promise.all(rowIndexLines.map((rowIndexLine) => readDataFileRow(table, locus, rowIndexLine)))
-    const intervalsWithSpans = rows.map(([, start0based, end1based, , interval, vc, trid, perSampleEntries, uniqueAlleles]) => ({
+    const intervalsWithSpans = rows.map(([, start0based, end1based, , interval, vc, trid, perSampleEntries, uniqueAlleles, motifLps]) => ({
         span: parseInt(end1based, 10) - parseInt(start0based, 10),
-        row: { interval, vc, trid, perSampleEntries, uniqueAlleles },
+        row: { interval, vc, trid, perSampleEntries, uniqueAlleles, motifLps },
     }))
     // Plain code unit comparison of the interval strings, the way BigQuery orders ASCII strings.
     intervalsWithSpans.sort((a, b) => a.span - b.span

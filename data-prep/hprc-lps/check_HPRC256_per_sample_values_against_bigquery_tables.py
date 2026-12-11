@@ -97,9 +97,15 @@ DEFAULT_INPUT_DIR = Path(__file__).resolve().parent.parent / "hprc-lps_2026-05-1
 
 REFERENCE_TABLES = ["lps", "total_length", "purity", "methylation"]
 
-# The per-sample TSV made from the strict-lps table, the default of this script and of
+# The per-sample TSV made from the strict-lps table, with the motif_lps column that
+# add_motif_lps_column_to_per_sample_data_file.py adds: the default of this script and of
 # write_HPRC256_page_test_fixtures.py
-DEFAULT_PER_SAMPLE_TSV = DEFAULT_INPUT_DIR / "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz"
+DEFAULT_PER_SAMPLE_TSV = (DEFAULT_INPUT_DIR /
+                          "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps_with_motif_lps.tsv.gz")
+
+# The column that add_motif_lps_column_to_per_sample_data_file.py adds after OUTPUT_COLUMNS. This script reads per-sample
+# TSVs with or without it, and doesn't check it.
+MOTIF_LPS_COLUMN = "motif_lps"
 
 # The default reference TSVs of this script and of write_HPRC256_page_test_fixtures.py: those listed in the module
 # docstring, whose LPS one was made from the strict-lps table, like the default per-sample TSV
@@ -330,7 +336,8 @@ def load_reference_digests_of_chromosome(digest_path_by_table, tables_with_trid_
 
 
 def read_sample_ids_from_per_sample_tsv_header(data_file_path):
-    """Returns the sample ids in code order from the data file's header lines, checking its column names."""
+    """Returns the sample ids in code order from the data file's header lines, checking its column names: OUTPUT_COLUMNS,
+    optionally followed by MOTIF_LPS_COLUMN."""
     sample_ids = None
     with gzip.open(data_file_path, "rt") as f:
         for line in f:
@@ -340,8 +347,9 @@ def read_sample_ids_from_per_sample_tsv_header(data_file_path):
                 continue
             elif line.startswith("#"):
                 columns = line[1:].rstrip("\n").split("\t")
-                if columns != OUTPUT_COLUMNS:
-                    raise ValueError(f"{data_file_path} has columns {columns}, expected {OUTPUT_COLUMNS}")
+                if columns not in (OUTPUT_COLUMNS, OUTPUT_COLUMNS + [MOTIF_LPS_COLUMN]):
+                    raise ValueError(f"{data_file_path} has columns {columns}, expected {OUTPUT_COLUMNS}, optionally "
+                                     f"followed by {MOTIF_LPS_COLUMN}")
                 break
             else:
                 raise ValueError(f"{data_file_path} has no #chrom column header line")
@@ -397,9 +405,9 @@ def parse_per_sample_row(line, sample_count):
         ValueError: if the row doesn't have the expected columns, entries or entry fields.
     """
     columns = line.rstrip("\n").split("\t")
-    if len(columns) != len(OUTPUT_COLUMNS):
-        raise ValueError(f"A per-sample TSV row has {len(columns)} columns instead of {len(OUTPUT_COLUMNS)}: "
-                         f"{line[:200]}")
+    if len(columns) not in (len(OUTPUT_COLUMNS), len(OUTPUT_COLUMNS) + 1):
+        raise ValueError(f"A per-sample TSV row has {len(columns)} columns instead of {len(OUTPUT_COLUMNS)} (or "
+                         f"{len(OUTPUT_COLUMNS) + 1} with {MOTIF_LPS_COLUMN}): {line[:200]}")
     row = dict(zip(OUTPUT_COLUMNS, columns))
     if row["interval"] != f"{row['chrom']}:{row['start_0based']}-{row['end_1based']}":
         raise ValueError(f"The row of {row['LocusId']} has interval {row['interval']} but chrom, start and end "
