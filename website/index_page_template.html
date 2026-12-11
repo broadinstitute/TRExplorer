@@ -2348,6 +2348,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
 
         new Chart(this, {
             type: 'bar',
+            plugins: [buildEmptyReferenceAlleleBarMarkPlugin(xLabels.indexOf(refAlleleSize))],
             data: {
                 labels: xLabels,
                 datasets: [{

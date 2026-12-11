@@ -2246,6 +2246,30 @@ gtag('config', 'G-6R8FPBQRFH');
         },
     })
 
+    // The height in pixels of the mark that shows the reference allele's position when no allele has its size
+    const EMPTY_REFERENCE_ALLELE_BAR_MARK_HEIGHT = 4
+
+    // A Chart.js plugin that draws an orange mark at the bottom of the reference allele's bar when its count is 0, since
+    // an empty bar has no height to color orange
+    //
+    // Args:
+    //   referenceAlleleBarIndex: the index of the reference allele's bar, or -1 when the chart has none
+    //
+    // Returns the plugin, for the chart configuration's plugins list
+    const buildEmptyReferenceAlleleBarMarkPlugin = (referenceAlleleBarIndex) => ({
+        id: 'emptyReferenceAlleleBarMark',
+        afterDatasetsDraw: (chart) => {
+            const bar = chart.getDatasetMeta(0).data[referenceAlleleBarIndex]
+            if (!bar || chart.data.datasets[0].data[referenceAlleleBarIndex] !== 0) return
+            const {x, base, width} = bar.getProps(['x', 'base', 'width'], true)
+            chart.ctx.save()
+            chart.ctx.fillStyle = 'rgba(255, 165, 0, 1)'
+            chart.ctx.fillRect(x - width / 2, base - EMPTY_REFERENCE_ALLELE_BAR_MARK_HEIGHT, width,
+                EMPTY_REFERENCE_ALLELE_BAR_MARK_HEIGHT)
+            chart.ctx.restore()
+        },
+    })
+
     // The bars of an allele size histogram, one per size from minAlleleSize - 1 to maxAlleleSize + 1, with the reference
     // allele's bar in orange, and the y-axis limit: the power of 10 at or above twice the largest count, divided by 2.
     // Used by the polymorphism dialog's charts and the small charts in the results table.
@@ -2377,11 +2401,12 @@ gtag('config', 'G-6R8FPBQRFH');
                 }
             }
         }
+        chartConfig.plugins = [buildEmptyReferenceAlleleBarMarkPlugin(xLabels.indexOf(refAlleleSize))]
         if (chartData.sampleSelection) {
             const getDataPoint = (index) => ({kind: 'alleleSizeBar', alleleSize: xLabels[index], count: counts[index]})
             // A click or hover anywhere in a bar's column counts as one on the bar, so that short bars are easy to click
             chartConfig.options.interaction = {mode: 'index', intersect: false}
-            chartConfig.plugins = [buildHighlightedBarOutlinePlugin(chartData.sampleSelection, getDataPoint)]
+            chartConfig.plugins.push(buildHighlightedBarOutlinePlugin(chartData.sampleSelection, getDataPoint))
             addSampleSelectionToChartConfig(chartConfig, chartData.sampleSelection, getDataPoint)
         }
         new Chart(thisObj, chartConfig)
@@ -5159,8 +5184,10 @@ gtag('config', 'G-6R8FPBQRFH');
         const refAlleleSize = selectedOtherLpsMotif ? selectedOtherLpsMotif.referenceLps
             : usingNonDefaultInterval || Number.isNaN(catalogRefAlleleSize) ? null : catalogRefAlleleSize
         // Another motif's reference LPS can be outside its samples' range (e.g. 0 when every sample has a few copies),
-        // so its range is widened to include it, which keeps the reference allele marked
-        if (selectedOtherLpsMotif && fixedRanges.minAlleleSize != null) {
+        // so the allele histogram's range is widened to include it, which keeps the reference allele marked. The genotype
+        // heatmap doesn't mark the reference allele, and its fixed color scale was computed for the samples' range, so
+        // its range stays as it is.
+        if (selectedOtherLpsMotif && cfg.chartType === 'alleleHistogram' && fixedRanges.minAlleleSize != null) {
             fixedRanges = {...fixedRanges, minAlleleSize: Math.min(fixedRanges.minAlleleSize, refAlleleSize),
                            maxAlleleSize: Math.max(fixedRanges.maxAlleleSize, refAlleleSize)}
         }
@@ -13010,6 +13037,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
 
         new Chart(this, {
             type: 'bar',
+            plugins: [buildEmptyReferenceAlleleBarMarkPlugin(xLabels.indexOf(refAlleleSize))],
             data: {
                 labels: xLabels,
                 datasets: [{

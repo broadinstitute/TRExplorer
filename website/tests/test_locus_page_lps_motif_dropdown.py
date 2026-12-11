@@ -75,6 +75,17 @@ window.lpsMotifTestHelpers = {
         }
     },
 
+    // The [r, g, b] color drawn in the middle of an allele histogram's bar for an allele size, just above the x-axis
+    readColorAtBottomOfBar: (chartKind, alleleSize) => {
+        const canvas = lpsMotifTestHelpers.findControls(chartKind).parentElement.querySelector('canvas')
+        const chart = Chart.getChart(canvas)
+        const bar = chart.getDatasetMeta(0).data[chart.data.labels.indexOf(alleleSize)]
+        const {x, base} = bar.getProps(['x', 'base'], true)
+        const pixel = canvas.getContext('2d').getImageData(
+            Math.round(x * chart.currentDevicePixelRatio), Math.round((base - 2) * chart.currentDevicePixelRatio), 1, 1).data
+        return [pixel[0], pixel[1], pixel[2]]
+    },
+
     readSubtitle: (chartKind) =>
         lpsMotifTestHelpers.findControls(chartKind).parentElement.querySelector('.chart-subtitle').textContent,
 }
@@ -286,8 +297,9 @@ def test_picking_a_motif_draws_both_charts_of_its_dataset_with_its_values_refere
 
 
 def test_a_reference_lps_outside_the_samples_range_is_still_marked(open_locus_page):
-    """A picked motif whose reference LPS (60) is larger than every sample's (the largest is 40 + seed) gets an axis that
-    reaches it, so its reference allele is still marked."""
+    """A picked motif whose reference LPS (60) is larger than every sample's (the largest is 40 + seed) gets an allele
+    histogram axis that reaches it, and its empty reference bar gets a visible orange mark. The genotype heatmap keeps
+    the samples' range, which its color scale was computed for."""
     response = build_hprc256_response_with_other_motifs()
     num_samples = len(response["sampleIdsInCodeOrder"])
     for interval_data in response["intervals"]:
@@ -295,6 +307,9 @@ def test_a_reference_lps_outside_the_samples_range_is_still_marked(open_locus_pa
             interval_data["motifLps"] = build_motif_lps([("CT", 0, 60, 3)], num_samples)
     page, events = open_example_locus_page(open_locus_page, "&hprc256lpsmotif=CT", hprc256_response=response)
     assert read_reference_allele_marker(page, "allele") == {"barAlleleSize": 60, "legendText": "Ref. Allele: 60 repeats"}
+    assert page.evaluate("() => lpsMotifTestHelpers.readColorAtBottomOfBar('allele', 60)") == [255, 165, 0]
+    # The heatmap's labels are sizes or, when it bins them, ranges such as "45-48"
+    assert max(int(str(label).split("-")[-1]) for label in read_chart(page, "biallelic")["xLabels"]) < 60
     assert_no_unexpected_requests_and_no_errors(events)
 
 

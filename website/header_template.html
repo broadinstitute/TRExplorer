@@ -1154,8 +1154,10 @@ gtag('config', 'G-6R8FPBQRFH');
         const refAlleleSize = selectedOtherLpsMotif ? selectedOtherLpsMotif.referenceLps
             : usingNonDefaultInterval || Number.isNaN(catalogRefAlleleSize) ? null : catalogRefAlleleSize
         // Another motif's reference LPS can be outside its samples' range (e.g. 0 when every sample has a few copies),
-        // so its range is widened to include it, which keeps the reference allele marked
-        if (selectedOtherLpsMotif && fixedRanges.minAlleleSize != null) {
+        // so the allele histogram's range is widened to include it, which keeps the reference allele marked. The genotype
+        // heatmap doesn't mark the reference allele, and its fixed color scale was computed for the samples' range, so
+        // its range stays as it is.
+        if (selectedOtherLpsMotif && cfg.chartType === 'alleleHistogram' && fixedRanges.minAlleleSize != null) {
             fixedRanges = {...fixedRanges, minAlleleSize: Math.min(fixedRanges.minAlleleSize, refAlleleSize),
                            maxAlleleSize: Math.max(fixedRanges.maxAlleleSize, refAlleleSize)}
         }

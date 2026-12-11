@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Computes the longest pure segment (LPS) of each catalog motif in each allele of the unique-TRID HPRC256 TRGT VCF with
+# Computes the longest pure segment (LPS) of each catalog motif (and, in the second table below, of each motif that
+# strict-lps discovers) in each allele of the unique-TRID HPRC256 TRGT VCF with
 # strict-lps (https://github.com/bw2/strict-lps): the largest number of consecutive exact copies of the motif, starting
-# anywhere in the allele. It writes trgt-lps 0.11.0's table format (trid, motif, then one column per sample), which
+# anywhere in the allele for a catalog motif, and counting only copies outside every catalog motif copy for a
+# discovered motif. It writes trgt-lps 0.11.0's table format (trid, motif, then one column per sample), which
 # generate_lps_tables.sh and write_HPRC256_per_sample_values_and_allele_sequences_by_locus.py read.
 #
 # It writes two tables:
@@ -15,9 +17,9 @@
 # strict-lps is built from $STRICT_LPS_REPO (default: $HOME/code/strict-lps), and its version and git commit are printed
 # first ("-dirty" after the commit means the checkout had uncommitted changes).
 #
-# Like trgt-lps, strict-lps (from commit 77ea06c on) writes no row for a record where no sample has a call, so the table
-# has the same (trid, motif) rows as the trgt-lps table that run_trgt_lps_per_chromosome.sh made, and every file made
-# from it has the same rows as before.
+# Like trgt-lps, strict-lps (from commit 77ea06c on) writes no row for a record where no sample has a call, so the
+# catalog-only table (hprc-strict-lps.unique_trids.txt.gz) has the same (trid, motif) rows as the trgt-lps table that
+# run_trgt_lps_per_chromosome.sh made, and every file made from it has the same rows as before.
 
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
