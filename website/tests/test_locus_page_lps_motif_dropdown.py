@@ -42,11 +42,11 @@ OTHER_ASM305_MOTIFS = [("TC", 0, 2, 13), ("CCCCT", 0, 1, 17)]
 
 # The Motif dropdown options of each HPRC256 interval and of the Asm305 interval, as (value, label)
 EXPECTED_HPRC256_MOTIF_OPTIONS_BY_INTERVAL = {
-    STANDALONE_INTERVAL: [("", "CCCTT (catalog)"), ("CT", "CT (discovered)"), ("CCCTCT", "CCCTCT (discovered)")],
+    STANDALONE_INTERVAL: [("", "CCCTT (catalog)"), ("CT", "CT"), ("CCCTCT", "CCCTCT")],
     VARIATION_CLUSTER_INTERVAL: [("", "CCCTT (catalog)"), ("AAAG", "AAAG (catalog, other locus)"),
-                                 ("CT", "CT (discovered)")],
+                                 ("CT", "CT")],
 }
-EXPECTED_ASM305_MOTIF_OPTIONS = [("", "CCCTT (catalog)"), ("TC", "TC (discovered)"), ("CCCCT", "CCCCT (discovered)")]
+EXPECTED_ASM305_MOTIF_OPTIONS = [("", "CCCTT (catalog)"), ("TC", "TC"), ("CCCCT", "CCCCT")]
 
 # The chart kinds of each dataset's LPS charts, which share its Motif dropdown, and what each draws
 HPRC256_LPS_CHART_TYPE_BY_CHART_KIND = {"allele": "bars", "biallelic": "genotypeCells"}
@@ -226,7 +226,8 @@ def find_differences_between_every_population_and_sex_view_and_hand_count(
 
 def test_the_dropdown_is_shown_with_the_catalog_motif_selected_and_the_charts_show_the_catalog_values(open_locus_page):
     """Both datasets' LPS charts get a Motif dropdown listing the catalog motif (selected) and the interval's other
-    motifs in their order, labeled as catalog or discovered. The charts, their reference allele and their subtitles stay
+    motifs in their order, with the catalog motifs labeled as such and the discovered motifs shown without a label. The
+    charts, their reference allele and their subtitles stay
     those of the catalog motif, and no other chart gets a dropdown."""
     page, events = open_example_locus_page(open_locus_page)
     catalog_row = read_recorded_row(build_locus_page_recording_path(EXAMPLE_LOCUS_ID))
@@ -310,6 +311,19 @@ def test_a_reference_lps_outside_the_samples_range_is_still_marked(open_locus_pa
     assert page.evaluate("() => lpsMotifTestHelpers.readColorAtBottomOfBar('allele', 60)") == [255, 165, 0]
     # The heatmap's labels are sizes or, when it bins them, ranges such as "45-48"
     assert max(int(str(label).split("-")[-1]) for label in read_chart(page, "biallelic")["xLabels"]) < 60
+    assert_no_unexpected_requests_and_no_errors(events)
+
+
+def test_allele_histograms_widen_their_axis_to_include_the_reference_allele(open_locus_page):
+    """Every allele histogram (the shared buildAlleleSizeHistogramBars, also used by the catalog motif's charts and the
+    results table's small charts) widens its axis to include a reference allele size outside the samples' range, and
+    keeps one empty size on each side of the samples' range otherwise."""
+    page, events = open_example_locus_page(open_locus_page)
+    read_axis = "([ref]) => { const {xLabels} = buildAlleleSizeHistogramBars([{size: 5, count: 2}, {size: 7, count: 1}], ref, 5, 7); return [xLabels[0], xLabels[xLabels.length - 1]] }"
+    assert page.evaluate(read_axis, [20]) == [4, 20]
+    assert page.evaluate(read_axis, [1]) == [1, 8]
+    assert page.evaluate(read_axis, [6]) == [4, 8]
+    assert page.evaluate(read_axis, [None]) == [4, 8]
     assert_no_unexpected_requests_and_no_errors(events)
 
 

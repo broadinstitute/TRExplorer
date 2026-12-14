@@ -186,12 +186,15 @@
         },
     })
 
-    // The bars of an allele size histogram, one per size from minAlleleSize - 1 to maxAlleleSize + 1, with the reference
+    // The bars of an allele size histogram, one per size from minAlleleSize - 1 to maxAlleleSize + 1, widened to include
+    // the reference allele size when it is outside that range (so that it is always marked), with the reference
     // allele's bar in orange, and the y-axis limit: the power of 10 at or above twice the largest count, divided by 2.
     // Used by the polymorphism dialog's charts and the small charts in the results table.
     const buildAlleleSizeHistogramBars = (frequencies, refAlleleSize, minAlleleSize, maxAlleleSize) => {
         const xLabels = []
-        for (let i = minAlleleSize - 1; i <= maxAlleleSize + 1; i++) {
+        const firstSize = refAlleleSize != null ? Math.min(minAlleleSize - 1, refAlleleSize) : minAlleleSize - 1
+        const lastSize = refAlleleSize != null ? Math.max(maxAlleleSize + 1, refAlleleSize) : maxAlleleSize + 1
+        for (let i = firstSize; i <= lastSize; i++) {
             xLabels.push(i)
         }
         const maxCount = frequencies.length > 0 ? Math.max(...frequencies.map(f => f.count)) : 1

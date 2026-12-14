@@ -1153,14 +1153,6 @@ gtag('config', 'G-6R8FPBQRFH');
         const catalogRefAlleleSize = parseInt(canvasEl.dataset.refAlleleSize)
         const refAlleleSize = selectedOtherLpsMotif ? selectedOtherLpsMotif.referenceLps
             : usingNonDefaultInterval || Number.isNaN(catalogRefAlleleSize) ? null : catalogRefAlleleSize
-        // Another motif's reference LPS can be outside its samples' range (e.g. 0 when every sample has a few copies),
-        // so the allele histogram's range is widened to include it, which keeps the reference allele marked. The genotype
-        // heatmap doesn't mark the reference allele, and its fixed color scale was computed for the samples' range, so
-        // its range stays as it is.
-        if (selectedOtherLpsMotif && cfg.chartType === 'alleleHistogram' && fixedRanges.minAlleleSize != null) {
-            fixedRanges = {...fixedRanges, minAlleleSize: Math.min(fixedRanges.minAlleleSize, refAlleleSize),
-                           maxAlleleSize: Math.max(fixedRanges.maxAlleleSize, refAlleleSize)}
-        }
         // On the locus page, once its per-sample data has arrived, the user can select samples in the chart
         const sampleSelection = getHprc256SampleSelectionOptionsForChart(chartKind, mainCatalogRow)
         const sharedOpts = {
@@ -1936,8 +1928,9 @@ gtag('config', 'G-6R8FPBQRFH');
         const stratifiedChartGlobals = computeStratifiedChartGlobalRanges(row)
 
         // Draws one kind of allele size chart (the allele histograms or the genotype heatmaps). Each HPRC256 and Asm305
-        // chart uses its dataset's allele size range, from its genotype heatmap, so the allele histogram's axis matches
-        // the heatmap's. The range is saved on the canvas so it stays the same when the user picks another population or
+        // chart uses its dataset's allele size range, from its genotype heatmap, so the allele histogram and the heatmap
+        // start from the same sample range. Each then draws its own axis from it: the histogram extends it to a reference
+        // allele size outside it (see buildAlleleSizeHistogramBars), and the heatmap pads its bins. The range is saved on the canvas so it stays the same when the user picks another population or
         // sex. The other charts share the range of all of them.
         //
         // Args:
