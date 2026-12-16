@@ -8002,6 +8002,7 @@ gtag('config', 'G-6R8FPBQRFH');
     // State of the allele sequences section. renderDecomposedAllelesSection resets it for each locus.
     const DECOMPOSED_ALLELES_STATE = {
         alleles: [],            // parsed { seq, count, isRef, skipReason, motifUnits, alleleSequenceRowId } records
+        otherSourcesAlleles: [],  // the parsed alleles of the other sources at the locus, also used to rank the motif colors
         totalCalledHaplotypes: 0,
         visibleCount: 0,
         observer: null,         // IntersectionObserver instance (recreated per fetch)
@@ -8166,12 +8167,20 @@ gtag('config', 'G-6R8FPBQRFH');
         // A locus with no HPRC256 interval has no HPRC256 allele sequences, which the Source radio buttons say even when
         // the section shows Asm305 without trying HPRC256 first (HPRC256's key in ALLELE_SEQUENCES_SOURCES is '')
         const sourcesWithoutAlleleSequences = new Set(hprc256Interval ? [] : [''])
+        // Every source's allele sequences are fetched at once, since the motif colors are ranked over all of them (see
+        // buildMotifColorMap). The shown source's section is drawn as soon as its allele sequences arrive, and its
+        // colors are ranked again once the other sources' arrive. A failed fetch of a source that isn't shown only
+        // leaves its alleles out of that ranking.
+        const decomposedAllelesRowPromiseBySource = Object.fromEntries(sourcesInOrderOfPreference.map(source => {
+            const promise = ALLELE_SEQUENCES_SOURCES[source].fetchDecomposedAllelesRow(locusId, hprc256Interval)
+            promise.catch(() => {})  // a rejection is handled where the promise is awaited, not reported as unhandled
+            return [source, promise]
+        }))
         try {
             for (const source of sourcesInOrderOfPreference) {
                 // Show a loading indicator while the (sometimes slow) fetch from the lookup service runs
                 sectionEl.html(alleleSequencesLoadingHtml(source))
-                const decomposedAllelesRow = await ALLELE_SEQUENCES_SOURCES[source].fetchDecomposedAllelesRow(
-                    locusId, hprc256Interval)
+                const decomposedAllelesRow = await decomposedAllelesRowPromiseBySource[source]
                 if (request !== latestDecomposedAllelesRequest) return
                 if (!decomposedAllelesRow) {
                     sourcesWithoutAlleleSequences.add(source)
@@ -8179,6 +8188,19 @@ gtag('config', 'G-6R8FPBQRFH');
                 }
                 sectionEl.html(renderDecomposedAllelesSection(
                     decomposedAllelesRow, locusId, source, sourcesWithoutAlleleSequences))
+                rerenderDecomposedAllelesTable()
+                const otherSourcesRows = (await Promise.all(sourcesInOrderOfPreference
+                    .filter(otherSource => otherSource !== source)
+                    .map(otherSource => decomposedAllelesRowPromiseBySource[otherSource].catch(e => {
+                        console.warn(`Allele sequences fetch of ${ALLELE_SEQUENCES_SOURCES[otherSource].name} failed:`, e)
+                        return null
+                    })))).filter(row => row)
+                if (request !== latestDecomposedAllelesRequest || DECOMPOSED_ALLELES_STATE.source !== source
+                        || otherSourcesRows.length === 0) {
+                    return
+                }
+                DECOMPOSED_ALLELES_STATE.otherSourcesAlleles = otherSourcesRows.flatMap(
+                    row => parseAlleleData(row.allele_data))
                 rerenderDecomposedAllelesTable()
                 return
             }
@@ -8214,31 +8236,39 @@ gtag('config', 'G-6R8FPBQRFH');
         })
     }
 
-    // Build a motif color map from every allele at the locus (not just the visible
-    // page). Each motif-unit occurrence across any allele's composition contributes 1
-    // to that motif's count (so e.g. "A,A,A,T,A" adds A+=4, T+=1). Motifs are then
-    // ranked by descending count (alphabetical tiebreak). Computing over all alleles
-    // keeps the legend and box colors stable across pagination / sort changes.
-    //
-    // Color assignment is *per canonical class* (rotation + reverse complement):
-    // motifs sharing a canonical class share a color. The top
-    // MAX_COLORED_CANONICAL_MOTIFS canonical classes (in rank order) get unique
-    // palette colors; later classes fall back to OTHER_MOTIFS_COLOR. Every motif
-    // belonging to a top class gets its own legend entry; the rest are aggregated
-    // under a clickable "Other" entry.
-    const buildMotifColorMap = (alleles) => {
+    // Counts each motif's occurrences in the alleles' compositions, weighted by the number of haplotypes that carry
+    // each allele: an allele "A,A,A,T,A" carried by 10 haplotypes adds 40 to A and 10 to T.
+    const countMotifOccurrencesWeightedByHaplotypeCount = (alleles) => {
         const counts = {}
         alleles.forEach(a => {
             a.motifUnits.forEach(m => {
-                counts[m] = (counts[m] || 0) + 1
+                counts[m] = (counts[m] || 0) + a.count
             })
         })
+        return counts
+    }
+
+    // Build a motif color map from every allele at the locus (not just the visible
+    // page), so that the legend and box colors stay stable across pagination / sort changes.
+    // Motifs are ranked by their occurrences weighted by haplotype count (see
+    // countMotifOccurrencesWeightedByHaplotypeCount) in the alleles of the shown source and those of the other
+    // sources together (otherSourcesAlleles), so that a motif gets the same color whichever source is shown.
+    //
+    // Color assignment is *per canonical class* (rotation + reverse complement):
+    // motifs sharing a canonical class share a color. The top
+    // MAX_COLORED_CANONICAL_MOTIFS canonical classes (in rank order, alphabetical tiebreak) get unique
+    // palette colors; later classes fall back to OTHER_MOTIFS_COLOR. Every motif of the shown source's alleles
+    // belonging to a top class gets its own legend entry; the shown source's other motifs are aggregated
+    // under a clickable "Other" entry. motifCounts holds the shown source's weighted counts.
+    const buildMotifColorMap = (alleles, otherSourcesAlleles = []) => {
+        const counts = countMotifOccurrencesWeightedByHaplotypeCount(alleles)
+        const countsInAllSources = countMotifOccurrencesWeightedByHaplotypeCount([...alleles, ...otherSourcesAlleles])
 
         // Aggregate per-canonical-class so we can rank classes (not motifs) by total
         // occurrence count and assign one color per top-N class.
         const canonicalCounts = {}
         const canonicalMembers = {}
-        Object.entries(counts).forEach(([m, c]) => {
+        Object.entries(countsInAllSources).forEach(([m, c]) => {
             const canon = canonicalMotif(m)
             canonicalCounts[canon] = (canonicalCounts[canon] || 0) + c
             ;(canonicalMembers[canon] = canonicalMembers[canon] || []).push(m)
@@ -8259,11 +8289,11 @@ gtag('config', 'G-6R8FPBQRFH');
             colorMap[m] = canonicalColor[canonicalMotif(m)] || OTHER_MOTIFS_COLOR
         })
 
-        // Legend entries: every motif belonging to a top canonical class gets its own
+        // Legend entries: every motif of the shown source belonging to a top canonical class gets its own
         // entry. Sort by canonical-class rank first, then by motif count desc within a
         // class — so e.g. AAG and AGA appear adjacently in the legend with the same
         // color, with the more frequent of the two listed first.
-        const sortMotifsInClass = ms => ms.slice().sort(
+        const sortMotifsInClass = ms => ms.filter(m => Object.hasOwn(counts, m)).sort(
             (x, y) => counts[y] - counts[x] || (x < y ? -1 : x > y ? 1 : 0)
         )
         const rankedTop = []
@@ -8558,9 +8588,9 @@ gtag('config', 'G-6R8FPBQRFH');
             // into a data: URI so the link downloads without any event wiring.
             // encodeURIComponent leaves single quotes as they are, so they're encoded too, to keep the link safe inside
             // the single-quoted data-html attribute below.
-            // The counts are of occurrences in the distinct allele sequences, not weighted by how many haplotypes have each
-            // (see buildMotifColorMap)
-            const allMotifsTsv = `motif\toccurrences_in_distinct_${sourceName}_alleles\n` + Object.keys(motifCounts)
+            // The counts are of occurrences in the shown source's allele sequences, weighted by how many haplotypes carry
+            // each (see countMotifOccurrencesWeightedByHaplotypeCount)
+            const allMotifsTsv = `motif\toccurrences_in_${sourceName}_haplotypes\n` + Object.keys(motifCounts)
                 .sort((a, b) => motifCounts[b] - motifCounts[a] || (a < b ? -1 : a > b ? 1 : 0))
                 .map(m => `${m}\t${motifCounts[m]}`)
                 .join('\n')
@@ -8571,7 +8601,7 @@ gtag('config', 'G-6R8FPBQRFH');
             // column (horizontal scroll) instead of scrolling down. The Download link
             // sits after the columns (full-width, past a blank-line gap) so it appears
             // at the very bottom of the scroll.
-            const popupHtml = `<div style="min-width:240px; max-width:min(90vw, 640px);"><div style="font-size:0.9em; font-weight:700; color:#333; margin-bottom:6px;">Rare motif units</div><div style="max-height:50vh; overflow-y:auto; overflow-x:hidden;"><div style="column-width:${rareColCh}ch; column-gap:18px; font-size:0.9em; line-height:1.5;">${rareHtml}</div><div style="margin-top:1.4em; font-size:0.9em;"><a href="${downloadHref}" download="${sourceName}_motif_occurrences_in_distinct_alleles.tsv" style="color:#4183c4; text-decoration:underline;">Download</a></div></div></div>`
+            const popupHtml = `<div style="min-width:240px; max-width:min(90vw, 640px);"><div style="font-size:0.9em; font-weight:700; color:#333; margin-bottom:6px;">Rare motif units</div><div style="max-height:50vh; overflow-y:auto; overflow-x:hidden;"><div style="column-width:${rareColCh}ch; column-gap:18px; font-size:0.9em; line-height:1.5;">${rareHtml}</div><div style="margin-top:1.4em; font-size:0.9em;"><a href="${downloadHref}" download="${sourceName}_motif_occurrences_in_haplotypes.tsv" style="color:#4183c4; text-decoration:underline;">Download</a></div></div></div>`
             items.push(`<span class="show-popup action-link" data-position="top center" data-html='${popupHtml}'
                 style="display:inline-flex; align-items:center; margin:0 12px 4px 0;">
                 <span style="display:inline-block; width:14px; height:14px; background:${OTHER_MOTIFS_COLOR}; margin-right:5px; border:1px solid #ccc;"></span>
@@ -8619,6 +8649,7 @@ gtag('config', 'G-6R8FPBQRFH');
         // Reset the allele list and paging for this locus.
         const state = DECOMPOSED_ALLELES_STATE
         state.alleles = alleles
+        state.otherSourcesAlleles = []  // filled in once the other sources' allele sequences arrive
         state.totalCalledHaplotypes = totalCalled
         state.visibleCount = Math.min(DECOMPOSED_ALLELES_PAGE_SIZE, alleles.length)
         state.source = source
@@ -8752,7 +8783,7 @@ gtag('config', 'G-6R8FPBQRFH');
         const state = DECOMPOSED_ALLELES_STATE
         // Legend tally and color map are computed over all alleles (not the visible
         // slice) so they stay stable as the user paginates or re-sorts.
-        const colorInfo = buildMotifColorMap(state.alleles)
+        const colorInfo = buildMotifColorMap(state.alleles, state.otherSourcesAlleles)
         const visible = getVisibleAlleles()
         const tableHtml = renderAlleleTable(
             visible, state.totalCalledHaplotypes, colorInfo.colorMap, state.sequenceMode,
