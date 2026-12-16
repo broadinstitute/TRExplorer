@@ -5,7 +5,8 @@ Input: the HPRC256 per-sample data file written by write_HPRC256_per_sample_valu
 
     #chrom  start_0based  end_1based  LocusId  interval  vc  trid  per_sample_entries  unique_alleles
 
-then one row per (LocusId, interval). Only the LocusId, interval and unique_alleles columns are used.
+then one row per (LocusId, interval). Only the LocusId, interval, vc and unique_alleles columns are used. vc is
+non-empty when the interval is a variation cluster interval rather than the LocusId's own interval.
 
 unique_alleles is the TRViz allele_data string written by decompose_hprc_alleles.py: allele records joined by ";",
 each either "sequence|composition|count|is_ref" or "sequence|composition|count|is_ref|skip_reason". composition is
@@ -17,13 +18,17 @@ Counting rules:
 1. An allele record adds nothing when its count is 0, when it has a skip_reason (e.g. too_long,
    contains_invalid_bases, spanning_del), or when its composition is empty (e.g. "||391|0").
 2. An allele's first piece, when the allele has more than one piece, and its last piece are left out when they are
-   shorter than the LocusId's motif: they are partial copies where the interval cuts the repeat. They are counted
-   nowhere, neither as a motif row nor in "other". An allele with no piece left adds nothing, like rule 1.
+   shorter than the LocusId's motif: they are partial copies where the interval cuts the repeat. In a variation
+   cluster interval they are also left out when they are longer than the LocusId's motif, since TRViz adds the
+   bases at each end that don't match the motif (flanking or neighboring repeat sequence) to the end pieces. Left
+   out pieces are counted nowhere, neither as a motif row nor in "other". An allele with no piece left adds nothing,
+   like rule 1.
 3. Each remaining piece of a counted allele adds the allele's haplotype count to the row of the piece's motif, so a
    piece that occurs 4 times in an allele carried by 309 haplotypes adds 4 x 309.
 4. With L the length of the LocusId's motif, a piece made only of A, C, G and T gets its own motif row (keyed by its
    exact sequence; rotations and reverse complements are not merged) when its length differs from L by at most
-   0 bp if L <= 4, 1 bp if 5 <= L <= 17, or 2 bp if L >= 18. Every other piece is counted in one row called "other".
+   0 bp if L <= 4, 1 bp if 5 <= L <= 9, 2 bp if 10 <= L <= 17, or, if L >= 18, (L + 5) // 10 bp (10% of L rounded
+   half up), at least 3 and at most 20. Every other piece is counted in one row called "other".
 
 Output: a gzipped TSV with columns
 
@@ -67,6 +72,7 @@ PER_SAMPLE_TSV_COLUMNS = ["chrom", "start_0based", "end_1based", "LocusId", "int
                           "per_sample_entries", "unique_alleles"]
 LOCUS_ID_COLUMN_INDEX = PER_SAMPLE_TSV_COLUMNS.index("LocusId")
 INTERVAL_COLUMN_INDEX = PER_SAMPLE_TSV_COLUMNS.index("interval")
+VARIATION_CLUSTER_COLUMN_INDEX = PER_SAMPLE_TSV_COLUMNS.index("vc")
 UNIQUE_ALLELES_COLUMN_INDEX = PER_SAMPLE_TSV_COLUMNS.index("unique_alleles")
 
 OUTPUT_COLUMNS = ["LocusId", "interval", "HPRC256_MotifFrequencies", "HPRC256_NumUniqueMotifs",
@@ -96,21 +102,32 @@ OUTPUT_GZIP_COMPRESSION_LEVEL = 6
 # The end-of-run summary reports how many written rows are based on fewer haplotypes than this.
 FEW_COUNTED_HAPLOTYPES_THRESHOLD = 10
 
+# The largest number of bp a piece's length may differ from the LocusId's motif length for it to get its own motif row,
+# reached at motifs of 195 bp or longer.
+MAX_LENGTH_DIFFERENCE_FOR_A_PIECE_TO_GET_ITS_OWN_MOTIF_ROW = 20
+
 
 def get_max_length_difference_for_a_piece_to_get_its_own_motif_row(catalog_motif_length):
     """Returns how many bp a piece's length may differ from the LocusId's motif length for the piece to get its own row.
+
+    In HPRC256 assemblies, repeat units 2 bp longer or shorter than the motif are about as common as 1 bp ones for
+    motifs of 10 bp or more, and the size of unit length differences grows with motif length, so the tolerance is about
+    10% of the motif length for motifs of 18 bp or longer, capped so that long motifs don't admit fused or split pieces.
 
     Args:
         catalog_motif_length (int): length of the LocusId's motif.
 
     Returns:
-        int: 0 for motifs up to 4 bp, 1 for motifs of 5 to 17 bp, 2 for motifs of 18 bp or longer.
+        int: 0 for motifs up to 4 bp, 1 for 5 to 9 bp, 2 for 10 to 17 bp, and for 18 bp or longer 10% of the motif
+            length rounded half up, at least 3 and at most MAX_LENGTH_DIFFERENCE_FOR_A_PIECE_TO_GET_ITS_OWN_MOTIF_ROW.
     """
     if catalog_motif_length <= 4:
         return 0
-    if catalog_motif_length <= 17:
+    if catalog_motif_length <= 9:
         return 1
-    return 2
+    if catalog_motif_length <= 17:
+        return 2
+    return min(MAX_LENGTH_DIFFERENCE_FOR_A_PIECE_TO_GET_ITS_OWN_MOTIF_ROW, max(3, (catalog_motif_length + 5) // 10))
 
 
 def get_motif_row_of_piece(piece, catalog_motif):
@@ -130,32 +147,45 @@ def get_motif_row_of_piece(piece, catalog_motif):
     return OTHER_MOTIF_ROW
 
 
-def remove_partial_end_pieces(pieces, catalog_motif_length):
+def remove_partial_end_pieces(pieces, catalog_motif_length, is_variation_cluster_interval=False):
     """Returns an allele's pieces without the partial copies at its ends.
 
     The first piece is removed when there is more than one piece and it is shorter than the catalog motif, and the
     last piece when it is shorter than the catalog motif. This is the same rule as the prefix and suffix of
     str-analysis's filter_vcf_to_tandem_repeats.py genotype --add-motif-composition trviz.
 
+    In a variation cluster interval, which also spans other repeats or non-repeat sequence next to the LocusId, TRViz
+    adds the bases at each end that don't match the LocusId's motif to the first and last pieces as insertions. So
+    there, end pieces are removed whenever their length differs from the catalog motif's, longer as well as shorter.
+
     Args:
         pieces (list): the allele's pieces, in order.
         catalog_motif_length (int): length of the LocusId's motif.
+        is_variation_cluster_interval (bool): whether the allele is from a variation cluster interval rather than
+            the LocusId's own interval.
 
     Returns:
         list: the pieces in between, possibly empty. For example, ["T", "GT", "GT", "G"] with a 2 bp motif gives
-            ["GT", "GT"], and ["CC"] with a 3 bp motif gives [].
+            ["GT", "GT"], and ["CC"] with a 3 bp motif gives []. In a variation cluster interval, ["GATGT", "GT",
+            "GTC"] with a 2 bp motif gives ["GT"].
     """
-    first_kept_piece_index = 1 if len(pieces) > 1 and len(pieces[0]) < catalog_motif_length else 0
-    end_of_kept_pieces = len(pieces) - 1 if pieces and len(pieces[-1]) < catalog_motif_length else len(pieces)
+    if is_variation_cluster_interval:
+        is_removed_end_piece = lambda piece: len(piece) != catalog_motif_length
+    else:
+        is_removed_end_piece = lambda piece: len(piece) < catalog_motif_length
+    first_kept_piece_index = 1 if len(pieces) > 1 and is_removed_end_piece(pieces[0]) else 0
+    end_of_kept_pieces = len(pieces) - 1 if pieces and is_removed_end_piece(pieces[-1]) else len(pieces)
     return pieces[first_kept_piece_index:end_of_kept_pieces]
 
 
-def count_motif_pieces_weighted_by_haplotype_count(allele_data, catalog_motif):
+def count_motif_pieces_weighted_by_haplotype_count(allele_data, catalog_motif, is_variation_cluster_interval=False):
     """Counts the pieces of a row's allele decompositions by motif row, weighted by each allele's haplotype count.
 
     Args:
         allele_data (str): the row's unique_alleles value (the TRViz allele_data string), possibly empty.
         catalog_motif (str): the LocusId's motif.
+        is_variation_cluster_interval (bool): whether the row is a variation cluster interval rather than the
+            LocusId's own interval (see remove_partial_end_pieces).
 
     Returns:
         tuple: (collections.Counter of motif row to weighted piece count, the sum of the haplotype counts of the
@@ -190,7 +220,8 @@ def count_motif_pieces_weighted_by_haplotype_count(allele_data, catalog_motif):
         if not composition:
             skipped_haplotype_count_by_reason[EMPTY_COMPOSITION_SKIP_REASON] += haplotype_count
             continue
-        counted_pieces = remove_partial_end_pieces(composition.split(","), len(catalog_motif))
+        counted_pieces = remove_partial_end_pieces(composition.split(","), len(catalog_motif),
+                                                   is_variation_cluster_interval)
         if not counted_pieces:
             skipped_haplotype_count_by_reason[ONLY_PARTIAL_END_PIECES_SKIP_REASON] += haplotype_count
             continue
@@ -340,7 +371,9 @@ def write_motif_frequencies_by_locus_and_interval(per_sample_tsv_path, output_ts
                         continue
 
                     weighted_piece_count_by_motif_row, counted_haplotype_count, skipped_haplotype_count_by_reason = \
-                        count_motif_pieces_weighted_by_haplotype_count(allele_data, get_motif_of_locus_id(locus_id))
+                        count_motif_pieces_weighted_by_haplotype_count(
+                            allele_data, get_motif_of_locus_id(locus_id),
+                            is_variation_cluster_interval=bool(fields[VARIATION_CLUSTER_COLUMN_INDEX]))
                     summary["counted_haplotype_count"] += counted_haplotype_count
                     summary["skipped_haplotype_count_by_reason"].update(skipped_haplotype_count_by_reason)
                     if not weighted_piece_count_by_motif_row:

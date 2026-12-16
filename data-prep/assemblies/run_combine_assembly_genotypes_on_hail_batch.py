@@ -51,9 +51,10 @@ from combine_assembly_genotypes_into_allele_sequences_and_motif_frequencies_by_l
     CHROMOSOMES_IN_OUTPUT_ORDER, get_combined_output_paths, get_split_file_path, read_genome_population_and_sex_table,
     read_sample_ids_and_genotype_tsvs_from_manifest)
 
-# Built by str-analysis's CI from commit ba11a53 (2026-12-02), whose compute_row computes every ShortAllele and
-# HemiAllele statistic (see the module docstring)
-DOCKER_IMAGE = "weisburd/str-analysis@sha256:62045da15f53e6729b81c6943ee5ddbf5428fdf412f697a9f482e0fbfc62a29d"
+# Built by str-analysis's CI from commit 5591a0b (2026-12-15). Its compute_row computes every ShortAllele and
+# HemiAllele statistic (see the module docstring), and its trviz (github.com/bw2/trviz at ff8097b) splits a partial
+# motif copy at the end of an allele into its own piece instead of adding it to the last full motif copy.
+DOCKER_IMAGE = "weisburd/str-analysis@sha256:66f828368c22aec0f86224636084b07c2d0ad2e066aec743790cd6d4e78b21d5"
 
 REFERENCE_FASTA_PATH = "gs://str-truth-set/hg38/ref/hg38.fa"
 
@@ -115,7 +116,9 @@ def main():
     for sample_id, genotype_tsv in sample_ids_and_genotype_tsvs:
         split_step = bp.new_step(
             f"split: {sample_id}", arg_suffix="split-step", image=DOCKER_IMAGE, cpu=1, memory="standard",
-            storage="20G", preemptible=True, localize_by=Localize.GSUTIL_COPY, all_outputs_precached=True)
+            storage="20G", preemptible=True, localize_by=Localize.GSUTIL_COPY, all_outputs_precached=True,
+            # In seconds: 3x the slowest split job of the Dec 4 2026 run (6.8 minutes, rounded up to 7).
+            timeout=3 * 7 * 60)
         combine_script = add_code_files_to_step(split_step)
         genotype_tsv_input = split_step.input(genotype_tsv)
         split_step.command("set -euxo pipefail")
@@ -131,7 +134,9 @@ def main():
         combine_step = bp.new_step(
             f"combine: chromosome {chrom}", arg_suffix="combine-step", image=DOCKER_IMAGE, cpu=args.combine_cpu,
             memory="standard", storage="50G", preemptible=True, localize_by=Localize.GSUTIL_COPY,
-            all_outputs_precached=True)
+            all_outputs_precached=True,
+            # In seconds: 3x the slowest combine job of the Dec 4 2026 runs (57 minutes; the median was 35 minutes).
+            timeout=3 * 57 * 60)
         for split_step in split_steps:
             combine_step.depends_on(split_step)
         combine_script = add_code_files_to_step(combine_step)

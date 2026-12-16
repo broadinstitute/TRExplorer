@@ -1,7 +1,7 @@
 {
  "locusId": "21-43636209-43636269-A",
  "whyChosen": "A variation cluster with more than one motif as the locus's only interval: LPS and total-length rows but no purity or methylation rows",
- "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps_with_motif_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "21-43636209-43636269-A",
   "sampleIdsInCodeOrder": [

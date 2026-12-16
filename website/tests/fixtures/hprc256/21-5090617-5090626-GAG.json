@@ -1,7 +1,7 @@
 {
  "locusId": "21-5090617-5090626-GAG",
  "whyChosen": "A standalone interval with no total-length row because a called variation cluster covers it",
- "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps_with_motif_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "21-5090617-5090626-GAG",
   "sampleIdsInCodeOrder": [

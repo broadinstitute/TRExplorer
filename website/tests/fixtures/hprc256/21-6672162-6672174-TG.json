@@ -1,7 +1,7 @@
 {
  "locusId": "21-6672162-6672174-TG",
  "whyChosen": "Total-length Mean is 6.125 before rounding (Python 6.12, toFixed 6.13)",
- "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps_with_motif_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "21-6672162-6672174-TG",
   "sampleIdsInCodeOrder": [

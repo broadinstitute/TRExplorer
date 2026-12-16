@@ -1,7 +1,7 @@
 {
  "locusId": "X-104461944-104461953-T",
  "whyChosen": "chrX with hemizygous calls, at a standalone interval and a variation cluster",
- "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps_with_motif_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-104461944-104461953-T",
   "sampleIdsInCodeOrder": [

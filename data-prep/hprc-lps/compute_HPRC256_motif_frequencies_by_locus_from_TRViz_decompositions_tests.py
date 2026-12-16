@@ -46,7 +46,8 @@ def read_unique_alleles_from_fixture(locus_id, interval):
 class MaxLengthDifferenceTests(unittest.TestCase):
     def test_limits(self):
         for catalog_motif_length, expected_max_length_difference in [
-                (1, 0), (2, 0), (4, 0), (5, 1), (17, 1), (18, 2), (100, 2)]:
+                (1, 0), (2, 0), (4, 0), (5, 1), (9, 1), (10, 2), (17, 2), (18, 3), (34, 3), (35, 4), (44, 4),
+                (45, 5), (60, 6), (100, 10), (194, 19), (195, 20), (507, 20)]:
             with self.subTest(catalog_motif_length=catalog_motif_length):
                 self.assertEqual(get_max_length_difference_for_a_piece_to_get_its_own_motif_row(catalog_motif_length),
                                  expected_max_length_difference)
@@ -77,19 +78,31 @@ class GetMotifRowOfPieceTests(unittest.TestCase):
         self.assertEqual(get_motif_row_of_piece("CCC", "CCCTT"), "other")
         self.assertEqual(get_motif_row_of_piece("CCCTTCC", "CCCTT"), "other")
 
+    def test_9bp_motif(self):
+        catalog_motif = "A" * 9
+        self.assertEqual(get_motif_row_of_piece("C" * 8, catalog_motif), "C" * 8)
+        self.assertEqual(get_motif_row_of_piece("C" * 10, catalog_motif), "C" * 10)
+        self.assertEqual(get_motif_row_of_piece("C" * 7, catalog_motif), "other")
+        self.assertEqual(get_motif_row_of_piece("C" * 11, catalog_motif), "other")
+
     def test_17bp_motif(self):
         catalog_motif = "A" * 17
-        self.assertEqual(get_motif_row_of_piece("C" * 16, catalog_motif), "C" * 16)
-        self.assertEqual(get_motif_row_of_piece("C" * 18, catalog_motif), "C" * 18)
-        self.assertEqual(get_motif_row_of_piece("C" * 15, catalog_motif), "other")
-        self.assertEqual(get_motif_row_of_piece("C" * 19, catalog_motif), "other")
+        self.assertEqual(get_motif_row_of_piece("C" * 15, catalog_motif), "C" * 15)
+        self.assertEqual(get_motif_row_of_piece("C" * 19, catalog_motif), "C" * 19)
+        self.assertEqual(get_motif_row_of_piece("C" * 14, catalog_motif), "other")
+        self.assertEqual(get_motif_row_of_piece("C" * 20, catalog_motif), "other")
 
     def test_18bp_motif(self):
         catalog_motif = "A" * 18
-        self.assertEqual(get_motif_row_of_piece("C" * 16, catalog_motif), "C" * 16)
-        self.assertEqual(get_motif_row_of_piece("C" * 20, catalog_motif), "C" * 20)
-        self.assertEqual(get_motif_row_of_piece("C" * 15, catalog_motif), "other")
-        self.assertEqual(get_motif_row_of_piece("C" * 21, catalog_motif), "other")
+        self.assertEqual(get_motif_row_of_piece("C" * 15, catalog_motif), "C" * 15)
+        self.assertEqual(get_motif_row_of_piece("C" * 21, catalog_motif), "C" * 21)
+        self.assertEqual(get_motif_row_of_piece("C" * 14, catalog_motif), "other")
+        self.assertEqual(get_motif_row_of_piece("C" * 22, catalog_motif), "other")
+
+    def test_long_motif_tolerance_is_capped(self):
+        catalog_motif = "A" * 507
+        self.assertEqual(get_motif_row_of_piece("C" * 527, catalog_motif), "C" * 527)
+        self.assertEqual(get_motif_row_of_piece("C" * 528, catalog_motif), "other")
 
     def test_pieces_with_non_acgt_characters_go_to_other(self):
         self.assertEqual(get_motif_row_of_piece("TN", "TG"), "other")
@@ -123,6 +136,19 @@ class RemovePartialEndPiecesTests(unittest.TestCase):
 
     def test_no_pieces(self):
         self.assertEqual(remove_partial_end_pieces([], 3), [])
+
+    def test_variation_cluster_interval_removes_longer_end_pieces_too(self):
+        self.assertEqual(remove_partial_end_pieces(["GATGT", "GT", "GTC"], 2, is_variation_cluster_interval=True),
+                         ["GT"])
+        self.assertEqual(remove_partial_end_pieces(["T", "GT", "GT", "G"], 2, is_variation_cluster_interval=True),
+                         ["GT", "GT"])
+
+    def test_variation_cluster_interval_keeps_end_pieces_of_motif_length(self):
+        self.assertEqual(remove_partial_end_pieces(["CAA", "CAGT", "CAG"], 3, is_variation_cluster_interval=True),
+                         ["CAA", "CAGT", "CAG"])
+
+    def test_variation_cluster_interval_single_longer_piece_is_removed(self):
+        self.assertEqual(remove_partial_end_pieces(["CAGCA"], 3, is_variation_cluster_interval=True), [])
 
 
 class CountMotifPiecesTests(unittest.TestCase):
@@ -296,19 +322,20 @@ class RealDataTests(unittest.TestCase):
         self.check_fixture("21-39511106-39511115-TG", "21:39511106-39511115", "TG:1845", 1, 309 + 203)
 
     def test_8bp_motif_locus(self):
-        # 10 of the 42 haplotypes carry alleles made only of partial end pieces, so 32 are counted
+        # 2 of the 42 haplotypes carry alleles made only of partial end pieces, so 40 are counted
         self.check_fixture(
             "21-14671542-14671569-TATGTATA", "21:14671542-14671569",
-            "TATGTATA:100,CATATATA:16,TGTGTATAT:14,ATGTTATAT:2,TATATACAC:2,TGTGTATA:2,other:44", 6, 32)
+            "TATGTATA:120,CACATATA:14,TATATACA:14,TATGTGTA:14,ATGTTATA:2,CATATATA:2,TATATACAC:2,TGTGTATA:2,other:18",
+            8, 40)
 
     def test_5bp_motif_locus_with_many_motifs(self):
         allele_data = read_unique_alleles_from_fixture("4-93448788-93448861-CCCTT", "4:93448788-93448861")
         motif_frequencies_string, motif_count, counted_haplotype_count = compute_output_values_of_allele_data(
             allele_data, "CCCTT")
-        # Leaving out the 516 partial end pieces (9 of them CCTT) leaves 11,637 counted pieces. 5 motifs have at least
-        # 0.15% of them: CCCTT, CCCTTC, CCTT (67), CCCTC (22) and CCCT (18, 0.155%). The pieces of the other motifs
-        # of their own length are added to the pieces of other lengths, 56 in all.
-        self.assertEqual(motif_frequencies_string, "CCCTT:9218,CCCTTC:2256,CCTT:67,CCCTC:22,CCCT:18,other:56")
+        # Leaving out the 520 partial end pieces (9 of them CCTT) leaves 11,637 counted pieces. 5 motifs have at least
+        # 0.15% of them: CCCTT, CCCTTC, CCTT (67), CCCTC (22) and CCCT (20, 0.172%). The pieces of the other motifs
+        # of their own length are added to the pieces of other lengths, 54 in all.
+        self.assertEqual(motif_frequencies_string, "CCCTT:9220,CCCTTC:2254,CCTT:67,CCCTC:22,CCCT:20,other:54")
         self.assertEqual(motif_count, 5)
         self.assertEqual(counted_haplotype_count, 512)
 
@@ -334,9 +361,12 @@ PER_SAMPLE_TSV_DATA_ROWS = [
     # every allele record is skipped
     "X\t25013529\t25013565\tX-25013529-25013565-NGC\tX:25013529-25013565\t\tX-25013529-25013565-NGC\t"
     "00|EUR|XY|||0||;01|EUR|XX|||0,0||\tGGCCGC||3|1|contains_invalid_bases;||2|0",
-    # only "other" pieces, in a variation cluster interval
-    "X\t7702585\t7702594\tX-7702585-7702594-CT\tX:7702585-7702607\tX:7702585-7702607\tVC:X:7702585-7702607\t"
+    # only "other" pieces
+    "X\t7702585\t7702594\tX-7702585-7702594-CT\tX:7702585-7702594\t\tX-7702585-7702594-CT\t"
     "00|EUR|XY|||0||;01|EUR|XX|||0,0||\tCCCC|CCCC|3|0",
+    # a variation cluster interval, whose end pieces GATG and TGTC carry flanking bases and are left out
+    "2\t200\t206\t2-200-206-TG\t2:198-208\t2:198-208\tVC:2:198-208\t"
+    "00|EUR|XY|||0||;01|EUR|XX|||0,0||\tGATGTGTGTGTC|GATG,TG,TG,TGTC|4|0",
 ]
 
 
@@ -375,16 +405,17 @@ class MainTests(unittest.TestCase):
                 "LocusId\tinterval\tHPRC256_MotifFrequencies\tHPRC256_NumUniqueMotifs\t"
                 "HPRC256_NumHaplotypesCountedInMotifFrequencies\n"
                 "21-39511106-39511115-TG\t21:39511106-39511115\tTG:1845\t1\t512\n"
-                "X-7702585-7702594-CT\tX:7702585-7702607\tother:3\t0\t3\n"))
-        self.assertIn("Rows read: 4\n", printed_output)
+                "X-7702585-7702594-CT\tX:7702585-7702594\tother:3\t0\t3\n"
+                "2-200-206-TG\t2:198-208\tTG:8\t1\t4\n"))
+        self.assertIn("Rows read: 5\n", printed_output)
         self.assertIn("Rows with empty unique_alleles: 1\n", printed_output)
-        self.assertIn("Rows written: 2\n", printed_output)
-        self.assertIn("Rows written with fewer than 10 counted haplotypes: 1\n", printed_output)
+        self.assertIn("Rows written: 3\n", printed_output)
+        self.assertIn("Rows written with fewer than 10 counted haplotypes: 2\n", printed_output)
         self.assertIn("Rows written with more than 100 motif rows (the rest added to other): 0\n", printed_output)
         self.assertIn("Largest HPRC256_NumUniqueMotifs (before the cap): 1, at 21-39511106-39511115-TG "
                       "21:39511106-39511115\n", printed_output)
         self.assertIn("Rows with unique_alleles but no counted pieces (not written): 1\n", printed_output)
-        self.assertIn("Haplotypes counted (summed over rows): 515\n", printed_output)
+        self.assertIn("Haplotypes counted (summed over rows): 519\n", printed_output)
         self.assertIn("    contains_invalid_bases: 3\n", printed_output)
         self.assertIn("    empty composition: 2\n", printed_output)
 
@@ -403,7 +434,7 @@ class MainTests(unittest.TestCase):
         printed_output = run_main(["--per-sample-tsv", str(per_sample_tsv_path),
                                    "--output-tsv", str(self.temp_dir_path / "motif_frequencies.tsv.gz")])
         self.assertIn("Largest HPRC256_NumUniqueMotifs (before the cap): 0, at X-7702585-7702594-CT "
-                      "X:7702585-7702607\n", printed_output)
+                      "X:7702585-7702594\n", printed_output)
 
     def check_failed_run_leaves_the_earlier_output_unchanged(self, per_sample_tsv_lines, expected_exception):
         """Runs main() on input that makes it fail, and checks that an output from an earlier run is unchanged and no

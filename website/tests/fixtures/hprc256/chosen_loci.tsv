@@ -13,8 +13,8 @@ X-143656836-143656845-AT	A single called allele at the standalone interval, whos
 21-5090617-5090626-GAG	A standalone interval with no total-length row because a called variation cluster covers it
 21-14671542-14671569-TATGTATA	Two intervals with different numbers of called alleles (42 and 512); no total-length row at the standalone interval
 X-144475789-144475799-AT	The variation cluster has no calls, so the total-length row comes from the standalone interval
-21-46699956-46699983-GGGTTA	Two intervals with no calls at all: allele sequences with count 0 (one skipped) and no row in any other table
-21-5448586-5448599-T	One interval with no calls: allele sequences with count 0 and no row in any other table
+21-46699956-46699983-GGGTTA	No calls in any sample at either of its two intervals, so the lookup service has no row for it (no intervals) and no other table has one
+21-5448586-5448599-T	No calls in any sample at its one interval, so the lookup service has no row for it (no intervals) and no other table has one
 21-5288175-5288200-TTTATT	Methylation values only at the variation cluster, not at the narrowest interval
 21-7434398-7434409-A	LPS Mean is 10.625 before rounding: Python rounds the exact half to the even digit (10.62), where toFixed gives 10.63
 21-7685661-7685670-GAA	LPS Mean is 2.125 before rounding (Python 2.12, toFixed 2.13), with only 16 called alleles

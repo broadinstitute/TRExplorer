@@ -53,7 +53,7 @@ from write_HPRC256_per_sample_values_and_allele_sequences_by_locus import (  # n
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "website" / "tests" / "fixtures" / "hprc256"
 DEFAULT_CHOSEN_LOCI_TSV = DEFAULT_OUTPUT_DIR / "chosen_loci.tsv"
-DEFAULT_TRVIZ_SHARDS_DIR = DEFAULT_INPUT_DIR / "trviz_decomposed_alleles_shards.20260520_210653"
+DEFAULT_TRVIZ_SHARDS_DIR = DEFAULT_INPUT_DIR / "trviz_decomposed_alleles_shards.full_20261215"
 
 DECOMPOSED_ALLELES_TABLE = "decomposed_alleles"
 
@@ -99,8 +99,12 @@ def build_service_response(locus_id, sample_ids, rows):
 def read_service_responses(per_sample_tsv_paths, locus_ids):
     """Returns ({LocusId: service response}, {LocusId: name of the per-sample TSV it came from}).
 
+    A LocusId with rows in no per-sample TSV gets the response the lookup service gives it, with no intervals, and None
+    as its TSV name: the per-sample TSV has no row for a locus whose TRGT records have no call in any sample, since
+    decompose_hprc_alleles.py writes no TRViz rows for such a record.
+
     Raises:
-        ValueError: if a LocusId has rows in no per-sample TSV or in more than one, or the TSVs list other samples.
+        ValueError: if a LocusId has rows in more than one per-sample TSV, or the TSVs list other samples.
     """
     service_responses = {}
     per_sample_tsv_names = {}
@@ -129,7 +133,11 @@ def read_service_responses(per_sample_tsv_paths, locus_ids):
                 per_sample_tsv_names[locus_id] = Path(per_sample_tsv_path).name
     missing_locus_ids = [locus_id for locus_id in locus_ids if locus_id not in service_responses]
     if missing_locus_ids:
-        raise ValueError(f"These LocusIds have no rows in the per-sample TSVs: {missing_locus_ids}")
+        print(f"These LocusIds have no rows in the per-sample TSVs, so their responses have no intervals: "
+              f"{', '.join(missing_locus_ids)}", flush=True)
+    for locus_id in missing_locus_ids:
+        service_responses[locus_id] = build_service_response(locus_id, sample_ids_of_first_tsv, [])
+        per_sample_tsv_names[locus_id] = None
     return service_responses, per_sample_tsv_names
 
 

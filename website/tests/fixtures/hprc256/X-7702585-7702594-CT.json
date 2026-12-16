@@ -1,7 +1,7 @@
 {
  "locusId": "X-7702585-7702594-CT",
  "whyChosen": "A variation cluster with more than one motif, plus a standalone interval with a few purity cells and no total-length row",
- "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps_with_motif_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-7702585-7702594-CT",
   "sampleIdsInCodeOrder": [

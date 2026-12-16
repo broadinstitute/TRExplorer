@@ -1,7 +1,7 @@
 {
  "locusId": "X-3665174-3665184-TG",
  "whyChosen": "chrX with hemizygous calls and methylation values",
- "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps_with_motif_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-3665174-3665184-TG",
   "sampleIdsInCodeOrder": [

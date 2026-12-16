@@ -114,7 +114,7 @@ from decompose_hprc_alleles import chrom_to_index, parse_trid  # noqa: E402
 DEFAULT_INPUT_DIR = Path(__file__).resolve().parent.parent / "hprc-lps_2026-05-19"
 
 TRVIZ_PARQUET_SHARDS_URL = (
-    "gs://tandem-repeat-catalog/v2.0/HPRC256_TRGT_vcfs_and_lps.2026_05/decomposed_alleles/shards.20260520_210653/")
+    "gs://tandem-repeat-catalog/v2.0/HPRC256_TRGT_vcfs_and_lps.2026_05/decomposed_alleles/shards.full_20261215/")
 
 CHROMOSOMES_IN_OUTPUT_ORDER = [str(c) for c in range(1, 23)] + ["X", "Y", "M"]
 
@@ -1128,7 +1128,7 @@ def main():
     parser.add_argument("--sample-metadata-tsv", type=Path, default=DEFAULT_INPUT_DIR / "1kGP_metadata.tsv",
                         help="TSV with SampleId, Population and Sex columns")
     parser.add_argument("--trviz-parquet-shards-dir", type=Path,
-                        default=DEFAULT_INPUT_DIR / "trviz_decomposed_alleles_shards.20260520_210653",
+                        default=DEFAULT_INPUT_DIR / "trviz_decomposed_alleles_shards.full_20261215",
                         help=f"Directory holding a copy of the TRViz parquet shards in {TRVIZ_PARQUET_SHARDS_URL}")
     parser.add_argument("--output-tsv", type=Path,
                         default=DEFAULT_INPUT_DIR / (

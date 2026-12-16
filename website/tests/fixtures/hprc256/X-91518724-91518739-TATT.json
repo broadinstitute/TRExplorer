@@ -1,7 +1,7 @@
 {
  "locusId": "X-91518724-91518739-TATT",
  "whyChosen": "Chosen at random (as above)",
- "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps.tsv.gz",
+ "perSampleTsv": "HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps_with_motif_lps.tsv.gz",
  "serviceResponse": {
   "locusId": "X-91518724-91518739-TATT",
   "sampleIdsInCodeOrder": [

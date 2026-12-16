@@ -37,7 +37,7 @@ import { TabixIndexedFile } from '@gmod/tabix'
 export const HPRC256_TABLE_SETTINGS = {
     dataFileUrlEnvironmentVariableName: 'HPRC256_TABLE_URL',
     dataFilePathEnvironmentVariableName: 'HPRC256_TABLE_PATH',
-    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/HPRC256_data_for_each_locus_page/2026_12_10_strict_lps_with_motif_lps/HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps_with_motif_lps.tsv.gz',
+    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/HPRC256_data_for_each_locus_page/2026_12_15_strict_lps_with_motif_lps/HPRC256_per_sample_values_and_allele_sequences_by_locus.strict_lps_with_motif_lps.tsv.gz',
     sampleIdsInCodeOrderHeaderPrefix: '##HPRC256_sample_ids_in_code_order=',
     sampleIdCount: 256,
 }
@@ -45,7 +45,7 @@ export const HPRC256_TABLE_SETTINGS = {
 export const ASM305_TABLE_SETTINGS = {
     dataFileUrlEnvironmentVariableName: 'ASM305_TABLE_URL',
     dataFilePathEnvironmentVariableName: 'ASM305_TABLE_PATH',
-    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/Asm305_data_for_each_locus_page/2026_12_10_with_motif_lps/Asm305_allele_sequences_by_locus.with_motif_lps.tsv.gz',
+    dataFilePublicUrl: 'https://storage.googleapis.com/tandem-repeat-explorer/Asm305_data_for_each_locus_page/2026_12_15_with_motif_lps/Asm305_allele_sequences_by_locus.with_motif_lps.tsv.gz',
     sampleIdsInCodeOrderHeaderPrefix: '##Asm305_sample_ids_in_code_order=',
     sampleIdCount: 305,
 }
