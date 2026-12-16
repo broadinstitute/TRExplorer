@@ -71,9 +71,10 @@
         }
     }
 
-    // An ENCODE tissue group's name as the plot shows it: without the " (postnatal)" of most groups, keeping
-    // " (embryonic)", eg. "vagina" for "vagina (postnatal)"
+    // An ENCODE tissue group's name as the plot shows it: in title case, without the " (postnatal)" of most groups,
+    // keeping " (embryonic)", eg. "Vagina" for "vagina (postnatal)" and "Tongue (Embryonic)" for "tongue (embryonic)"
     const formatEncodeTissueGroupName = (tissueGroup) => tissueGroup.replace(/ \(postnatal\)$/, '')
+        .replace(/(^|[\s(])([a-z])/g, (match, before, letter) => before + letter.toUpperCase())
 
     // The experiments of an ENCODE part of the answer (encodeTpm or encodeReadDepth), from its header's experiments and
     // experiment_tissue_groups (and experiment_donors, where the header has it) and its row's values, one per experiment
@@ -98,19 +99,19 @@
     }
 
     // The positions of an ENCODE plot for its experiments (see parseEncodeExperiments): one per tissue category that has
-    // experiments, in the fixed category order, then one per tissue group that feeds no search page column (including a
-    // group missing from tissue_to_tissue_category.tsv), alphabetically. Each position is {name, color, experiments,
-    // sortedTpmValues}.
+    // experiments, and one per tissue group that feeds no search page column (including a group missing from
+    // tissue_to_tissue_category.tsv), all in alphabetical order of their names, like the GTEx plot's tissues. Each
+    // position is {name, color, experiments, sortedTpmValues}.
     const groupEncodeExperimentsIntoPlotPositions = (experiments) => {
         const getCategory = (experiment) => ENCODE_TOTAL_RNA_TISSUE_CATEGORY_BY_TISSUE_GROUP[experiment.tissueGroup] || ''
-        const tissueGroupsWithoutCategory = [...new Set(experiments.filter(e => !getCategory(e)).map(e => e.tissueGroup))].sort((a, b) => a.localeCompare(b))
+        const tissueGroupsWithoutCategory = [...new Set(experiments.filter(e => !getCategory(e)).map(e => e.tissueGroup))]
         return [
             ...TISSUE_CATEGORIES_WITH_COLORS.map(category => ({
                 name: category.name, color: category.color, experiments: experiments.filter(e => getCategory(e) === category.name)})),
             ...tissueGroupsWithoutCategory.map(tissueGroup => ({
                 name: formatEncodeTissueGroupName(tissueGroup), color: ENCODE_TISSUE_GROUP_WITHOUT_CATEGORY_COLOR,
                 experiments: experiments.filter(e => !getCategory(e) && e.tissueGroup === tissueGroup)})),
-        ].filter(position => position.experiments.length > 0).map(position => ({
+        ].filter(position => position.experiments.length > 0).sort((a, b) => a.name.localeCompare(b.name)).map(position => ({
             ...position,
             sortedTpmValues: position.experiments.map(e => e.tpm).sort((a, b) => a - b),
         }))
@@ -357,31 +358,30 @@
         })
     }
 
-    // A subsection of the Tissue Expression section for one part of the answer, as {html, drawPlot}. When the part's read
-    // failed, its table has no row for the locus, or it can't be parsed, the html holds a message under the title and
-    // drawPlot is null. Otherwise the html holds the genes counted (when the parsed part has geneNames), a log scale
-    // checkbox, the plot's canvas and the caption, and drawPlot draws the plot once the html is on the page and redraws it
-    // when the checkbox changes.
+    // A subsection of the Tissue Expression section for one part of the answer, as {title, html, drawPlot}, where the html
+    // doesn't include the title. When the part's read failed, its table has no row for the locus, or it can't be parsed,
+    // the html holds a message and drawPlot is null. Otherwise the html holds the genes counted (when the parsed part has
+    // geneNames), a log scale checkbox, the plot's canvas and the caption, and drawPlot draws the plot once the html is on
+    // the page and redraws it when the checkbox changes.
     const buildTissueExpressionSubsection = (part, {title, idPrefix, notFoundMessage, parse, draw, plotHeightPx, buildCaptionHtml}) => {
-        const heading = `<h4>${title}</h4>`
         if (part.error) {
-            return {html: `${heading}<p style="color: #9f3a38;">Couldn't load the ${title} values: ${escapeHtmlText(part.error)}</p>`, drawPlot: null}
+            return {title, html: `<p style="color: #9f3a38;">Couldn't load the ${title} values: ${escapeHtmlText(part.error)}</p>`, drawPlot: null}
         }
         if (!part.found) {
-            return {html: `${heading}<p>${notFoundMessage}</p>`, drawPlot: null}
+            return {title, html: `<p>${notFoundMessage}</p>`, drawPlot: null}
         }
         let data
         try {
             data = parse(part)
         } catch (error) {
             console.error(`Failed to parse the ${title} part of the tissue expression answer:`, error)
-            return {html: `${heading}<p style="color: #9f3a38;">Couldn't read the ${title} values: ${escapeHtmlText(error.message)}</p>`, drawPlot: null}
+            return {title, html: `<p style="color: #9f3a38;">Couldn't read the ${title} values: ${escapeHtmlText(error.message)}</p>`, drawPlot: null}
         }
         const canvasId = `${idPrefix}-plot`
         const checkboxId = `${idPrefix}-log-scale-checkbox`
         return {
-            html: `${heading}
-                <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 20px;">
+            title,
+            html: `<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 20px;">
                     <div>${data.geneNames ? `Expression of all transcripts that overlap this locus in the gene(s): <b>${escapeHtmlText(data.geneNames.join(', '))}</b>` : ''}</div>
                     <label style="white-space: nowrap;"><input type="checkbox" id="${checkboxId}"> Log scale</label>
                 </div>
@@ -432,7 +432,7 @@
             experiment (the mean of its replicates), hollow for embryonic tissues. A tissue category with at least
             ${MIN_EXPERIMENTS_FOR_AN_ENCODE_VIOLIN} experiments also gets a violin, whose box plot line represents the
             median, while the box spans the 25th to the 75th percentile of its experiments. Tissues that are not in any
-            search page category follow the categories, in gray. The search page's ENCODE column for a category is the
+            search page category are shown in gray. The search page's ENCODE column for a category is the
             highest of its tissues' medians, so it can sit above the middle of the violin. ENCODE total RNA TPM values run
             lower than GTEx's for the same gene, since total RNA libraries spend much of their TPM on a few abundant
             non-coding RNAs. ${buildCutoffAndLogScaleCaptionHtml('experiments')}`,
@@ -456,10 +456,10 @@
             dot represents a single experiment, hollow for embryonic tissues, and a tissue category with at least
             ${MIN_EXPERIMENTS_FOR_AN_ENCODE_VIOLIN} experiments also gets a violin, whose box plot line represents the
             median, while the box spans the 25th to the 75th percentile of its experiments. Tissues that are not in any
-            search page category follow the categories, in gray. Since this measures RNA right next to the locus rather than
+            search page category are shown in gray. Since this measures RNA right next to the locus rather than
             in annotated transcripts, it is the only plot for a locus outside transcripts. But read depth in introns and elsewhere outside exons is far below
             the expression of the gene it lies in (a median of about 6% of the gene's exon read depth, from under 1% to
-            16% depending on the experiment), so it should not be compared with the TPM plots above.
+            16% depending on the experiment), so it should not be compared with the GTEx plot or the ENCODE expression (TPM) plot.
             ${buildLogScaleCaptionHtml('experiments')}`,
     })
 
@@ -488,12 +488,41 @@
         if (!isStillShowingLocus()) return
 
         // A part whose table the service doesn't have yet is absent from the answer, and shows nothing
-        const subsections = [
-            answer.gtexTpm && buildGtexTpmSubsection(answer.gtexTpm),
-            answer.encodeTpm && buildEncodeTpmSubsection(answer.encodeTpm),
-            answer.encodeReadDepth && buildEncodeReadDepthSubsection(answer.encodeReadDepth),
+        const gtexSubsection = answer.gtexTpm && buildGtexTpmSubsection(answer.gtexTpm)
+        const encodeSubsections = [
+            answer.encodeTpm && {...buildEncodeTpmSubsection(answer.encodeTpm), choiceKey: 'tpm', radioButtonLabel: 'Expression (TPM)'},
+            answer.encodeReadDepth && {...buildEncodeReadDepthSubsection(answer.encodeReadDepth), choiceKey: 'readDepth', radioButtonLabel: 'Read depth next to the locus'},
         ].filter(Boolean)
-        renderLocusPageSection(sectionSelector, sectionTitle, subsections.map(subsection => subsection.html))
-        subsections.forEach(subsection => subsection.drawPlot && subsection.drawPlot())
+        // The default ENCODE plot is the first one with a plot (eg. the read depth plot for a locus outside transcripts,
+        // which has no TPM plot), or the first one when none has a plot. A choice saved in the page state overrides it.
+        const defaultEncodeChoiceKey = (encodeSubsections.find(subsection => subsection.drawPlot) || encodeSubsections[0])?.choiceKey
+        const savedEncodeChoiceKey = GLOBAL_PAGE_STATE['encode_tissue_expression_plot']
+        const shownEncodeChoiceKey = encodeSubsections.some(subsection => subsection.choiceKey === savedEncodeChoiceKey)
+            ? savedEncodeChoiceKey : defaultEncodeChoiceKey
+        renderLocusPageSection(sectionSelector, sectionTitle, [
+            gtexSubsection && `<h4>${gtexSubsection.title}</h4>${gtexSubsection.html}`,
+            encodeSubsections.length > 0 && buildEncodeSubsectionsWithRadioButtonsHtml(encodeSubsections, shownEncodeChoiceKey),
+        ].filter(Boolean))
+        // The choice is saved in the page state only when it isn't this locus's default
+        $('input[name="encode-plot-choice"]').on('change', function() {
+            $('.encode-plot-choice-content').hide()
+            $(`.encode-plot-choice-content[data-choice-key="${this.value}"]`).show()
+            GLOBAL_PAGE_STATE['encode_tissue_expression_plot'] = this.value === defaultEncodeChoiceKey ? '' : this.value
+            writePersistentPageStateToUrl()
+        })
+        // The hidden ENCODE plot is drawn too: Chart.js sizes it once it is shown
+        ;[gtexSubsection, ...encodeSubsections].forEach(subsection => subsection?.drawPlot && subsection.drawPlot())
+    }
+
+    // The ENCODE subsections under one heading, with radio buttons above them that choose the one shown (at first, the
+    // one whose choiceKey is shownChoiceKey). The radio buttons are left out when there is only one subsection.
+    const buildEncodeSubsectionsWithRadioButtonsHtml = (encodeSubsections, shownChoiceKey) => {
+        const radioButtonsHtml = encodeSubsections.length < 2 ? '' : `<div style="margin-bottom: 10px; display: flex; align-items: center; gap: 1.2em; flex-wrap: wrap;">
+            ${encodeSubsections.map(subsection => `<label style="display: inline-flex; align-items: center; cursor: pointer;">`
+                + `<input type="radio" name="encode-plot-choice" value="${subsection.choiceKey}" style="margin: 0 5px 0 0;"${subsection.choiceKey === shownChoiceKey ? ' checked' : ''}>`
+                + `${subsection.radioButtonLabel}</label>`).join('')}
+        </div>`
+        return `<h4>ENCODE total RNA-seq</h4>${radioButtonsHtml}`
+            + encodeSubsections.map(subsection => `<div class="encode-plot-choice-content" data-choice-key="${subsection.choiceKey}"${subsection.choiceKey === shownChoiceKey ? '' : ' style="display: none;"'}>${subsection.html}</div>`).join('')
     }
 </script>

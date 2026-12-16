@@ -69,7 +69,8 @@ def main():
         {"tissue": r["tissue"], "display_name": r["tissue_display_name"], "category": r["tissue_category"],
          "color": r["display_color"]}
         for r in tissue_to_tissue_category_rows if r["source"] == "GTExV10"]
-    # The ENCODE plot shows the categories in this fixed order, each in its color (a list, since tojson sorts dict keys)
+    # The tissue categories with their colors, in the TSV's order, which the IGV track dialog's ENCODE dropdown keeps (a
+    # list, since tojson sorts dict keys). The ENCODE plots sort them by name instead.
     tissue_categories_with_colors = [
         {"name": r["tissue_category"], "color": r["display_color"]}
         for r in tissue_to_tissue_category_rows if r["source"] == "TissueCategory"]
