@@ -8273,8 +8273,7 @@ gtag('config', 'G-6R8FPBQRFH');
         rareCanonicals.forEach(canon => {
             sortMotifsInClass(canonicalMembers[canon]).forEach(m => rankedRare.push(m))
         })
-        const rareTotal = rankedRare.reduce((acc, m) => acc + counts[m], 0)
-        return { colorMap, motifCounts: counts, rankedTop, rankedRare, rareTotal }
+        return { colorMap, motifCounts: counts, rankedTop, rankedRare }
     }
 
     // Collapse consecutive identical motif units into single labeled blocks.
@@ -8531,12 +8530,12 @@ gtag('config', 'G-6R8FPBQRFH');
 
     // The legend of the motif colors. sourceName names the allele sequences' source in the file that the "Other"
     // entry's popup downloads.
-    const renderLegend = ({ colorMap, motifCounts, rankedTop, rankedRare, rareTotal }, sourceName) => {
+    const renderLegend = ({ colorMap, motifCounts, rankedTop, rankedRare }, sourceName) => {
         const items = rankedTop.map(m => {
             return `<span style="display:inline-flex; align-items:center; margin:0 12px 4px 0;">
                 <span style="display:inline-block; width:14px; height:14px; background:${colorMap[m]}; margin-right:5px; border:1px solid #ccc;"></span>
                 <span style="font-family:monospace; font-size:0.9em; color:#333;">${escapeHtmlText(m)}</span>
-                <span style="color:#888; font-size:0.85em; margin-left:4px;">(${motifCounts[m]})</span>
+                <span style="color:#888; font-size:0.85em; margin-left:4px;">(${m.length})</span>
             </span>`
         })
         if (rankedRare.length > 0) {
@@ -8548,10 +8547,10 @@ gtag('config', 'G-6R8FPBQRFH');
             // Size the CSS columns to the longest rare motif so long repeat units
             // can't overflow a too-narrow fixed-width column and overlap the next one.
             // `ch` tracks the monospace glyph width; +8 leaves room for the trailing
-            // " (count)". Short-motif loci still flow into many compact columns.
+            // " (size)", e.g. " (507)". Short-motif loci still flow into many compact columns.
             const rareColCh = rankedRare.reduce((mx, m) => Math.max(mx, m.length), 0) + 8
             const rareHtml = rankedRare
-                .map(m => `<div style="font-family:monospace; break-inside:avoid; white-space:nowrap;">${escapeHtmlText(m)} <span style="color:#888;">(${motifCounts[m]})</span></div>`)
+                .map(m => `<div style="font-family:monospace; break-inside:avoid; white-space:nowrap;">${escapeHtmlText(m)} <span style="color:#888;">(${m.length})</span></div>`)
                 .join('')
             // TSV of EVERY motif at this locus (both the top legend entries and the
             // rare ones in this popup), sorted by count desc then motif asc. Encoded
@@ -8576,7 +8575,6 @@ gtag('config', 'G-6R8FPBQRFH');
                 style="display:inline-flex; align-items:center; margin:0 12px 4px 0;">
                 <span style="display:inline-block; width:14px; height:14px; background:${OTHER_MOTIFS_COLOR}; margin-right:5px; border:1px solid #ccc;"></span>
                 <span style="font-size:0.9em; color:#333;">Other</span>
-                <span style="color:#888; font-size:0.85em; margin-left:4px;">(${rareTotal})</span>
             </span>`)
         }
         if (items.length === 0) return ''
