@@ -17,9 +17,9 @@
           <td style="vertical-align: top; font-size: 1.1em;">
             <ul>
 		<li>Recomputed the HPRC256 and Asm305 allele sequence decompositions with <a href="https://github.com/bw2/trviz" target="_blank">TRViz</a> after fixing a bug so that it no longer merges a partial copy of the motif at the end of an allele into the last full repeat unit. The <b>Allele Sequences</b> section and the HPRC256 and Asm305 motif frequency tables were updated accordingly.</li>
-		<li>In the motif frequency tables, a repeat unit whose length differs from the catalog motif's now gets its own row if the difference is at most 1bp for 5-9bp motifs, 2bp for 10-17bp motifs, and about 10% of the motif length for longer motifs (at least 3bp and at most 20bp). Previously it was 1bp for 5-17bp motifs and 2bp for longer ones.</li>
+		<li>In the HPRC256 and Asm305 motif frequency tables, a repeat unit gets its own row only if its length is close to the catalog motif's length; all other repeat units are counted together in the "other" row. The allowed length difference is now 1bp for 5-9bp catalog motifs, 2bp for 10-17bp motifs, and about 10% of the motif length for motifs of 18bp or longer (at least 3bp and at most 20bp). Previously it was 1bp for 5-17bp motifs and 2bp for 18bp or longer.</li>
 		<li>Updated <a href="https://github.com/bw2/strict-lps" target="_blank">strict-lps</a> to v0.3.0, which only reports discovered motifs whose length is close to the catalog motif's length or to a multiple of it. This changes the motifs listed in the <b>Motif</b> selector of the <b>HPRC256:LPS</b> and <b>Asm305:LPS</b> charts, but not the LPS of the catalog motif.</li>
-		<li>In the <b>Allele Sequences</b> legend, each motif is now followed by its length, and a motif has the same color whether HPRC256 or Asm305 allele sequences are shown. Colors go to the motifs that occur in the most haplotypes.</li>
+		<li>In the <b>Allele Sequences</b> legend, each motif is now followed by its length in parentheses, and a motif has the same color whether HPRC256 or Asm305 allele sequences are shown. Colors go to the motifs that occur in the most haplotypes.</li>
               </ul>
           </td>
         </tr>
