@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Computes the longest pure segment (LPS) of each catalog motif (and, in the second table below, of each motif that
 # strict-lps discovers) in each allele of the unique-TRID HPRC256 TRGT VCF with
-# strict-lps (https://github.com/bw2/strict-lps): the largest number of consecutive exact copies of the motif, starting
+# strict-lps (https://github.com/broadinstitute/strict-lps): the largest number of consecutive exact copies of the motif, starting
 # anywhere in the allele for a catalog motif, and counting only copies outside every catalog motif copy for a
 # discovered motif. It writes trgt-lps 0.11.0's table format (trid, motif, then one column per sample), which
 # generate_lps_tables.sh and write_HPRC256_per_sample_values_and_allele_sequences_by_locus.py read.

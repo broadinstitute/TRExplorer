@@ -1,4 +1,4 @@
-"""Write the Asm305 allele table as a multi-sample VCF that strict-lps (https://github.com/bw2/strict-lps) can read, so
+"""Write the Asm305 allele table as a multi-sample VCF that strict-lps (https://github.com/broadinstitute/strict-lps) can read, so
 that strict-lps counts the Asm305 alleles' longest pure segments (LPS) and discovers their novel motifs the same way it
 does for the HPRC256 TRGT VCF.
 
