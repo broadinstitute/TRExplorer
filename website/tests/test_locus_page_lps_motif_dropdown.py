@@ -42,11 +42,11 @@ OTHER_ASM305_MOTIFS = [("TC", 0, 2, 13), ("CCCCT", 0, 1, 17)]
 
 # The Motif dropdown options of each HPRC256 interval and of the Asm305 interval, as (value, label)
 EXPECTED_HPRC256_MOTIF_OPTIONS_BY_INTERVAL = {
-    STANDALONE_INTERVAL: [("", "CCCTT (catalog)"), ("CT", "CT"), ("CCCTCT", "CCCTCT")],
-    VARIATION_CLUSTER_INTERVAL: [("", "CCCTT (catalog)"), ("AAAG", "AAAG (catalog, other locus)"),
-                                 ("CT", "CT")],
+    STANDALONE_INTERVAL: [("", "CCCTT (5bp, catalog)"), ("CT", "CT (2bp)"), ("CCCTCT", "CCCTCT (6bp)")],
+    VARIATION_CLUSTER_INTERVAL: [("", "CCCTT (5bp, catalog)"), ("AAAG", "AAAG (4bp, catalog, other locus)"),
+                                 ("CT", "CT (2bp)")],
 }
-EXPECTED_ASM305_MOTIF_OPTIONS = [("", "CCCTT (catalog)"), ("TC", "TC"), ("CCCCT", "CCCCT")]
+EXPECTED_ASM305_MOTIF_OPTIONS = [("", "CCCTT (5bp, catalog)"), ("TC", "TC (2bp)"), ("CCCCT", "CCCCT (5bp)")]
 
 # The chart kinds of each dataset's LPS charts, which share its Motif dropdown, and what each draws
 HPRC256_LPS_CHART_TYPE_BY_CHART_KIND = {"allele": "bars", "biallelic": "genotypeCells"}

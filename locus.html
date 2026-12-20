@@ -3416,10 +3416,10 @@ gtag('config', 'G-6R8FPBQRFH');
         return cfg.perSampleField === 'lps' ? findSelectedOtherLpsMotif(cfg.perSampleDataset, mainCatalogRow) : null
     }
 
-    // A Motif dropdown option's label: the catalog motif and another catalog locus's motif in the variation cluster are
-    // labeled as such, and a motif strict-lps discovered is shown without a label
+    // A Motif dropdown option's label: the motif followed by its length, plus a label for the catalog motif and for
+    // another catalog locus's motif in the variation cluster, e.g. "CCCTT (5bp, catalog)" or "CCCTCT (6bp)"
     const describeLpsMotifOption = (motif, isCatalogMotif, isOwnMotif) =>
-        isOwnMotif ? `${motif} (catalog)` : isCatalogMotif ? `${motif} (catalog, other locus)` : motif
+        `${motif} (${motif.length}bp${isOwnMotif ? ', catalog' : isCatalogMotif ? ', catalog, other locus' : ''})`
 
     // Shows a Motif dropdown in each of a dataset's LPS charts' Population/Sex rows, listing the catalog motif (selected
     // by default) and the other motifs of the interval the charts show, when there are any (see
