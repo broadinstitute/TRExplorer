@@ -280,8 +280,8 @@ def test_picking_a_motif_draws_both_charts_of_its_dataset_with_its_values_refere
     assert read_reference_allele_marker(page, "allele") == {"barAlleleSize": 2, "legendText": "Ref. Allele: 2 repeats"}
     for chart_kind in HPRC256_LPS_CHART_TYPE_BY_CHART_KIND:
         assert page.evaluate("(kind) => lpsMotifTestHelpers.readSubtitle(kind)", chart_kind).endswith(
-            "each allele's LPS is the longest pure stretch of CT, a motif that strict-lps discovered in these alleles, "
-            "counting only copies outside every copy of a catalog motif.")
+            "each allele's LPS is the longest pure stretch of CT, a motif that strict-lps discovered in these "
+            "alleles.")
     assert "hprc256lpsmotif=CT" in read_url_hash(page)
     assert read_motif_dropdown(page, "asm305Allele")["value"] == ""
     assert not find_differences_between_chart_and_expected_value(

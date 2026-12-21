@@ -27,9 +27,9 @@ other than the LocusId's own motif, whose values are already each entry's lps fi
         AT and TA.
     is_catalog: 1 for a motif of the record's INFO/MOTIFS (the motif of another LocusId of a variation cluster), 0 for
         a discovered motif.
-    ref_lps: the motif's LPS in the record's reference allele (the VCF REF without its padding base), counted the way
-        strict-lps counts the alleles (see compute_reference_lps), since strict-lps doesn't report the reference allele
-        unless a sample carries it.
+    ref_lps: the motif's LPS in the record's reference allele (the VCF REF without its padding base), counted over the
+        whole allele the way strict-lps counts every motif in the alleles, since strict-lps doesn't report the
+        reference allele unless a sample carries it.
     cells: the strict-lps table cell of each sample, in code order, joined by spaces: e.g. "13,16", "5", ".,." or ".".
         They pair with the samples' entries in per_sample_entries.
 
@@ -125,38 +125,6 @@ def select_motif_rows_of_record(catalog_motifs, strict_lps_rows, max_discovered_
         (motif, False, cells) for motif, cells in discovered_rows[:max_discovered_motifs]]
 
 
-def compute_reference_lps(reference_sequence, motif, is_catalog, catalog_motifs):
-    """Returns a motif's LPS in a record's reference allele, counted the way strict-lps counts it in the alleles: a
-    catalog motif's over the whole allele, and a discovered motif's only from copies that lie entirely in bases that no
-    copy of any catalog motif covers.
-
-    Args:
-        reference_sequence (str): the reference allele without its padding base, uppercased.
-        motif (str): the motif.
-        is_catalog (bool): whether the motif is one of the record's INFO/MOTIFS.
-        catalog_motifs (list): the record's INFO/MOTIFS motifs.
-
-    Returns:
-        int: the LPS.
-    """
-    if is_catalog:
-        return compute_longest_pure_segment_repeat_count(reference_sequence, motif)
-    is_base_covered_by_a_catalog_motif_copy = [False] * len(reference_sequence)
-    for catalog_motif in catalog_motifs:
-        catalog_motif = catalog_motif.upper()
-        position = reference_sequence.find(catalog_motif)
-        while position != -1:
-            is_base_covered_by_a_catalog_motif_copy[position:position + len(catalog_motif)] = \
-                [True] * len(catalog_motif)
-            position = reference_sequence.find(catalog_motif, position + 1)
-    # "#" (not a base) replaces the covered bases, so splitting on it gives the stretches between catalog motif copies
-    sequence_with_covered_bases_replaced = "".join(
-        "#" if is_covered else base
-        for base, is_covered in zip(reference_sequence, is_base_covered_by_a_catalog_motif_copy))
-    return max(compute_longest_pure_segment_repeat_count(stretch, motif)
-               for stretch in sequence_with_covered_bases_replaced.split("#"))
-
-
 def iterate_vcf_records(vcf_path):
     """Yields (chrom without "chr", trid, reference sequence without the padding base, catalog motifs) of each VCF
     record, in the VCF's order."""
@@ -225,7 +193,7 @@ def iterate_records_by_chromosome(vcf_path, strict_lps_table_path, sample_ids, m
         records_by_trid[trid] = (
             {motif: " ".join(cells) for motif, is_catalog, cells in motif_rows if is_catalog},
             [(motif, "|".join([motif, "1" if is_catalog else "0",
-                               str(compute_reference_lps(reference_sequence, motif, is_catalog, catalog_motifs)),
+                               str(compute_longest_pure_segment_repeat_count(reference_sequence, motif)),
                                " ".join(cells)]))
              for motif, is_catalog, cells in motif_rows] if len(motif_rows) > 1 else [],
         )

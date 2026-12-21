@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from add_motif_lps_column_to_per_sample_data_file import add_motif_lps_column, build_motif_lps_value, \
-    compute_reference_lps, count_haplotypes_with_at_least_min_lps, select_motif_rows_of_record
+    count_haplotypes_with_at_least_min_lps, select_motif_rows_of_record
 
 # Samples S1 and S2 in code order; the strict-lps table and the VCF list them in the other order to check reordering
 VCF_TEXT = """##fileformat=VCFv4.2
@@ -22,7 +22,8 @@ chr1\t200\t.\tGTTT\tG\t.\t.\tTRID=1-200-203-T;END=203;MOTIFS=T\tGT\t./.\t./.
 chr2\t50\t.\tGCAGCAG\tG\t.\t.\tTRID=2-50-56-CAG;END=56;MOTIFS=CAG\tGT\t0/0\t0/0
 """
 
-# VC1 has 2 catalog motifs and 3 discovered ones; 1-100-104-A has 1 discovered one; 1-200-203-T has no call so no row
+# VC1 has 2 catalog motifs and 3 discovered ones; 1-100-104-A has 1 discovered one; 1-200-203-T has no call so no row;
+# 2-50-56-CAG has 1 discovered one, CAGCAG, whose copies overlap the catalog motif's
 STRICT_LPS_TABLE_TEXT = """trid\tmotif\tS2\tS1
 VC1\tCA\t3,3\t3,0
 VC1\tGT\t3,3\t3,0
@@ -32,6 +33,7 @@ VC1\tAAAG\t5,0\t4,4
 1-100-104-A\tA\t4,4\t4,0
 1-100-104-A\tCT\t0,0\t3,.
 2-50-56-CAG\tCAG\t2,2\t2,2
+2-50-56-CAG\tCAGCAG\t1,1\t1,0
 """
 
 DATA_FILE_HEADER = ("##Test_sample_ids_in_code_order=S1,S2\n"
@@ -86,20 +88,6 @@ class SelectMotifRowsOfRecordTests(unittest.TestCase):
         self.assertEqual(count_haplotypes_with_at_least_min_lps(["3,.", ".", ".,.", "2,7", "5"]), 3)
 
 
-class ComputeReferenceLpsTests(unittest.TestCase):
-    def test_discovered_motif_counts_only_bases_outside_catalog_motif_copies(self):
-        # strict-lps's own example: the 9 C's run 12 long, but the CCC inside the next CCCTT copy is covered
-        reference_sequence = "CCCTT" * 5 + "C" * 9 + "CCCTT" * 5
-        self.assertEqual(compute_reference_lps(reference_sequence, "C", False, ["CCCTT"]), 9)
-        self.assertEqual(compute_reference_lps(reference_sequence, "CCCTT", True, ["CCCTT"]), 5)
-
-    def test_discovered_motif_inside_a_pure_catalog_repeat_is_0(self):
-        self.assertEqual(compute_reference_lps("CCCTT" * 14, "C", False, ["CCCTT"]), 0)
-
-    def test_every_catalog_motif_of_a_cluster_covers_bases(self):
-        self.assertEqual(compute_reference_lps("CACACA" + "GTGTGT" + "AAAAA", "A", False, ["CA", "GT"]), 5)
-
-
 class BuildMotifLpsValueTests(unittest.TestCase):
     def test_no_record_and_no_lps_values_gives_an_empty_value(self):
         self.assertEqual(build_motif_lps_value("1-1-5-A", "0|EUR|XX||||", None), "")
@@ -138,8 +126,10 @@ class AddMotifLpsColumnTests(unittest.TestCase):
             self.assertEqual(rows[1][9], "CA|1|3|3,0 3,3;AAAG|0|0|4,4 5,0;TTC|0|0|0,0 3,3")
             self.assertEqual(rows[2][9], "CT|0|0|3,. 0,0")
             self.assertEqual(rows[3][9], "")  # no strict-lps row
-            self.assertEqual(rows[4][9], "")  # only its own motif
-            self.assertEqual(counts["rows_with_motif_lps"], 3)
+            # CAGCAG's reference LPS is counted over the whole reference allele CAGCAG, so it is 1 even though every
+            # base of the allele is in a copy of the catalog motif CAG
+            self.assertEqual(rows[4][9], "CAGCAG|0|1|1,0 1,1")
+            self.assertEqual(counts["rows_with_motif_lps"], 4)
             with gzip.open(output_path, "rt") as f:
                 header_lines = [line for line in f if line.startswith("#")]
             self.assertTrue(header_lines[-1].endswith("\tunique_alleles\tmotif_lps\n"))

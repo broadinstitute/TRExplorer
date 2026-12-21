@@ -447,7 +447,7 @@ gtag('config', 'G-6R8FPBQRFH');
         const motif = `<span style="overflow-wrap: anywhere;">${escapeHtmlText(otherLpsMotif.motif)}</span>`
         const motifDescription = otherLpsMotif.isCatalogMotif
             ? `${motif}, the motif of another catalog locus in this variation cluster`
-            : `${motif}, a motif that <a href="${STRICT_LPS_REPOSITORY_URL}" target="_blank">strict-lps</a> discovered in these alleles, counting only copies outside every copy of a catalog motif`
+            : `${motif}, a motif that <a href="${STRICT_LPS_REPOSITORY_URL}" target="_blank">strict-lps</a> discovered in these alleles`
         subtitleEl.innerHTML = `${datasetDescription}; each allele's LPS is the longest pure stretch of ${motifDescription}.`
     }
 
