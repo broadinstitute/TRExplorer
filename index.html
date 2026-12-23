@@ -270,6 +270,48 @@ gtag('config', 'G-6R8FPBQRFH');
         border-right: none;
     }
 
+    /* The small (i) circle to the right of each column heading's sort arrows. The "i" is a shape rather than text, so that
+       it's exactly in the middle of the circle whatever fonts a computer has, and isn't part of the heading's text. */
+    .results-table-header-help {
+        display: inline-block;
+        position: relative;  /* its popup is positioned relative to it */
+        margin-left: 2px;  /* puts it 10px from the arrows, since their icon has 8px of empty space on its right */
+        vertical-align: middle;
+        white-space: normal;
+        cursor: auto;
+    }
+
+    .results-table-header-help-icon {
+        display: block;
+        width: 13px;
+        height: 13px;
+        border: 1px solid #999;
+        border-radius: 50%;
+        background-color: white;
+        color: #666;
+        cursor: help;
+    }
+
+    .results-table-header-help-icon::before {
+        content: "";
+        display: block;
+        height: 11px;
+        background-color: currentColor;
+        clip-path: path("M4.75 2h1.5v1.5h-1.5z M4 4.5h2.25v3.5h.75v1h-3v-1h.75v-2.5h-.75z");
+    }
+
+    .results-table-header-help-icon:hover {
+        border-color: #333;
+        color: #333;
+    }
+
+    /* A long help text scrolls, so that its popup always fits in the window either above or below its icon: half the
+       window's height, minus the popup's padding and its distance from the icon */
+    .results-table-header-help-text {
+        max-height: calc(50vh - 45px);
+        overflow-y: auto;
+    }
+
     #results-table table.ui.table tr:nth-child(even) {
         background-color: #f9f9f9;
     }
@@ -609,7 +651,7 @@ gtag('config', 'G-6R8FPBQRFH');
     /* The (?) help popups are inline (see initializeHelpTextPopups()), so their shrink-to-fit width would depend on how
        far the icon is from the right edge of its container, and would shrink on each hover, since an inline popup keeps
        its last position. max-content keeps the width up to the wide variation's max-width instead. */
-    .export-column-checkbox-item > .ui.popup, .custom-filter-row > .ui.popup {
+    .export-column-checkbox-item > .ui.popup, .custom-filter-row > .ui.popup, .results-table-header-help > .ui.popup {
         width: max-content;
     }
 
@@ -11937,8 +11979,10 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
     // and scrolls with it. A popup appended to the body instead is positioned in page coordinates, which in Firefox put
     // the help popups of the scrolling column dialogs far from their icons after the page had been scrolled.
     // lastResort shows a popup that doesn't fit anywhere (such as a description with a long list of values, in a short
-    // window) rather than not showing it at all, on whichever side of its icon has more room in the window.
-    const initializeHelpTextPopups = ($helpIcons) =>
+    // window) rather than not showing it at all, on whichever side of its icon has more room in the window, and extending
+    // away from the window's left or right edge if the icon is closer to it than half the wide variation's 350px.
+    // otherSettings are Semantic UI popup settings to add or override.
+    const initializeHelpTextPopups = ($helpIcons, otherSettings = {}) =>
         $helpIcons.popup({
             on: 'hover',
             position: 'top center',
@@ -11948,9 +11992,11 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
             // onShow runs before the popup is positioned, so it can pick the lastResort side for the icon's current spot
             onShow: (icon) => {
                 const iconBox = icon.getBoundingClientRect()
-                $(icon).popup('setting', 'lastResort',
-                    iconBox.top > window.innerHeight - iconBox.bottom ? 'top center' : 'bottom center')
+                const verticalSide = iconBox.top > window.innerHeight - iconBox.bottom ? 'top' : 'bottom'
+                const alignment = iconBox.left < 175 ? 'left' : iconBox.right > window.innerWidth - 175 ? 'right' : 'center'
+                $(icon).popup('setting', 'lastResort', `${verticalSide} ${alignment}`)
             },
+            ...otherSettings,
         })
 
     // Returns {group name: [the columns in that group, in their original order]}
@@ -13290,9 +13336,13 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
             if (isSorted) {
                 icon = sortDirection === 'ASC' ? '<i class="sort up icon"></i>' : '<i class="sort down icon"></i>'
             }
+            const helpPopupHtml = `<div class="results-table-header-help-text">${columnObject.helpText}</div>`
+            const helpIcon = columnObject.helpText
+                ? `<span class="results-table-header-help"><span class="results-table-header-help-icon" data-html="${escapeHtmlText(helpPopupHtml)}"></span></span>`
+                : ''
             // resultsTableHeaderName is an optional shorter label for the header, for columns whose displayName
             // (still used in the column chooser) would make the column too wide
-            tableHtml += `<th class="${isSorted ? 'sorted' : ''} results-table-sortable-header" data-column="${columnName}">${columnObject.resultsTableHeaderName || columnObject.displayName} ${icon}</th>`
+            tableHtml += `<th class="${isSorted ? 'sorted' : ''} results-table-sortable-header" data-column="${columnName}">${columnObject.resultsTableHeaderName || columnObject.displayName} ${icon}${helpIcon}</th>`
         })
 
         tableHtml += '<th></th></tr></thead><tbody>'
@@ -13392,6 +13442,10 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         initShowPopupsWithNestedHelpIcons()
         $('.cell-in-polymorphism-column').click(showPolymorphismDialog)
         $('.disease-associated-icon').popup({ on: 'click' })
+        // hoverable keeps a popup open while the mouse is on it, so that the links in some help texts can be clicked
+        initializeHelpTextPopups($('.results-table-header-help-icon'), { hoverable: true })
+        // Clicking an icon or its popup, which is next to it in the heading, doesn't sort the table
+        $('.results-table-header-help').click(e => e.stopPropagation())
         initGeneInfoLinks(resultsTableElement)
 
         // init click handler for "Column settings" modal

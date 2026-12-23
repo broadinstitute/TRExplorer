@@ -618,6 +618,120 @@ def test_sorting_by_a_sigma_column_sorts_by_rank_tier_then_by_sigma(open_search_
     assert state["pageErrors"] == []
 
 
+def test_each_search_column_heading_has_an_icon_that_shows_the_columns_help_text_on_hover(open_search_page):
+    """Every search results column has a help text, and its heading has an (i) icon to the right of the sort arrows.
+    Hovering over the icon opens a popup with the help text, which stays open while the mouse is on it. Clicking the
+    icon or the popup doesn't sort the table."""
+    page, state = open_search_page(f"showRs=1&showColumns={SHOWN_COLUMNS_OF_THE_FILTER_LINKS}")
+    page.locator("#results-table tbody tr").first.wait_for(timeout=30000)
+    assert page.evaluate("() => RESULTS_TABLE_COLUMN_NAMES.filter(name => !TABLE_COLUMNS[name].helpText)") == []
+
+    num_searches = len(state["querySql"])
+    popup = page.locator(".ui.popup.visible")
+    for column_name, start_of_help_text in [("ReferenceRegion", "Genomic coordinates of the TR locus"),
+                                            ("Asm305_Stdev", "This is the standard deviation of the allele frequency")]:
+        heading = page.locator(f"#results-table th[data-column='{column_name}']")
+        icon = heading.locator(".results-table-header-help-icon")
+        assert icon.bounding_box()["x"] > heading.locator("i.sort.icon").bounding_box()["x"]
+        icon.hover()
+        popup.wait_for()
+        assert popup.inner_text().strip().startswith(start_of_help_text)
+        icon.click()
+        popup.click(position={"x": 3, "y": 3})  # its padding, rather than a link
+        page.wait_for_timeout(500)
+        assert popup.is_visible()
+        page.mouse.move(5, 5)
+        popup.wait_for(state="hidden")
+
+    assert len(state["querySql"]) == num_searches
+    assert state["pageErrors"] == []
+
+
+def test_the_heading_icons_popups_are_next_to_their_icons_when_the_page_is_wider_than_the_window(open_search_page):
+    """In a window narrower than the page, each popup is next to its icon, also when it extends to the left of the icon,
+    and the popup of a column that's past the window's right edge until the page is scrolled sideways is as wide as the
+    popup of a column that isn't."""
+    page, state = open_search_page("showRs=1&showColumns=" + urllib.parse.quote(
+        "Asm305_Stdev,Asm305TotalLength_Stdev,AoU1_Stdev,AoU2Mid_Stdev,AoU2High_Stdev"))
+    page.locator("#results-table tbody tr").first.wait_for(timeout=30000)
+    popup = page.locator(".ui.popup.visible")
+    popup_widths = []
+    # The icon of AoU2High_Stdev is about 780px from the page's left edge. Below 768px, Semantic UI stacks the table's cells.
+    for window_width, column_name, scroll_x, position in [
+            (800, "Asm305_Stdev", 0, "top center"), (800, "AoU2High_Stdev", 10000, "top center"),
+            (850, "AoU2High_Stdev", 0, "top right"), (800, "AoU2High_Stdev", 0, "left center")]:
+        page.set_viewport_size({"width": window_width, "height": 1000})
+        page.evaluate("scrollX => window.scrollTo(scrollX, 0)", scroll_x)
+        icon = page.locator(f"#results-table th[data-column='{column_name}'] .results-table-header-help-icon")
+        icon.hover()
+        popup.wait_for()
+        page.wait_for_timeout(300)
+        assert set(position.split()) <= set(popup.get_attribute("class").split())
+        icon_box, popup_box = icon.bounding_box(), popup.bounding_box()
+        for axis, size in [("x", "width"), ("y", "height")]:
+            assert popup_box[axis] - (icon_box[axis] + icon_box[size]) < 15
+            assert icon_box[axis] - (popup_box[axis] + popup_box[size]) < 15
+        popup_widths.append(round(popup_box["width"]))
+        page.mouse.move(5, 5)
+        popup.wait_for(state="hidden")
+    assert min(popup_widths) == max(popup_widths) > 300
+    assert state["pageErrors"] == []
+
+
+def test_a_heading_icons_popup_fits_in_the_window_when_its_help_text_is_longer_than_the_window(open_search_page):
+    """The help text of the ENCODE tissues column, which lists all tissue categories, scrolls inside its popup, so that
+    all of it can be read."""
+    page, state = open_search_page("showRs=1&showColumns=encodeTotalRnaExpressedTissueCategories")
+    page.locator("#results-table tbody tr").first.wait_for(timeout=30000)
+    page.set_viewport_size({"width": 1280, "height": 720})
+    page.locator("#results-table th .results-table-header-help-icon").hover()
+    popup = page.locator(".ui.popup.visible")
+    popup.wait_for()
+    page.wait_for_timeout(300)
+    popup_box = popup.bounding_box()
+    assert popup_box["y"] >= 0 and popup_box["y"] + popup_box["height"] <= 720
+    assert popup.locator(".results-table-header-help-text").evaluate("element => element.scrollHeight") > 720
+    popup.hover()
+    page.mouse.wheel(0, 2000)
+    page.wait_for_function("""() => {
+        const element = document.querySelector('.ui.popup.visible .results-table-header-help-text')
+        return element.scrollTop + element.clientHeight >= element.scrollHeight - 1
+    }""")
+    assert state["pageErrors"] == []
+
+
+def test_a_heading_icons_popup_stays_next_to_its_icon_and_in_the_window_when_the_page_is_scrolled(open_search_page):
+    """The table's headings stay at the top of the window while its rows are scrolled, and an open popup stays with them.
+    The popup of an icon at the window's left or right edge extends away from that edge."""
+    page, state = open_search_page("showRs=1&showColumns=" + urllib.parse.quote(
+        "Asm305_Stdev,Asm305TotalLength_Stdev,AoU1_Stdev,AoU2Mid_Stdev,AoU2High_Stdev"))
+    page.locator("#results-table tbody tr").first.wait_for(timeout=30000)
+    page.set_viewport_size({"width": 800, "height": 720})
+    popup = page.locator(".ui.popup.visible")
+    page.evaluate("""() => {
+        window.searchResults.rows = Array(100).fill(window.searchResults.rows[0])
+        displaySearchResults()
+    }""")
+    for column_name, distance_from_left_edge in [("Asm305_Stdev", 5), ("AoU2Mid_Stdev", 430), ("AoU2High_Stdev", 778)]:
+        icon = page.locator(f"#results-table th[data-column='{column_name}'] .results-table-header-help-icon")
+        page.evaluate("scrollX => window.scrollTo(scrollX, 1000)",
+                      page.evaluate("() => window.scrollX") + icon.bounding_box()["x"] - distance_from_left_edge)
+        icon.hover()
+        popup.wait_for()
+        page.wait_for_timeout(300)
+        icon_box, popup_box = icon.bounding_box(), popup.bounding_box()
+        assert abs(icon_box["x"] - distance_from_left_edge) < 2
+        assert 0 <= popup_box["y"] - (icon_box["y"] + icon_box["height"]) < 15
+        # The popup's padding is 14px, so its text is in the window
+        assert popup_box["x"] > -14 and popup_box["x"] + popup_box["width"] < 800 + 14
+        page.mouse.wheel(0, 400)
+        page.wait_for_function("() => window.scrollY === 1400")
+        assert [icon.bounding_box(), popup.bounding_box()] == [icon_box, popup_box]
+        page.mouse.move(400, 700)
+        popup.wait_for(state="hidden")
+    assert state["pageErrors"] == []
+
+
 def test_the_sigma_asm305_search_columns_show_rank_coloring_and_ask_for_their_ranks(open_search_page):
     """The σAsm305:LPS and σAsm305:Length search columns show each standard deviation with its rank tier, colored like
     the other σ columns, and the search asks for their rank columns. They're in the column chooser and the polymorphism

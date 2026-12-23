@@ -269,6 +269,48 @@ gtag('config', 'G-6R8FPBQRFH');
         border-right: none;
     }
 
+    /* The small (i) circle to the right of each column heading's sort arrows. The "i" is a shape rather than text, so that
+       it's exactly in the middle of the circle whatever fonts a computer has, and isn't part of the heading's text. */
+    .results-table-header-help {
+        display: inline-block;
+        position: relative;  /* its popup is positioned relative to it */
+        margin-left: 2px;  /* puts it 10px from the arrows, since their icon has 8px of empty space on its right */
+        vertical-align: middle;
+        white-space: normal;
+        cursor: auto;
+    }
+
+    .results-table-header-help-icon {
+        display: block;
+        width: 13px;
+        height: 13px;
+        border: 1px solid #999;
+        border-radius: 50%;
+        background-color: white;
+        color: #666;
+        cursor: help;
+    }
+
+    .results-table-header-help-icon::before {
+        content: "";
+        display: block;
+        height: 11px;
+        background-color: currentColor;
+        clip-path: path("M4.75 2h1.5v1.5h-1.5z M4 4.5h2.25v3.5h.75v1h-3v-1h.75v-2.5h-.75z");
+    }
+
+    .results-table-header-help-icon:hover {
+        border-color: #333;
+        color: #333;
+    }
+
+    /* A long help text scrolls, so that its popup always fits in the window either above or below its icon: half the
+       window's height, minus the popup's padding and its distance from the icon */
+    .results-table-header-help-text {
+        max-height: calc(50vh - 45px);
+        overflow-y: auto;
+    }
+
     #results-table table.ui.table tr:nth-child(even) {
         background-color: #f9f9f9;
     }
@@ -608,7 +650,7 @@ gtag('config', 'G-6R8FPBQRFH');
     /* The (?) help popups are inline (see initializeHelpTextPopups()), so their shrink-to-fit width would depend on how
        far the icon is from the right edge of its container, and would shrink on each hover, since an inline popup keeps
        its last position. max-content keeps the width up to the wide variation's max-width instead. */
-    .export-column-checkbox-item > .ui.popup, .custom-filter-row > .ui.popup {
+    .export-column-checkbox-item > .ui.popup, .custom-filter-row > .ui.popup, .results-table-header-help > .ui.popup {
         width: max-content;
     }
 

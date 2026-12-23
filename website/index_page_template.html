@@ -1198,8 +1198,10 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
     // and scrolls with it. A popup appended to the body instead is positioned in page coordinates, which in Firefox put
     // the help popups of the scrolling column dialogs far from their icons after the page had been scrolled.
     // lastResort shows a popup that doesn't fit anywhere (such as a description with a long list of values, in a short
-    // window) rather than not showing it at all, on whichever side of its icon has more room in the window.
-    const initializeHelpTextPopups = ($helpIcons) =>
+    // window) rather than not showing it at all, on whichever side of its icon has more room in the window, and extending
+    // away from the window's left or right edge if the icon is closer to it than half the wide variation's 350px.
+    // otherSettings are Semantic UI popup settings to add or override.
+    const initializeHelpTextPopups = ($helpIcons, otherSettings = {}) =>
         $helpIcons.popup({
             on: 'hover',
             position: 'top center',
@@ -1209,9 +1211,11 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
             // onShow runs before the popup is positioned, so it can pick the lastResort side for the icon's current spot
             onShow: (icon) => {
                 const iconBox = icon.getBoundingClientRect()
-                $(icon).popup('setting', 'lastResort',
-                    iconBox.top > window.innerHeight - iconBox.bottom ? 'top center' : 'bottom center')
+                const verticalSide = iconBox.top > window.innerHeight - iconBox.bottom ? 'top' : 'bottom'
+                const alignment = iconBox.left < 175 ? 'left' : iconBox.right > window.innerWidth - 175 ? 'right' : 'center'
+                $(icon).popup('setting', 'lastResort', `${verticalSide} ${alignment}`)
             },
+            ...otherSettings,
         })
 
     // Returns {group name: [the columns in that group, in their original order]}
@@ -2551,9 +2555,13 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
             if (isSorted) {
                 icon = sortDirection === 'ASC' ? '<i class="sort up icon"></i>' : '<i class="sort down icon"></i>'
             }
+            const helpPopupHtml = `<div class="results-table-header-help-text">${columnObject.helpText}</div>`
+            const helpIcon = columnObject.helpText
+                ? `<span class="results-table-header-help"><span class="results-table-header-help-icon" data-html="${escapeHtmlText(helpPopupHtml)}"></span></span>`
+                : ''
             // resultsTableHeaderName is an optional shorter label for the header, for columns whose displayName
             // (still used in the column chooser) would make the column too wide
-            tableHtml += `<th class="${isSorted ? 'sorted' : ''} results-table-sortable-header" data-column="${columnName}">${columnObject.resultsTableHeaderName || columnObject.displayName} ${icon}</th>`
+            tableHtml += `<th class="${isSorted ? 'sorted' : ''} results-table-sortable-header" data-column="${columnName}">${columnObject.resultsTableHeaderName || columnObject.displayName} ${icon}${helpIcon}</th>`
         })
 
         tableHtml += '<th></th></tr></thead><tbody>'
@@ -2653,6 +2661,10 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         initShowPopupsWithNestedHelpIcons()
         $('.cell-in-polymorphism-column').click(showPolymorphismDialog)
         $('.disease-associated-icon').popup({ on: 'click' })
+        // hoverable keeps a popup open while the mouse is on it, so that the links in some help texts can be clicked
+        initializeHelpTextPopups($('.results-table-header-help-icon'), { hoverable: true })
+        // Clicking an icon or its popup, which is next to it in the heading, doesn't sort the table
+        $('.results-table-header-help').click(e => e.stopPropagation())
         initGeneInfoLinks(resultsTableElement)
 
         // init click handler for "Column settings" modal
