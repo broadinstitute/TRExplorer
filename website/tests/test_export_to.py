@@ -13,7 +13,7 @@ import urllib.request
 
 import pytest
 
-from test_basic_search import REGION_QUERY, assert_no_errors, do_search, enable_all_columns
+from test_basic_search import REGION_QUERY, assert_no_errors, do_search, enable_all_columns, wait_for_results_refresh
 
 # Formats whose exports have the columns shown in the results table
 FORMATS_WITH_SHOWN_COLUMNS = {"tsv", "json"}
@@ -204,3 +204,21 @@ def test_export_overlap_handling(index_page, console_errors, overlap_handling):
                 f"The 'longest' export left out {locus}, which is longer than every exported locus it overlaps")
 
     assert_no_errors(page, console_errors, f"'{overlap_handling}' export")
+
+
+def test_export_selected_loci(index_page, console_errors):
+    """Select loci in the results of two searches and check that only they are exported."""
+    page = index_page
+    selected_locus_ids = []
+    for query, row_indices in [(REGION_QUERY, [0, 2]), (OVERLAP_HANDLING_EXPORT_QUERY, [1])]:
+        do_search(page, query)
+        wait_for_results_refresh(page)
+        for i in row_indices:
+            row = page.locator("#results-table tbody tr").nth(i)
+            selected_locus_ids.append(row.locator(".row-locus-page-link").get_attribute("data-locus-id"))
+            row.locator("td").last.click(position={"x": 3, "y": 3})
+    assert page.inner_text(".top-pagination .export-label") == "Export 3 selected rows to:"
+
+    exported_locus_ids = [f"{chrom.replace('chr', '')}-{start}-{end}-{motif}" for chrom, start, end, motif in export_bed_intervals(page, "all")]
+    assert sorted(exported_locus_ids) == sorted(selected_locus_ids)
+    assert_no_errors(page, console_errors, "export of selected loci")

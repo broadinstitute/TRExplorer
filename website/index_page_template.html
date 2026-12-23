@@ -1023,6 +1023,88 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
     })
 
 
+    // ===== Select loci by clicking on their rows in the results table, to export only those loci =====
+
+    // The LocusIds of the selected loci. Loci stay selected when another page or search is shown, until they're
+    // unselected or the web page is reloaded.
+    let selectedLocusIds = new Set()
+    // Where a shift-click's range of rows starts: {rowIndex, selectedLocusIds}, the row that was last clicked without
+    // shift and a copy of the selection right after that click, or null if no displayed row was clicked yet
+    let shiftClickStart = null
+
+    // The parts of a results table row that do something else when clicked
+    const CLICKABLE_ELEMENTS_IN_RESULTS_TABLE_ROWS = 'a, button, .show-popup, .action-link, .action-cell, .cell-in-polymorphism-column, .dotPlot'
+
+    const updateExportControlsForSelection = () => {
+        const numSelected = selectedLocusIds.size
+        $('.export-label').text(numSelected === 0 ? 'Export to:'
+            : `Export ${numSelected.toLocaleString()} selected row${numSelected === 1 ? '' : 's'} to:`)
+        $('.export-help-icon').attr('data-html', numSelected === 0
+            ? `Export all ${window.searchResults.total_results.toLocaleString()} search results to a file in the selected format. To export only some of them, first select them by clicking on their rows in the table. Shift-click selects a range of rows.`
+            : 'Export only the selected loci to a file in the selected format, including any that were selected on other pages or in previous searches.')
+        $('.clear-selection-link').toggle(numSelected > 0)
+    }
+
+    const showSelection = () => {
+        $('#results-table tbody tr').each((i, rowElement) => {
+            $(rowElement).toggleClass('selected-row', selectedLocusIds.has(window.searchResults.rows[i]['LocusId']))
+        })
+        updateExportControlsForSelection()
+    }
+
+    // Selects the row's locus, or unselects it if it's already selected. A shift-click instead makes all rows from the
+    // last clicked row to this one selected or unselected like the last clicked row. As in a text editor, another
+    // shift-click moves the end of that range, and rows that are no longer in it go back to how they were before.
+    const handleResultsTableRowClick = (rowIndex, isShiftClick) => {
+        const locusIdsOnPage = window.searchResults.rows.map(row => row['LocusId'])
+        const setSelected = (locusId, isSelected) => isSelected ? selectedLocusIds.add(locusId) : selectedLocusIds.delete(locusId)
+        if (isShiftClick && shiftClickStart) {
+            const firstRowIndex = Math.min(shiftClickStart.rowIndex, rowIndex)
+            const lastRowIndex = Math.max(shiftClickStart.rowIndex, rowIndex)
+            locusIdsOnPage.forEach((locusId, i) => setSelected(locusId, shiftClickStart.selectedLocusIds.has(
+                i >= firstRowIndex && i <= lastRowIndex ? locusIdsOnPage[shiftClickStart.rowIndex] : locusId)))
+        } else {
+            setSelected(locusIdsOnPage[rowIndex], !selectedLocusIds.has(locusIdsOnPage[rowIndex]))
+            shiftClickStart = {rowIndex, selectedLocusIds: new Set(selectedLocusIds)}
+        }
+        showSelection()
+    }
+
+    // Where the mouse button last went down on a row, and whether a popup or menu was open then: {x, y, wasPopupOpen}
+    let rowMouseDown = null
+    // The selectedLocusIds and shiftClickStart from before the last click on a row, or before the first click of a
+    // double-click
+    let selectionBeforeClick = null
+    $('#results-table').on('mousedown', 'tbody tr', (e) => {
+        // This is checked here since a menu can start to close before the click event. Only the popups that open on click
+        // are in the body: the column headings' help popups, which open on hover, close without a click.
+        const wasPopupOpen = $('body > .ui.popup:visible, .ui.dropdown .menu:visible').length > 0
+        rowMouseDown = {x: e.pageX, y: e.pageY, wasPopupOpen}
+        if (e.detail === 1) selectionBeforeClick = {selectedLocusIds: new Set(selectedLocusIds), shiftClickStart}
+        if (e.shiftKey) {
+            // Otherwise a shift-click would also select the text between the two clicks
+            e.preventDefault()
+        } else if (e.detail === 2 && selectionBeforeClick) {
+            // A double-click selects text, so it undoes what its first click did to the row and to the start of a
+            // shift-click's range. This is done when the mouse button goes down since the mouse can then be dragged to
+            // another row to select more text, and that doesn't count as a click on either row.
+            selectedLocusIds = selectionBeforeClick.selectedLocusIds
+            shiftClickStart = selectionBeforeClick.shiftClickStart
+            showSelection()
+        }
+    }).on('click', 'tbody tr', function(e) {
+        // A click outside an open popup or menu only closes it
+        if (rowMouseDown?.wasPopupOpen || $(e.target).closest(CLICKABLE_ELEMENTS_IN_RESULTS_TABLE_ROWS).length) return
+        if (!e.shiftKey) {
+            // Selecting a cell's text (eg. to copy it) by dragging the mouse or by a double-click or triple-click isn't a
+            // click on the row
+            const wasDragged = rowMouseDown && (e.pageX !== rowMouseDown.x || e.pageY !== rowMouseDown.y)
+            if (e.detail > 1 || (wasDragged && getSelection().toString())) return
+        }
+        handleResultsTableRowClick($(this).index(), e.shiftKey)
+    })
+
+
     // The choices in the results table's "Page size" dropdown
     const RESULTS_PAGE_SIZES = [10, 20, 50, 100, 200, 500, 1000]
 
@@ -1056,7 +1138,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
                     Showing ${nFirstRowOnPage.toLocaleString()}-${nLastRowOnPage.toLocaleString()} out of ${totalResults.toLocaleString()}
                 </div>
                 <div class="export-selector">
-                    <span class="export-label"><b>Export to:</b></span>
+                    <b class="export-label"></b>
                     <div class="ui selection dropdown export-dropdown" style="min-width: 160px">
                         <input type="hidden" name="export-format">
                         <i class="dropdown icon"></i>
@@ -1079,7 +1161,8 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
                             <div class="item" data-value="atarva">ATaRVa</div>
                         </div>
                     </div>
-                    <i class="question circle icon export-help-icon" data-html="Export all ${totalResults.toLocaleString()} search results to a file in the selected format"></i>
+                    <i class="question circle icon export-help-icon"></i>
+                    <a href="#" class="action-link clear-selection-link">Clear selection</a>
                 </div>
                 <div class="page-size-selector">
                     <span>Page size:</span>
@@ -1119,7 +1202,14 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         $topPagination.html(paginationHtml)
         $bottomPagination.html(paginationHtml)
 
+        updateExportControlsForSelection()
         $('.export-help-icon').popup({ on: 'click' })
+        $('.clear-selection-link').click((e) => {
+            e.preventDefault()
+            selectedLocusIds.clear()
+            shiftClickStart = null
+            showSelection()
+        })
 
         // Shows another page of the results. The page is kept between 1 and totalPages, since the controls stay clickable
         // while a page loads.
@@ -2102,14 +2192,14 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
     }
 
     // Shows the export progress banner for a new export, with a clock that counts up every second until the export
-    // finishes, and the export format's note (or none). Returns the export's number, for finishExportProgressBanner
-    const startExportProgressBanner = (toolName, numSearchResults, formatNote) => {
+    // finishes, and the export format's note (or none). lociText says which loci are exported (eg. " for the 3 selected
+    // loci"). Returns the export's number, for finishExportProgressBanner
+    const startExportProgressBanner = (toolName, lociText, formatNote) => {
         if (latestExportProgress) {
             clearInterval(latestExportProgress.clockTimer)
         }
         numExportsStarted += 1
         const startTime = Date.now()
-        const lociText = numSearchResults != null ? ` for the ${numSearchResults.toLocaleString()} loci found by this search` : ''
         const updateStatus = () => $('#export-progress-status').text(
             `Preparing the ${toolName} export${lociText}... ${formatElapsedTime(Date.now() - startTime)}`)
         updateStatus()
@@ -2160,7 +2250,11 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         let selectClause
         // A note about what the exported file leaves out or how to use it, shown in the export progress banner
         let formatNote = null
-        let conditions = [...window.lastSearchConditions]
+        // The selected loci, if any, are exported instead of the search results, which may not include all of them
+        const numSelected = selectedLocusIds.size
+        let conditions = numSelected > 0
+            ? [`(${[...selectedLocusIds].map(locusId => buildSqlConditionForLocusId(parseAndNormalizeLocusId(locusId))).join(' OR ')})`]
+            : [...window.lastSearchConditions]
         // id, which is unique, puts loci with the same interval in the same order in every export
         let sortClause = ['chrom', 'start_0based', 'end_1based', 'id'].join(', ')
         if (value === 'expansion_hunter') {
@@ -2224,11 +2318,17 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         }
 
         const toolName = EXPORT_TOOL_NAME_BY_FORMAT[value] || value.toUpperCase()
-        const exportNumber = startExportProgressBanner(toolName, window.searchResults?.total_results, formatNote)
+        const exportNumber = startExportProgressBanner(toolName,
+            numSelected > 0 ? ` for the ${numSelected.toLocaleString()} selected ${numSelected === 1 ? 'locus' : 'loci'}`
+                : window.searchResults ? ` for the ${window.searchResults.total_results.toLocaleString()} loci found by this search` : '',
+            formatNote)
         try {
             $('body').css('cursor', 'wait')
 
             const whereClause = buildWhereClause(conditions)
+            if (numSelected > 0 && whereClause.length > MAX_SQL_CONDITION_LENGTH) {
+                throw new Error('Too many loci are selected to export at once. Please select fewer loci.')
+            }
             let query
 
             // For TRGT VC modes, build a custom query
@@ -2589,6 +2689,8 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         })
         tableHtml += '</tbody></table>'
         resultsTableElement.html(tableHtml)
+        shiftClickStart = null
+        showSelection()
 
         // Add click handlers for sortable headers
         resultsTableElement.find('.results-table-sortable-header').click(function() {
@@ -2872,18 +2974,19 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
     // The currently uploaded file, kept in memory only (the URL hash can't hold a large panel, so it holds
     // only the file's id, GLOBAL_PAGE_STATE['uploadedFileId']); a page reload clears it. Its SQL condition has one term per item, and BigQuery limits a query to about
     // 1 million characters, so a panel can hold roughly 2,000 gene or transcript names or 11,000 regions
-    // or LocusIds (see MAX_UPLOADED_FILE_SQL_CONDITION_LENGTH). Shape:
+    // or LocusIds (see MAX_SQL_CONDITION_LENGTH). Shape:
     //   { name, searchTokens: [rawToken, ...], bedRegions: [{chromIndex, start0, end1}, ...] }
     // A TXT/TSV first column may hold LocusIds, regions, gene symbols, or Ensembl/RefSeq gene/
     // transcript ids (each classified by buildSearchTokenClause); a BED file yields 0-based regions.
     let UPLOADED_FILE = null
     // Every panel uploaded since the page was loaded, by id (GLOBAL_PAGE_STATE['uploadedFileId'])
     const UPLOADED_FILES_BY_ID = new Map()
-    // BigQuery rejects queries longer than 1,024K characters, and the rest of the search query is short, so an uploaded
-    // panel whose SQL condition is longer than this is refused with a message instead of failing in BigQuery
-    const MAX_UPLOADED_FILE_SQL_CONDITION_LENGTH = 1000000
+    // BigQuery rejects queries longer than 1,024K characters, and the rest of the query is short, so an uploaded panel
+    // to search or a selection of loci to export whose SQL condition is longer than this is refused with a message
+    // instead of failing in BigQuery
+    const MAX_SQL_CONDITION_LENGTH = 1000000
     // A panel with more gene or transcript names than this is refused before they're looked up. It's more than a query
-    // can hold unless most of the names are unrecognized (see MAX_UPLOADED_FILE_SQL_CONDITION_LENGTH), and less than the
+    // can hold unless most of the names are unrecognized (see MAX_SQL_CONDITION_LENGTH), and less than the
     // 10,000 names that the lookup takes per request.
     const MAX_NAMES_PER_UPLOADED_FILE = 2500
     // Incremented on every upload/clear so a slow file read (e.g. a large .gz) that resolves after a
@@ -3123,7 +3226,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
             searchTokens,
             bedRegions,
         }
-        if (buildUploadedFileClause(uploadedFile).length > MAX_UPLOADED_FILE_SQL_CONDITION_LENGTH) {
+        if (buildUploadedFileClause(uploadedFile).length > MAX_SQL_CONDITION_LENGTH) {
             showUploadErrorInModal(tooManyItemsMessage)
             return
         }

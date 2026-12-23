@@ -364,6 +364,27 @@ gtag('config', 'G-6R8FPBQRFH');
         background-color: #eae9fc !important;
     }
 
+    /* A click on a row selects its locus for export */
+    #results-table tbody tr {
+        cursor: pointer;
+    }
+
+    #results-table table.ui.table tr.selected-row {
+        background-color: #c9e2ff;
+    }
+
+    #results-table table.ui.table tr.selected-row:hover {
+        background-color: #b5d6fc;
+    }
+
+    .disease-associated-row.selected-row {
+        background-color: #d2c8fa !important;
+    }
+
+    .disease-associated-row.selected-row:hover {
+        background-color: #c2b5f6 !important;
+    }
+
     .loading-indicator .ui.loader {
         margin: 0;
         margin-right: 20px;
@@ -398,9 +419,14 @@ gtag('config', 'G-6R8FPBQRFH');
         gap: 0.5em;
         color: #666;
         font-size: 1em;
-        white-space: nowrap;
         order: 2;
-        flex-grow: 1;
+        /* Wide enough for the controls shown while rows are selected, with their text on two lines. Selecting a row then
+           doesn't wrap the controls onto another line, which would move the table under the mouse. */
+        flex: 1 1 370px;
+    }
+
+    .export-label, .clear-selection-link {
+        line-height: 1.2;
     }
 
     /* Make export dropdown menu tall enough to show all options */
