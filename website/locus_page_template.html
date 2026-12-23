@@ -323,6 +323,7 @@
         "Garg2020_DMRDetails",
 
         "MotifAminoAcids",
+        "AminoAcidPurity",
         "PfamDomainDetails",
         "MobiDBLiteDisorderedRegionDetails",
         "PfamAndMobiDBLiteProteinId",
@@ -622,6 +623,11 @@
         locusPageRow1Box1 += buildLocusInfoRowHtml('Reference Region Size',
             `${row.end_1based - row.start_0based} bp (${TABLE_COLUMNS['NumRepeatsInReference'].getValue(row)} repeats)`, 'NumRepeatsInReference')
         locusPageRow1Box1 += buildLocusInfoRowHtml('Repeat Purity', TABLE_COLUMNS['ReferenceRepeatPurity'].getValue(row), 'ReferenceRepeatPurity')
+        // Only loci with an amino acid repeat in a coding exon have these rows
+        if (row['MotifAminoAcids']) {
+            locusPageRow1Box1 += ['MotifAminoAcids', 'AminoAcidPurity'].map(columnName => buildLocusInfoRowHtml(
+                TABLE_COLUMNS[columnName].displayName, TABLE_COLUMNS[columnName].getValue(row), columnName)).join('')
+        }
         locusPageRow1Box1 += buildLocusInfoRowHtml('Other TRs Nearby',
             row['TRsInRegion'] > 1 ? TABLE_COLUMNS['TRsInRegion'].getValue(row) : 'no', 'TRsInRegion')
         locusPageRow1Box1 += buildLocusInfoRowHtml('Mappability', TABLE_COLUMNS['FlanksAndLocusMappability'].getValue(row), 'FlanksAndLocusMappability')
@@ -661,8 +667,6 @@
             ['Gencode Gene', 'GencodeGeneName'], ['Gencode Region', 'GencodeGeneRegion'], ['Gencode Gene Id', 'GencodeGeneId'],
             ['MANE Gene', 'ManeGeneName'], ['MANE Region', 'ManeGeneRegion'], ['MANE Gene Id', 'ManeGeneId'],
             ['MANE Transcript Id', 'ManeTranscriptId'],
-            // Only loci in coding exons whose motif size is a multiple of 3bp have this row
-            ...(row['MotifAminoAcids'] ? [['Motif Amino Acids', 'MotifAminoAcids']] : []),
             // Only loci in coding exons have a Pfam/MobiDB-lite protein, and so these rows
             ...(row['PfamAndMobiDBLiteProteinId'] ? [
                 ['Pfam Domains', 'PfamDomains', noProteinFeatureHtml],
@@ -862,7 +866,8 @@
             if (row['HPRC256_NarrowestInterval']) initializeSampleSelection(HPRC256_PER_SAMPLE_DATASET, row)
         })
 
-        $('.question').popup({ on: 'click' })
+        // lastResort shows a help text that doesn't fit above or below its icon rather than not showing it at all
+        $('.question').popup({ on: 'click', variation: 'wide', lastResort: 'bottom center' })
         initShowPopupsWithNestedHelpIcons()
         initGeneInfoLinks()
 

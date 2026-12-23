@@ -33,9 +33,10 @@ from bigquery_loader_utils import SHORT_AND_HEMIZYGOUS_ALLELE_STATISTICS, \
     get_tanudisastro_2024_column_values, get_zhang_2025_column_values, \
     parse_all_samples_distribution_column, parse_allele_histograms_from_tsv, convert_asm305_allele_size_values, \
     parse_asm305_allele_size_histograms_and_statistics_tsv, parse_asm305_motif_frequencies_tsv, \
-    parse_hprc256_motif_frequencies_tsv, parse_pfam_and_mobidblite_tsv, population_data_sanity_check, \
-    print_sanity_check_errors, read_locus_id_to_value_lookup_from_two_column_tsv, read_lookup_json
-from global_constants import HPRC256_LPS_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS, SPLICEAI_COLUMN_NAMES
+    parse_hprc256_motif_frequencies_tsv, population_data_sanity_check, print_sanity_check_errors, \
+    read_locus_id_to_column_values_lookup_from_tsv, read_locus_id_to_value_lookup_from_two_column_tsv, read_lookup_json
+from global_constants import HPRC256_LPS_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS, MOTIF_AMINO_ACIDS_COLUMN_NAMES, \
+    PFAM_AND_MOBIDBLITE_COLUMN_NAMES, SPLICEAI_COLUMN_NAMES
 from stdev_rank_by_motif import compute_stdev_rank_percentile
 
 PROJECT_ID = "cmg-analysis"
@@ -137,10 +138,10 @@ parser.add_argument("--pfam-and-mobidblite-tsv",
                          "../data-prep/protein_domains/build_pfam_and_mobidblite_annotations_for_catalog_loci.py. An "
                          "empty argument leaves the columns empty.")
 parser.add_argument("--motif-amino-acids-tsv",
-                    default="../data-prep/protein_domains/TRExplorer_v2.1_MotifAminoAcids_column.tsv.gz",
-                    help="Per-locus TSV (LocusId, MotifAminoAcids) from "
+                    default="../data-prep/protein_domains/TRExplorer_v2.1_MotifAminoAcids_columns.tsv.gz",
+                    help="Per-locus TSV (LocusId, MotifAminoAcids, AminoAcidPurity) from "
                          "../data-prep/protein_domains/build_motif_amino_acids_for_catalog_loci.py. An empty argument "
-                         "leaves the column empty.")
+                         "leaves the columns empty.")
 parser.add_argument("--protein-structure-details-tsv",
                     default="../data-prep/protein_domains/TRExplorer_v2.1_ProteinStructureDetails_column.tsv.gz",
                     help="Per-locus TSV (LocusId, ProteinStructureDetails) from "
@@ -659,13 +660,13 @@ encode4_and_igvf_validated_elements_lookup = read_locus_id_to_value_lookup_from_
 print(f"Parsed {len(encode4_and_igvf_validated_elements_lookup):,d} loci with ENCODE4 or IGVF validated elements")
 
 ## Parse the Pfam and MobiDB-lite columns
-pfam_and_mobidblite_lookup = parse_pfam_and_mobidblite_tsv(
-    os.path.expanduser(args.pfam_and_mobidblite_tsv)) if args.pfam_and_mobidblite_tsv else {}
+pfam_and_mobidblite_lookup = read_locus_id_to_column_values_lookup_from_tsv(
+    os.path.expanduser(args.pfam_and_mobidblite_tsv), PFAM_AND_MOBIDBLITE_COLUMN_NAMES) if args.pfam_and_mobidblite_tsv else {}
 print(f"Parsed {len(pfam_and_mobidblite_lookup):,d} loci with a Pfam and MobiDB-lite protein")
 
-## Parse the amino acids that the motifs of loci in coding exons code for
-motif_amino_acids_lookup = read_locus_id_to_value_lookup_from_two_column_tsv(
-    args.motif_amino_acids_tsv, "MotifAminoAcids") if args.motif_amino_acids_tsv else {}
+## Parse the amino acid repeats of loci in coding exons
+motif_amino_acids_lookup = read_locus_id_to_column_values_lookup_from_tsv(
+    os.path.expanduser(args.motif_amino_acids_tsv), MOTIF_AMINO_ACIDS_COLUMN_NAMES) if args.motif_amino_acids_tsv else {}
 print(f"Parsed {len(motif_amino_acids_lookup):,d} loci with motif amino acids")
 
 ## Parse the protein structure details of loci in coding exons
@@ -1093,7 +1094,7 @@ for record_i, record in tqdm.tqdm(enumerate(catalog), unit=" records", unit_scal
 
     if record["LocusId"] in motif_amino_acids_lookup:
         counters["rows_with_motif_amino_acids"] += 1
-        record["MotifAminoAcids"] = motif_amino_acids_lookup[record["LocusId"]]
+        record.update(motif_amino_acids_lookup[record["LocusId"]])
 
     if record["LocusId"] in protein_structure_details_lookup:
         counters["rows_with_protein_structure_details"] += 1

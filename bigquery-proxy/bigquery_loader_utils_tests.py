@@ -11,7 +11,7 @@ from bigquery_loader_utils import build_fill_sql, build_staging_rows, \
     get_zhang_2025_column_values, parse_all_samples_distribution_column, parse_allele_histograms_from_tsv, \
     parse_asm305_motif_frequencies_tsv, convert_asm305_allele_size_values, \
     parse_asm305_allele_size_histograms_and_statistics_tsv, parse_hprc256_motif_frequencies_tsv, \
-    parse_pfam_and_mobidblite_tsv, read_locus_id_to_value_lookup_from_two_column_tsv, \
+    read_locus_id_to_column_values_lookup_from_tsv, read_locus_id_to_value_lookup_from_two_column_tsv, \
     read_staging_rows_from_annotated_catalog_field, ASM305_STDEV_COLUMN_NAMES, format_asm305_stdev_rank_values_text, \
     rank_asm305_stdev_values_among_loci_with_the_same_motif
 from global_constants import ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, \
@@ -660,7 +660,7 @@ class ReadStagingRowsFromAnnotatedCatalogFieldTests(unittest.TestCase):
             read_staging_rows_from_annotated_catalog_field(self.catalog_path, "CentromereAndSatelliteRegion")
 
 
-class ParsePfamAndMobiDBLiteTsvTests(unittest.TestCase):
+class ReadLocusIdToColumnValuesLookupFromTsvTests(unittest.TestCase):
 
     HEADER = "\t".join(["LocusId"] + PFAM_AND_MOBIDBLITE_COLUMN_NAMES)
 
@@ -683,7 +683,7 @@ class ParsePfamAndMobiDBLiteTsvTests(unittest.TestCase):
             f"4-100-109-CAG\tPF1 Dom [Domain] (aa 1-2)\t\tENSP1 (MANE Select)\t{pfam_details}\t",
             "4-200-209-CAG\t\t\tENSP2 (longest isoform)\t\t",
         ])
-        self.assertEqual(parse_pfam_and_mobidblite_tsv(path), {
+        self.assertEqual(read_locus_id_to_column_values_lookup_from_tsv(path, PFAM_AND_MOBIDBLITE_COLUMN_NAMES), {
             "4-100-109-CAG": {"PfamDomains": "PF1 Dom [Domain] (aa 1-2)", "MobiDBLiteDisorderedRegions": None,
                               "PfamAndMobiDBLiteProteinId": "ENSP1 (MANE Select)", "PfamDomainDetails": pfam_details,
                               "MobiDBLiteDisorderedRegionDetails": None},
@@ -692,16 +692,21 @@ class ParsePfamAndMobiDBLiteTsvTests(unittest.TestCase):
                               "MobiDBLiteDisorderedRegionDetails": None},
         })
 
+    def test_values_of_float_columns_are_floats(self):
+        path = self.write_tsv(["LocusId\tMotifAminoAcids\tAminoAcidPurity", "4-100-109-CAG\tGln\t0.75"])
+        self.assertEqual(read_locus_id_to_column_values_lookup_from_tsv(path, ["MotifAminoAcids", "AminoAcidPurity"]), {
+            "4-100-109-CAG": {"MotifAminoAcids": "Gln", "AminoAcidPurity": 0.75}})
+
     def test_exits_on_a_duplicate_locus_id(self):
         path = self.write_tsv([self.HEADER, "4-100-109-CAG\t\t\tENSP1 (MANE Select)\t\t",
                                "4-100-109-CAG\t\t\tENSP1 (MANE Select)\t\t"])
         with self.assertRaises(SystemExit):
-            parse_pfam_and_mobidblite_tsv(path)
+            read_locus_id_to_column_values_lookup_from_tsv(path, PFAM_AND_MOBIDBLITE_COLUMN_NAMES)
 
     def test_exits_on_a_wrong_header(self):
         path = self.write_tsv(["LocusId\tPfamDomains", "4-100-109-CAG\t"])
         with self.assertRaises(SystemExit):
-            parse_pfam_and_mobidblite_tsv(path)
+            read_locus_id_to_column_values_lookup_from_tsv(path, PFAM_AND_MOBIDBLITE_COLUMN_NAMES)
 
 
 class ReadLocusIdToValueLookupFromTwoColumnTsvTests(unittest.TestCase):

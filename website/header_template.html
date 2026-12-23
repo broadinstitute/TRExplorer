@@ -1479,6 +1479,10 @@ gtag('config', 'G-6R8FPBQRFH');
         ? `<span style="color: ${NUMERIC_ZERO_COLOR};">${formatted}</span>`
         : `${formatted}`
 
+    // The table stores purity as a fraction from 0 to 1, and the website shows it as a percentage
+    const formatPurityHtml = (purity) => typeof purity !== 'number' || isNaN(purity)
+        ? '' : grayIfZero(purity, formatFractionAsPercentage(purity))
+
     const SUMMARY_STATS_COLUMNS = [
         { suffix: 'MinAllele', header: 'Min', format: formatIntOrDecimal, highlight: true },
         { suffix: 'Median', header: 'Median', format: formatIntOrDecimal, highlight: true },
@@ -3401,14 +3405,7 @@ gtag('config', 'G-6R8FPBQRFH');
         ReferenceRepeatPurity: {
             displayName: 'Purity',
             helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['ReferenceRepeatPurity'],
-            // The table stores purity as a fraction from 0 to 1, and the website shows it as a percentage
-            getValue: (row) => {
-                const value = row['ReferenceRepeatPurity']
-                if (typeof value !== 'number' || isNaN(value)) {
-                    return ''
-                }
-                return grayIfZero(value, formatFractionAsPercentage(value))
-            },
+            getValue: (row) => formatPurityHtml(row['ReferenceRepeatPurity']),
             getSortColumns: () => ['ReferenceRepeatPurity'],
             getRequiredColumns: () => ['ReferenceRepeatPurity']
         },
@@ -3720,11 +3717,25 @@ gtag('config', 'G-6R8FPBQRFH');
         Vollger2022_SegDupMaxSequenceIdentity: buildSegDupMaxSequenceIdentityColumn(
             'Vollger2022_SegDupMaxSequenceIdentity', 'Vollger 2022 SegDups'),
         MotifAminoAcids: {
-            displayName: 'Motif Amino Acids',
+            displayName: 'Motif AA',
             helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['MotifAminoAcids'],
-            getValue: (row) => row['MotifAminoAcids'] || '',
+            // Long motifs have values of up to about 430 characters, so the full value is in a popup
+            getValue: (row, truncateAt=40) => {
+                const value = row['MotifAminoAcids'] || ''
+                const [aminoAcids, minorIsoformNote = ''] = value.split(/(?= \(minor isoform\)$)/)
+                if (aminoAcids.length <= truncateAt) return value
+                return `<span class="show-popup action-link" style="white-space: nowrap" data-html="<div style='width: min(520px, calc(50vw - 100px)); max-height: calc(50vh - 60px); overflow: auto'>${value}</div>">` +
+                    `${aminoAcids.substring(0, truncateAt)}...${minorIsoformNote}</span>`
+            },
             getSortColumns: () => ['MotifAminoAcids'],
             getRequiredColumns: () => ['MotifAminoAcids'],
+        },
+        AminoAcidPurity: {
+            displayName: 'AA Purity',
+            helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['AminoAcidPurity'],
+            getValue: (row) => formatPurityHtml(row['AminoAcidPurity']),
+            getSortColumns: () => ['AminoAcidPurity'],
+            getRequiredColumns: () => ['AminoAcidPurity'],
         },
         PfamDomains: {
             displayName: 'Pfam Domains',

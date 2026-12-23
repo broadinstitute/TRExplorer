@@ -388,7 +388,7 @@ def write_locus_columns_tsv(rows, output_path):
     """Writes the rows of build_locus_column_values to a gzipped TSV with OUTPUT_COLUMNS as its header.
 
     Values are written as they are, without CSV quoting, so that the JSON columns stay valid JSON for the plain
-    tab-splitting reader (bigquery-proxy/bigquery_loader_utils.parse_pfam_and_mobidblite_tsv).
+    tab-splitting reader (bigquery-proxy/bigquery_loader_utils.read_locus_id_to_column_values_lookup_from_tsv).
 
     Raises:
         ValueError: if a value contains a tab or a newline

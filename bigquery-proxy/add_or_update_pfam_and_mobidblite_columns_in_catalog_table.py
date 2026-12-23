@@ -9,7 +9,7 @@ the same TSV (--pfam-and-mobidblite-tsv). This script fills them in the live tab
 
   1. adds any of the columns the table does not have yet
   2. loads the TSV's rows into a temporary staging table, with the same values load_bigquery_main_table.py writes
-     (bigquery_loader_utils.parse_pfam_and_mobidblite_tsv)
+     (bigquery_loader_utils.read_locus_id_to_column_values_lookup_from_tsv)
   3. in one MERGE statement, copies the staging table's values into the rows with the same LocusId and sets the
      columns to NULL in every other row that has a value; being one statement, it either applies fully or leaves the
      table unchanged
@@ -30,7 +30,8 @@ Usage:
 
 import argparse
 
-from bigquery_loader_utils import add_or_update_catalog_table_columns_from_staging_rows, parse_pfam_and_mobidblite_tsv
+from bigquery_loader_utils import add_or_update_catalog_table_columns_from_staging_rows, \
+    read_locus_id_to_column_values_lookup_from_tsv
 from global_constants import PFAM_AND_MOBIDBLITE_COLUMN_NAMES
 
 DEFAULT_PFAM_AND_MOBIDBLITE_TSV = "../data-prep/protein_domains/TRExplorer_v2.1_Pfam_and_MobiDBLite_columns.tsv.gz"
@@ -49,7 +50,8 @@ def main():
     args = parser.parse_args()
 
     rows = [{"LocusId": locus_id, **values}
-            for locus_id, values in parse_pfam_and_mobidblite_tsv(args.pfam_and_mobidblite_tsv).items()]
+            for locus_id, values in read_locus_id_to_column_values_lookup_from_tsv(
+                args.pfam_and_mobidblite_tsv, PFAM_AND_MOBIDBLITE_COLUMN_NAMES).items()]
     print(f"Read {len(rows):,} loci from {args.pfam_and_mobidblite_tsv}")
     add_or_update_catalog_table_columns_from_staging_rows(
         rows, args.table_id, args.check_only, PFAM_AND_MOBIDBLITE_COLUMN_NAMES, "pfam_and_mobidblite_staging")

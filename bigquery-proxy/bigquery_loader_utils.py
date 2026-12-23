@@ -21,8 +21,7 @@ import tqdm
 
 from longest_pure_segment_utils import compute_longest_pure_segment_repeat_count
 from global_constants import ASM305_ALLELE_SIZE_COLUMN_NAMES, ASM305_MOTIF_FREQUENCIES_COLUMN_NAMES, \
-    ASM305_STDEV_RANK_COLUMN_NAMES, HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS, \
-    PFAM_AND_MOBIDBLITE_COLUMN_NAMES
+    ASM305_STDEV_RANK_COLUMN_NAMES, HPRC256_MOTIF_FREQUENCIES_COLUMN_NAMES, MAIN_BIGQUERY_TABLE_COLUMNS
 from stdev_rank_by_motif import rank_stdev_among_loci_with_the_same_motif
 
 PROJECT_ID = "cmg-analysis"
@@ -547,32 +546,35 @@ def get_garg_2019_and_2020_column_values(garg_lookup_entry):
     }
 
 
-def parse_pfam_and_mobidblite_tsv(tsv_path):
-    """Reads the per-locus Pfam and MobiDB-lite TSV written by
-    ../data-prep/protein_domains/build_pfam_and_mobidblite_annotations_for_catalog_loci.py.
+def read_locus_id_to_column_values_lookup_from_tsv(tsv_path, column_names):
+    """Reads a per-locus TSV with LocusId and several catalog table columns, such as the Pfam and MobiDB-lite columns and
+    the motif amino acids columns written by the scripts in ../data-prep/protein_domains.
 
-    Both load_bigquery_main_table.py and add_or_update_pfam_and_mobidblite_columns_in_catalog_table.py use this, so a
-    table filled either way holds the same values.
+    load_bigquery_main_table.py and add_or_update_pfam_and_mobidblite_columns_in_catalog_table.py use this.
 
     Args:
-        tsv_path (str): the TSV, which can be gzipped. Its columns are LocusId and PFAM_AND_MOBIDBLITE_COLUMN_NAMES.
+        tsv_path (str): the TSV, which can be gzipped. Its columns are LocusId and column_names, in that order.
+        column_names (list): the names of the catalog table columns
 
     Returns:
-        dict: LocusId -> {column name: value}, with None for an empty value
+        dict: LocusId -> {column name: value}, with a float for a FLOAT column and None for an empty value
 
     Raises:
-        SystemExit: if the header isn't LocusId followed by PFAM_AND_MOBIDBLITE_COLUMN_NAMES, or a LocusId repeats
+        SystemExit: if the header isn't LocusId followed by column_names, or a LocusId repeats
     """
+    float_columns = {column["name"] for column in MAIN_BIGQUERY_TABLE_COLUMNS if column["type"] == "FLOAT"}
     lookup = {}
     with (gzip.open if tsv_path.endswith("gz") else open)(tsv_path, "rt") as f:
         header = f.readline().rstrip("\n").split("\t")
-        if header != ["LocusId"] + PFAM_AND_MOBIDBLITE_COLUMN_NAMES:
+        if header != ["LocusId"] + column_names:
             raise SystemExit(f"Unexpected header in {tsv_path}: {header}")
         for line in f:
             locus_id, *values = line.rstrip("\n").split("\t")
             if locus_id in lookup:
                 raise SystemExit(f"{tsv_path} has more than one row for {locus_id}")
-            lookup[locus_id] = {column: value or None for column, value in zip(PFAM_AND_MOBIDBLITE_COLUMN_NAMES, values)}
+            lookup[locus_id] = {
+                column: (float(value) if column in float_columns else value) if value else None
+                for column, value in zip(column_names, values)}
     return lookup
 
 
