@@ -3719,6 +3719,13 @@ gtag('config', 'G-6R8FPBQRFH');
         UCSC_SegDupMaxSequenceIdentity: buildSegDupMaxSequenceIdentityColumn('UCSC_SegDupMaxSequenceIdentity', 'UCSC SegDups'),
         Vollger2022_SegDupMaxSequenceIdentity: buildSegDupMaxSequenceIdentityColumn(
             'Vollger2022_SegDupMaxSequenceIdentity', 'Vollger 2022 SegDups'),
+        MotifAminoAcids: {
+            displayName: 'Motif Amino Acids',
+            helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['MotifAminoAcids'],
+            getValue: (row) => row['MotifAminoAcids'] || '',
+            getSortColumns: () => ['MotifAminoAcids'],
+            getRequiredColumns: () => ['MotifAminoAcids'],
+        },
         PfamDomains: {
             displayName: 'Pfam Domains',
             defaultSortDirection: 'DESC',

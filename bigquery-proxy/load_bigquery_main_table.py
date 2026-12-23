@@ -136,6 +136,11 @@ parser.add_argument("--pfam-and-mobidblite-tsv",
                     help="Per-locus TSV with the Pfam and MobiDB-lite columns from "
                          "../data-prep/protein_domains/build_pfam_and_mobidblite_annotations_for_catalog_loci.py. An "
                          "empty argument leaves the columns empty.")
+parser.add_argument("--motif-amino-acids-tsv",
+                    default="../data-prep/protein_domains/TRExplorer_v2.1_MotifAminoAcids_column.tsv.gz",
+                    help="Per-locus TSV (LocusId, MotifAminoAcids) from "
+                         "../data-prep/protein_domains/build_motif_amino_acids_for_catalog_loci.py. An empty argument "
+                         "leaves the column empty.")
 parser.add_argument("--protein-structure-details-tsv",
                     default="../data-prep/protein_domains/TRExplorer_v2.1_ProteinStructureDetails_column.tsv.gz",
                     help="Per-locus TSV (LocusId, ProteinStructureDetails) from "
@@ -658,6 +663,11 @@ pfam_and_mobidblite_lookup = parse_pfam_and_mobidblite_tsv(
     os.path.expanduser(args.pfam_and_mobidblite_tsv)) if args.pfam_and_mobidblite_tsv else {}
 print(f"Parsed {len(pfam_and_mobidblite_lookup):,d} loci with a Pfam and MobiDB-lite protein")
 
+## Parse the amino acids that the motifs of loci in coding exons code for
+motif_amino_acids_lookup = read_locus_id_to_value_lookup_from_two_column_tsv(
+    args.motif_amino_acids_tsv, "MotifAminoAcids") if args.motif_amino_acids_tsv else {}
+print(f"Parsed {len(motif_amino_acids_lookup):,d} loci with motif amino acids")
+
 ## Parse the protein structure details of loci in coding exons
 protein_structure_details_lookup = read_locus_id_to_value_lookup_from_two_column_tsv(
     args.protein_structure_details_tsv, "ProteinStructureDetails") if args.protein_structure_details_tsv else {}
@@ -1080,6 +1090,10 @@ for record_i, record in tqdm.tqdm(enumerate(catalog), unit=" records", unit_scal
     if record["LocusId"] in pfam_and_mobidblite_lookup:
         counters["rows_with_pfam_and_mobidblite_protein"] += 1
         record.update(pfam_and_mobidblite_lookup[record["LocusId"]])
+
+    if record["LocusId"] in motif_amino_acids_lookup:
+        counters["rows_with_motif_amino_acids"] += 1
+        record["MotifAminoAcids"] = motif_amino_acids_lookup[record["LocusId"]]
 
     if record["LocusId"] in protein_structure_details_lookup:
         counters["rows_with_protein_structure_details"] += 1

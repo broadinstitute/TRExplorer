@@ -977,6 +977,26 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "group": GROUP_GENE_ANNOTATIONS,
     },
 
+    # Filled by add_or_update_motif_amino_acids_column_in_catalog_table.py from the TSV written by
+    # ../data-prep/protein_domains/build_motif_amino_acids_for_catalog_loci.py
+    {
+        "type": "STRING",
+        "name": "MotifAminoAcids",
+        "description": (
+            "The amino acids that one copy of the motif codes for, for TR loci in protein coding exons whose motif size "
+            "is a multiple of 3bp. For example: Gln for the CAG repeat in HTT, or Pro-His-Gly x 3-Trp-Gly-Gln for the "
+            "24bp repeat in PRNP. Consecutive copies are collapsed, so Gln x 3 means Gln-Gln-Gln, and (Gln-Ala) x 2 "
+            "means Gln-Ala-Gln-Ala. The order starts at the first codon that starts within the locus. Ter is a stop "
+            "codon. Interruptions of the repeat in the reference genome are not taken into account. The reading frame "
+            "is from the gene's MANE Select, MANE Plus Clinical, or Ensembl canonical transcript in GENCODE v50. If "
+            "the locus isn't coding in any of these, it's from the longest isoform where it is, and the value ends "
+            "with (minor isoform)."),
+        "displayName": "Motif Amino Acids",
+        "allowCustomFilter": True,
+        "allowExport": True,
+        "group": GROUP_GENE_ANNOTATIONS,
+    },
+
     # Gene annotations - Pfam and MobiDB-lite, filled by add_or_update_pfam_and_mobidblite_columns_in_catalog_table.py
     # from the TSV written by ../data-prep/protein_domains/build_pfam_and_mobidblite_annotations_for_catalog_loci.py
     {
@@ -2136,6 +2156,11 @@ ZHANG_2025_COLUMN_NAMES = [c["name"] for c in MAIN_BIGQUERY_TABLE_COLUMNS if c["
 PFAM_AND_MOBIDBLITE_COLUMN_NAMES = [
     "PfamDomains", "MobiDBLiteDisorderedRegions", "PfamAndMobiDBLiteProteinId", "PfamDomainDetails",
     "MobiDBLiteDisorderedRegionDetails"]
+
+# The column of the TSV written by ../data-prep/protein_domains/build_motif_amino_acids_for_catalog_loci.py, which
+# load_bigquery_main_table.py loads (--motif-amino-acids-tsv) and
+# add_or_update_motif_amino_acids_column_in_catalog_table.py fills in an existing table
+MOTIF_AMINO_ACIDS_COLUMN_NAMES = ["MotifAminoAcids"]
 
 # The column of the TSV written by
 # ../data-prep/protein_domains/build_protein_structure_details_for_catalog_loci.py, which

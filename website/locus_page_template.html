@@ -322,6 +322,7 @@
         "Garg2020_NumIndividualsWithDMR",
         "Garg2020_DMRDetails",
 
+        "MotifAminoAcids",
         "PfamDomainDetails",
         "MobiDBLiteDisorderedRegionDetails",
         "PfamAndMobiDBLiteProteinId",
@@ -660,6 +661,8 @@
             ['Gencode Gene', 'GencodeGeneName'], ['Gencode Region', 'GencodeGeneRegion'], ['Gencode Gene Id', 'GencodeGeneId'],
             ['MANE Gene', 'ManeGeneName'], ['MANE Region', 'ManeGeneRegion'], ['MANE Gene Id', 'ManeGeneId'],
             ['MANE Transcript Id', 'ManeTranscriptId'],
+            // Only loci in coding exons whose motif size is a multiple of 3bp have this row
+            ...(row['MotifAminoAcids'] ? [['Motif Amino Acids', 'MotifAminoAcids']] : []),
             // Only loci in coding exons have a Pfam/MobiDB-lite protein, and so these rows
             ...(row['PfamAndMobiDBLiteProteinId'] ? [
                 ['Pfam Domains', 'PfamDomains', noProteinFeatureHtml],
