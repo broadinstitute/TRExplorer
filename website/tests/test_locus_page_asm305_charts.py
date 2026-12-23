@@ -602,6 +602,22 @@ def open_search_page(browser, base_url):
         context.close()
 
 
+@pytest.mark.parametrize("direction, stdev_direction", [("ASC", "DESC"), ("DESC", "ASC")])
+def test_sorting_by_a_sigma_column_sorts_by_rank_tier_then_by_sigma(open_search_page, direction, stdev_direction):
+    """Sorting by σAsm305:LPS sorts by the rank tier shown in the cells and then by σ. Loci whose σ is 0 have a NULL
+    tier, so they come last in both directions."""
+    page, state = open_search_page(
+        f"showRs=1&showColumns={SHOWN_COLUMNS_OF_THE_FILTER_LINKS}&sc=Asm305_Stdev&sd={direction}")
+    page.locator("#results-table tbody tr").first.wait_for(timeout=30000)
+    assert state["querySql"][-1].split(" ORDER BY ")[1] == (
+        "CASE WHEN Asm305_Stdev IS NULL OR Asm305_Stdev = 0 THEN NULL "
+        "WHEN Asm305_Stdev < 0.2 OR Asm305_StdevRankTotalNumberByMotif <= 1 THEN 4 "
+        "WHEN Asm305_StdevRankPercentile >= 0.999 THEN 0 WHEN Asm305_StdevRankPercentile >= 0.99 THEN 1 "
+        "WHEN Asm305_StdevRankPercentile >= 0.95 THEN 2 WHEN Asm305_StdevRankPercentile >= 0.9 THEN 3 "
+        f"ELSE 4 END {direction} NULLS LAST, Asm305_Stdev {stdev_direction} NULLS LAST, id ASC")
+    assert state["pageErrors"] == []
+
+
 def test_the_sigma_asm305_search_columns_show_rank_coloring_and_ask_for_their_ranks(open_search_page):
     """The σAsm305:LPS and σAsm305:Length search columns show each standard deviation with its rank tier, colored like
     the other σ columns, and the search asks for their rank columns. They're in the column chooser and the polymorphism

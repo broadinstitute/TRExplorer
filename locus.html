@@ -7869,6 +7869,15 @@ gtag('config', 'G-6R8FPBQRFH');
             ? undefined
             : STDEV_RANK_PERCENTILE_TIERS.find(tier => rankPercentile >= tier.minPercentile)
 
+    // The SQL expression for the index of a locus's tier in STDEV_RANK_PERCENTILE_TIERS, or the number of tiers for a
+    // locus whose cell shows no tier (including the only locus with its motif), or NULL if the stdev is 0 or missing
+    const buildStdevRankPercentileTierSql = (columnName) =>
+        `CASE WHEN ${columnName} IS NULL OR ${columnName} = 0 THEN NULL ` +
+        `WHEN ${columnName} < ${MIN_STDEV_TO_SHOW_RANK_PERCENTILE_TIER} OR ${columnName}RankTotalNumberByMotif <= 1 ` +
+        `THEN ${STDEV_RANK_PERCENTILE_TIERS.length} ` +
+        STDEV_RANK_PERCENTILE_TIERS.map((tier, i) => `WHEN ${columnName}RankPercentile >= ${tier.minPercentile} THEN ${i} `).join('') +
+        `ELSE ${STDEV_RANK_PERCENTILE_TIERS.length} END`
+
     // A stdev rank percentile with two decimals, where 1.00 only ever means the highest stdev among loci with the motif:
     // a lower percentile that would round up to 1.00 is shown as <1.00
     const formatStdevRankPercentile = (rankPercentile) => {
@@ -7935,14 +7944,11 @@ gtag('config', 'G-6R8FPBQRFH');
                     return ''
                 }
             },
-            // Sort by the within-motif rank (rank 1 = most polymorphic for that motif), ASC so the
-            // most polymorphic loci surface first and σ=0 / not-genotyped loci sink to the bottom.
-            // Every motif has a rank-1 locus, so rank ties are common across motifs; break them first by
-            // the number of same-motif loci, then by the σ value. "INVERSE" = opposite of the header
-            // direction, so the default ASC view resolves to DESC (largest motif groups first, then
-            // highest σ) and the whole list reverses cleanly when the sort direction is toggled.
+            // Sort by the rank tier shown in the cell (top 0.1% first), then by σ. "INVERSE" = opposite of the header
+            // direction, so the default ASC view shows the highest σ first within each tier. The tier of σ=0 and
+            // not-genotyped loci is NULL, which puts them after all other loci in both directions.
             defaultSortDirection: 'ASC',
-            getSortColumns: () => [`${columnName}RankByMotif`, `${columnName}RankTotalNumberByMotif INVERSE`, `${columnName} INVERSE`],
+            getSortColumns: () => [buildStdevRankPercentileTierSql(columnName), `${columnName} INVERSE`],
             getRequiredColumns: () => [columnName, `${columnName}RankByMotif`, `${columnName}RankTotalNumberByMotif`, `${columnName}RankPercentile`]
         }
     }
