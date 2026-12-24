@@ -11,7 +11,7 @@ from test_advanced_search import capture_sql_of_searches, open_index_page_with_c
 from test_locus_page_asm305_allele_sequences import OTHER_RECORDED_LOCUS_ID, open_locus_page
 
 
-def test_the_columns_show_their_values_and_are_in_the_columns_dialog_and_filters_but_not_shown_by_default(page, base_url):
+def test_the_columns_show_their_values_and_are_in_the_columns_dialog_and_filters_and_only_motif_aa_is_shown_by_default(page, base_url):
     capture_sql_of_searches(page)
     open_index_page_with_custom_filters(page, base_url)
     assert page.evaluate("""() => ({
@@ -26,7 +26,8 @@ def test_the_columns_show_their_values_and_are_in_the_columns_dialog_and_filters
             inDialog: RESULTS_TABLE_COLUMN_SELECTION_CHECKBOXES_BY_DIALOG_COLUMN.flat().includes(column),
             inCustomFilters: CUSTOM_FILTER_COLUMNS.some(f => f.name === column),
             shownByDefault: DEFAULT_GLOBAL_PAGE_STATE.showColumns.split(',').includes(column),
-        })""", column) == {"hasHelpText": True, "inDialog": True, "inCustomFilters": True, "shownByDefault": False}
+        })""", column) == {"hasHelpText": True, "inDialog": True, "inCustomFilters": True,
+                         "shownByDefault": column == "MotifAminoAcids"}
 
 
 def test_long_values_are_truncated_and_open_a_popup_with_the_full_value(page, base_url):

@@ -207,6 +207,21 @@
     #results-table {
         margin-top: 1em;
         position: relative;  /* Add this to establish a positioning context */
+        display: flex;
+    }
+
+    #results-table > * {
+        flex: 1 0 100%;
+    }
+
+    /* Leaves the same margin to the right of the table as to its left, also when the table is wider than the window and
+       the page scrolls sideways. The margin to the left is 1/16 of the grid's width, and the table's container is 14/16
+       of it minus 28px of padding. The negative margin keeps this space from making a narrow table narrower. */
+    #results-table::after {
+        content: "";
+        flex: none;
+        width: calc((100% + 28px) / 14);
+        margin-right: calc((100% + 28px) / -14);
     }
 
     #results-table.loading {

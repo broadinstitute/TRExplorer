@@ -339,3 +339,24 @@ def test_exporting_more_selected_loci_than_fit_in_a_query_shows_an_error(search_
     page.wait_for_selector("#export-progress-banner.negative")
     assert "Too many loci are selected to export at once" in page.inner_text("#export-progress-status")
     assert export_requests == []
+
+
+@pytest.mark.parametrize("window_width", [700, 3000])
+def test_the_margins_to_the_left_and_right_of_the_table_are_the_same_size(search_page, window_width):
+    """Also when the table is wider than the window, so that the page scrolls sideways."""
+    page, _ = search_page
+    page.set_viewport_size({"width": window_width, "height": 1000})
+    page.locator("#results-table tbody td").first.evaluate("cell => { cell.style.minWidth = '1500px' }")
+    margins = page.evaluate("""() => {
+        const table = document.querySelector('#results-table table').getBoundingClientRect()
+        const container = document.querySelector('#results-table').getBoundingClientRect()
+        return {
+            left: table.left + window.scrollX,
+            right: document.documentElement.scrollWidth - table.right - window.scrollX,
+            isWiderThanWindow: table.width > window.innerWidth,
+            isWiderThanItsContainer: table.width > container.width + 1,
+        }
+    }""")
+    assert margins["isWiderThanWindow"] == margins["isWiderThanItsContainer"] == (window_width == 700)
+    # The page is 14px wider than the window when the table isn't, because of the negative margins of Semantic UI's grid
+    assert margins["right"] == pytest.approx(margins["left"] + (0 if window_width == 700 else 14), abs=1)
