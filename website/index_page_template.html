@@ -1041,7 +1041,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
             : `Export ${numSelected.toLocaleString()} selected row${numSelected === 1 ? '' : 's'} to:`)
         $('.export-help-icon').attr('data-html', numSelected === 0
             ? `Export all ${window.searchResults.total_results.toLocaleString()} search results to a file in the selected format. To export only some of them, first select them by clicking on their rows in the table. Shift-click selects a range of rows.`
-            : 'Export only the selected loci to a file in the selected format, including any that were selected on other pages or in previous searches.')
+            : 'Export only the selected loci to a file in the selected format, including loci that were selected on other pages or in previous searches.')
         $('.clear-selection-link').toggle(numSelected > 0)
     }
 
