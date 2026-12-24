@@ -309,6 +309,7 @@ gtag('config', 'G-6R8FPBQRFH');
     .results-table-header-help-text {
         max-height: calc(50vh - 45px);
         overflow-y: auto;
+        overflow-wrap: anywhere;  /* so that a long column name or list of codes doesn't make the popup wider */
     }
 
     #results-table table.ui.table tr:nth-child(even) {

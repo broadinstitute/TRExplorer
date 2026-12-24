@@ -680,23 +680,27 @@ def test_the_heading_icons_popups_are_next_to_their_icons_when_the_page_is_wider
 
 def test_a_heading_icons_popup_fits_in_the_window_when_its_help_text_is_longer_than_the_window(open_search_page):
     """The help text of the ENCODE tissues column, which lists all tissue categories, scrolls inside its popup, so that
-    all of it can be read."""
+    all of it can be read, also in a narrow window, where its long list of tissue codes is broken into several lines."""
     page, state = open_search_page("showRs=1&showColumns=encodeTotalRnaExpressedTissueCategories")
     page.locator("#results-table tbody tr").first.wait_for(timeout=30000)
-    page.set_viewport_size({"width": 1280, "height": 720})
-    page.locator("#results-table th .results-table-header-help-icon").hover()
     popup = page.locator(".ui.popup.visible")
-    popup.wait_for()
-    page.wait_for_timeout(300)
-    popup_box = popup.bounding_box()
-    assert popup_box["y"] >= 0 and popup_box["y"] + popup_box["height"] <= 720
-    assert popup.locator(".results-table-header-help-text").evaluate("element => element.scrollHeight") > 720
-    popup.hover()
-    page.mouse.wheel(0, 2000)
-    page.wait_for_function("""() => {
-        const element = document.querySelector('.ui.popup.visible .results-table-header-help-text')
-        return element.scrollTop + element.clientHeight >= element.scrollHeight - 1
-    }""")
+    for window_width, window_height in [(1280, 720), (400, 700)]:
+        page.set_viewport_size({"width": window_width, "height": window_height})
+        page.locator("#results-table th .results-table-header-help-icon").hover()
+        popup.wait_for()
+        page.wait_for_timeout(300)
+        popup_box = popup.bounding_box()
+        assert popup_box["x"] >= 0 and popup_box["x"] + popup_box["width"] <= window_width
+        assert popup_box["y"] >= 0 and popup_box["y"] + popup_box["height"] <= window_height
+        assert popup.locator(".results-table-header-help-text").evaluate("element => element.scrollHeight") > window_height
+        popup.hover()
+        page.mouse.wheel(0, 3000)
+        page.wait_for_function("""() => {
+            const element = document.querySelector('.ui.popup.visible .results-table-header-help-text')
+            return element.scrollTop + element.clientHeight >= element.scrollHeight - 1
+        }""")
+        page.mouse.move(5, 5)
+        popup.wait_for(state="hidden")
     assert state["pageErrors"] == []
 
 
