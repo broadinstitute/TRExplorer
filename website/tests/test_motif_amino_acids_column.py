@@ -15,7 +15,7 @@ def test_the_columns_show_their_values_and_are_in_the_columns_dialog_and_filters
     capture_sql_of_searches(page)
     open_index_page_with_custom_filters(page, base_url)
     assert page.evaluate("""() => ({
-        value: TABLE_COLUMNS.MotifAminoAcids.getValue({MotifAminoAcids: '(Gln-Ala) x 2'}),
+        value: $(TABLE_COLUMNS.MotifAminoAcids.getValue({MotifAminoAcids: '(Gln-Ala) x 2'})).text(),
         emptyValue: TABLE_COLUMNS.MotifAminoAcids.getValue({MotifAminoAcids: null}),
         purity: TABLE_COLUMNS.AminoAcidPurity.getValue({AminoAcidPurity: 0.931}),
         emptyPurity: TABLE_COLUMNS.AminoAcidPurity.getValue({AminoAcidPurity: null}),
@@ -51,6 +51,25 @@ def test_long_values_are_truncated_and_open_a_popup_with_the_full_value(page, ba
     popup = page.locator(".ui.popup.visible")
     popup.wait_for(timeout=5000)
     assert popup.inner_text().strip() == value
+
+
+@pytest.mark.parametrize("value,expected_popup_text", [
+    ("Gln", "glutamine"),
+    ("Gln-Ala", "glutamine-alanine"),
+    ("Glu x 3", "glutamic acid x 3"),
+    ("(Gln-Ala) x 2 (minor isoform)", "(glutamine-alanine) x 2 (minor isoform)"),
+])
+def test_values_that_are_not_truncated_open_a_popup_with_the_amino_acid_names(open_locus_page, value, expected_popup_text):
+    page, _ = open_locus_page(
+        f"locus.html#locusId={OTHER_RECORDED_LOCUS_ID}",
+        change_catalog_row=lambda row: row.update({"MotifAminoAcids": value, "AminoAcidPurity": 1}))
+    link = page.locator("#locus-page-row1-box1 tr").filter(has_text="Motif AA:").locator(".show-popup")
+    link.wait_for(timeout=30000)
+    assert link.inner_text() == value
+    link.click()
+    popup = page.locator(".ui.popup.visible")
+    popup.wait_for(timeout=5000)
+    assert popup.inner_text().strip() == expected_popup_text
 
 
 @pytest.mark.parametrize("scroll_y", [0, 100, 150])

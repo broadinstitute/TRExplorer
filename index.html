@@ -7382,6 +7382,13 @@ gtag('config', 'G-6R8FPBQRFH');
         getRequiredColumns: () => [columnName],
     })
 
+    const AMINO_ACID_NAMES = {
+        Ala: 'alanine', Arg: 'arginine', Asn: 'asparagine', Asp: 'aspartic acid', Cys: 'cysteine',
+        Gln: 'glutamine', Glu: 'glutamic acid', Gly: 'glycine', His: 'histidine', Ile: 'isoleucine',
+        Leu: 'leucine', Lys: 'lysine', Met: 'methionine', Phe: 'phenylalanine', Pro: 'proline',
+        Ser: 'serine', Thr: 'threonine', Trp: 'tryptophan', Tyr: 'tyrosine', Val: 'valine',
+    }
+
     let TABLE_COLUMNS = {
         LocusId: {
             displayName: 'LocusId',
@@ -7841,13 +7848,16 @@ gtag('config', 'G-6R8FPBQRFH');
         MotifAminoAcids: {
             displayName: 'Motif AA',
             helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['MotifAminoAcids'],
-            // Long motifs have values of up to about 430 characters, so the full value is in a popup
+            // The popup has the amino acids' full names or, when the value is too long to show (up to about 430
+            // characters), the full value
             getValue: (row, truncateAt=20) => {
                 const value = row['MotifAminoAcids'] || ''
+                if (!value) return ''
                 const [aminoAcids, minorIsoformNote = ''] = value.split(/(?= \(minor isoform\)$)/)
-                if (aminoAcids.length <= truncateAt) return value
-                return `<span class="show-popup action-link" style="white-space: nowrap" data-html="<div style='width: max-content; max-width: min(520px, calc(50vw - 100px)); max-height: calc(50vh - 60px); overflow: auto'>${value}</div>">` +
-                    `${aminoAcids.substring(0, truncateAt)}...${minorIsoformNote}</span>`
+                const isTruncated = aminoAcids.length > truncateAt
+                const popupText = isTruncated ? value : value.replace(/[A-Z][a-z]{2}/g, code => AMINO_ACID_NAMES[code] ?? code)
+                return `<span class="show-popup action-link" style="white-space: nowrap" data-html="<div style='width: max-content; max-width: min(520px, calc(50vw - 100px)); max-height: calc(50vh - 60px); overflow: auto'>${popupText}</div>">` +
+                    `${isTruncated ? `${aminoAcids.substring(0, truncateAt)}...${minorIsoformNote}` : value}</span>`
             },
             getSortColumns: () => ['MotifAminoAcids'],
             getRequiredColumns: () => ['MotifAminoAcids'],
