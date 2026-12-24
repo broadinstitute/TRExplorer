@@ -983,13 +983,13 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "type": "STRING",
         "name": "MotifAminoAcids",
         "description": (
-            "The amino acid sequence encoded by the motif that spans the longest uninterrupted stretch of repeats "
-            "within the reference amino acid sequence (e.g. Gln for the CAG repeat in HTT). Gln x 3 means "
-            "Gln-Gln-Gln, and (Gln-Ala) x 2 means Gln-Ala-Gln-Ala. In interrupted repeats, it can differ from what "
-            "the catalog motif codes for. The value is empty if the locus has no such repeat, if it isn't in a "
-            "protein coding region, or if the motif size isn't a multiple of 3bp. The reading frame is based on the "
-            "MANE or Ensembl canonical transcript or, if the value ends with “(minor isoform)”, on the longest "
-            "isoform in which the locus sits inside a coding region."),
+            "The amino acid(s) encoded by the repeat motif (eg. Gln at the HTT locus). Gln x 3 means Gln-Gln-Gln, and "
+            "(Gln-Ala) x 2 means Gln-Ala-Gln-Ala.<br />"
+            "The motif that's translated is the one that spans the longest uninterrupted stretch of repeats in the amino "
+            "acid sequence, not necessarily the catalog motif.<br />"
+            "The value is empty outside of protein coding regions, or if the motif size isn't a multiple of 3bp. The "
+            "reading frame is based on the MANE or Ensembl canonical transcript or, if the value ends with “(minor "
+            "isoform)”, on the longest isoform in which the locus sits inside a coding region."),
         "displayName": "Motif AA",
         "allowCustomFilter": True,
         "allowExport": True,

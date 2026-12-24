@@ -86,7 +86,7 @@ def test_the_locus_page_shows_both_columns_and_their_help_opens_after_scrolling(
     rows.filter(has_text="Motif AA:").locator("i.question").click()
     popup = page.locator(".ui.popup.visible")
     popup.wait_for(timeout=5000)
-    assert popup.inner_text().startswith("The amino acid sequence encoded by the motif")
+    assert popup.inner_text().startswith("The amino acid(s) encoded by the repeat motif")
 
 
 def test_the_locus_page_shows_40_characters_and_the_popup_is_as_wide_as_the_text(open_locus_page):
