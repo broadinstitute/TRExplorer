@@ -3720,11 +3720,11 @@ gtag('config', 'G-6R8FPBQRFH');
             displayName: 'Motif AA',
             helpText: RESULTS_TABLE_COLUMN_HELP_TEXTS['MotifAminoAcids'],
             // Long motifs have values of up to about 430 characters, so the full value is in a popup
-            getValue: (row, truncateAt=40) => {
+            getValue: (row, truncateAt=20) => {
                 const value = row['MotifAminoAcids'] || ''
                 const [aminoAcids, minorIsoformNote = ''] = value.split(/(?= \(minor isoform\)$)/)
                 if (aminoAcids.length <= truncateAt) return value
-                return `<span class="show-popup action-link" style="white-space: nowrap" data-html="<div style='width: min(520px, calc(50vw - 100px)); max-height: calc(50vh - 60px); overflow: auto'>${value}</div>">` +
+                return `<span class="show-popup action-link" style="white-space: nowrap" data-html="<div style='width: max-content; max-width: min(520px, calc(50vw - 100px)); max-height: calc(50vh - 60px); overflow: auto'>${value}</div>">` +
                     `${aminoAcids.substring(0, truncateAt)}...${minorIsoformNote}</span>`
             },
             getSortColumns: () => ['MotifAminoAcids'],

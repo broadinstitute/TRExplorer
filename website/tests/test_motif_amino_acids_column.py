@@ -45,7 +45,7 @@ def test_long_values_are_truncated_and_open_a_popup_with_the_full_value(page, ba
         initShowPopupsWithNestedHelpIcons()
     }""", value)
     link = page.locator("#amino-acids > .show-popup")
-    assert link.inner_text() == "Gly-Val-Thr-Ser-Ala-Pro-Asp-Thr-Arg-Pro-... (minor isoform)"
+    assert link.inner_text() == "Gly-Val-Thr-Ser-Ala-... (minor isoform)"
     link.click()
     popup = page.locator(".ui.popup.visible")
     popup.wait_for(timeout=5000)
@@ -66,4 +66,20 @@ def test_the_locus_page_shows_both_columns_and_their_help_opens_after_scrolling(
     rows.filter(has_text="Motif AA:").locator("i.question").click()
     popup = page.locator(".ui.popup.visible")
     popup.wait_for(timeout=5000)
-    assert popup.inner_text().startswith("The amino acid sequence that repeats")
+    assert popup.inner_text().startswith("The amino acid sequence encoded by the motif")
+
+
+def test_the_locus_page_shows_40_characters_and_the_popup_is_as_wide_as_the_text(open_locus_page):
+    value = "Pro-Val-Pro-Pro-Thr-Gly-Asp-Ser-Gly-Ala-Pro"
+    page, _ = open_locus_page(
+        f"locus.html#locusId={OTHER_RECORDED_LOCUS_ID}",
+        change_catalog_row=lambda row: row.update({"MotifAminoAcids": value, "AminoAcidPurity": 1}))
+    link = page.locator("#locus-page-row1-box1 tr").filter(has_text="Motif AA:").locator(".show-popup")
+    link.wait_for(timeout=30000)
+    assert link.inner_text() == value[:40] + "..."
+    link.click()
+    popup = page.locator(".ui.popup.visible")
+    popup.wait_for(timeout=5000)
+    assert popup.inner_text().strip() == value
+    # The popup's 14px of padding on each side, and the 3 characters that the link doesn't show
+    assert popup.bounding_box()["width"] < link.bounding_box()["width"] + 60

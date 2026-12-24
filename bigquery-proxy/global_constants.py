@@ -983,12 +983,13 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "type": "STRING",
         "name": "MotifAminoAcids",
         "description": (
-            "The amino acid sequence that repeats over the longest uninterrupted stretch in the reference protein, "
-            "e.g. Gln for the CAG repeat in HTT. Gln x 3 means Gln-Gln-Gln, and (Gln-Ala) x 2 means Gln-Ala-Gln-Ala."
-            " In interrupted repeats, it can differ from what the motif itself codes for. Empty if the locus has no "
-            "such repeat, if it isn't in a protein coding region, or if the motif size isn't a multiple of 3bp. The "
-            "reading frame is based on the MANE or Ensembl canonical transcript or, if the value ends with "
-            "“(minor isoform)”, on the longest isoform in which the locus sits inside a coding region."),
+            "The amino acid sequence encoded by the motif that spans the longest uninterrupted stretch of repeats "
+            "within the reference amino acid sequence (e.g. Gln for the CAG repeat in HTT). Gln x 3 means "
+            "Gln-Gln-Gln, and (Gln-Ala) x 2 means Gln-Ala-Gln-Ala. In interrupted repeats, it can differ from what "
+            "the catalog motif codes for. The value is empty if the locus has no such repeat, if it isn't in a "
+            "protein coding region, or if the motif size isn't a multiple of 3bp. The reading frame is based on the "
+            "MANE or Ensembl canonical transcript or, if the value ends with “(minor isoform)”, on the longest "
+            "isoform in which the locus sits inside a coding region."),
         "displayName": "Motif AA",
         "allowCustomFilter": True,
         "allowExport": True,
@@ -998,15 +999,14 @@ MAIN_BIGQUERY_TABLE_COLUMNS = [
         "type": "FLOAT",
         "name": "AminoAcidPurity",
         "description": (
-            "The fraction of the TR locus's amino acids in the reference protein that match perfect repeats of the "
-            "Motif AA. For example, Gln-Gln-Gln-Gln has purity = 1.0, while Gln-Gln-Gln-His has purity = "
-            "0.75. Range: 0 to 1."),
+            "The purity of repeats of the amino acid sequence motif specified in the Motif AA column. For example, "
+            "Gln-Gln-Gln-Gln has purity = 1.0, while Gln-Gln-Gln-His has purity = 0.75. Range: 0 to 1."),
         # Shown as a percentage, like ReferenceRepeatPurity
         "displayAsPercentage": True,
         "descriptionOnWebsite": (
-            "The percentage of the TR locus's amino acids in the reference protein that match perfect repeats of the "
-            "Motif AA. For example, Gln-Gln-Gln-Gln has purity = 100%, while Gln-Gln-Gln-His has purity = "
-            "75%.<br /><br /><b>Range:</b> 0% to 100%"),
+            "The purity of repeats of the amino acid sequence motif specified in the Motif AA column. For example, "
+            "Gln-Gln-Gln-Gln has purity = 100%, while Gln-Gln-Gln-His has purity = 75%."
+            "<br /><br /><b>Range:</b> 0% to 100%"),
         "displayName": "AA Purity",
         "allowCustomFilter": True,
         "allowExport": True,

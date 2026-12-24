@@ -625,8 +625,8 @@
         locusPageRow1Box1 += buildLocusInfoRowHtml('Repeat Purity', TABLE_COLUMNS['ReferenceRepeatPurity'].getValue(row), 'ReferenceRepeatPurity')
         // Only loci with an amino acid repeat in a coding exon have these rows
         if (row['MotifAminoAcids']) {
-            locusPageRow1Box1 += ['MotifAminoAcids', 'AminoAcidPurity'].map(columnName => buildLocusInfoRowHtml(
-                TABLE_COLUMNS[columnName].displayName, TABLE_COLUMNS[columnName].getValue(row), columnName)).join('')
+            locusPageRow1Box1 += buildLocusInfoRowHtml('Motif AA', TABLE_COLUMNS['MotifAminoAcids'].getValue(row, 40), 'MotifAminoAcids')
+            locusPageRow1Box1 += buildLocusInfoRowHtml('AA Purity', TABLE_COLUMNS['AminoAcidPurity'].getValue(row), 'AminoAcidPurity')
         }
         locusPageRow1Box1 += buildLocusInfoRowHtml('Other TRs Nearby',
             row['TRsInRegion'] > 1 ? TABLE_COLUMNS['TRsInRegion'].getValue(row) : 'no', 'TRsInRegion')
