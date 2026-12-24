@@ -23,7 +23,7 @@ EXPORT_LABEL = ".top-pagination .export-label"
 CLEAR_SELECTION_LINK = ".top-pagination .clear-selection-link"
 
 LIGHT_BLUE = "rgb(201, 226, 255)"
-PURPLE = "rgb(210, 200, 250)"
+NAVY_TINT = "rgb(169, 184, 214)"
 
 
 def build_locus_id(chrom, i):
@@ -122,9 +122,9 @@ def test_clicking_a_row_selects_it_and_clicking_it_again_unselects_it(search_pag
     assert get_selected_rows(page) == [2, DISEASE_ASSOCIATED_ROW, 6]
     assert page.inner_text(EXPORT_LABEL) == "Export 3 selected rows to:"
 
-    # Selected rows are light blue, except for a disease-associated one, which is purple
+    # Selected rows are light blue, except for a disease-associated one, which is a navy tint
     page.mouse.move(5, 5)
-    for i, expected_color in [(2, LIGHT_BLUE), (3, "rgb(249, 249, 249)"), (6, LIGHT_BLUE), (DISEASE_ASSOCIATED_ROW, PURPLE)]:
+    for i, expected_color in [(2, LIGHT_BLUE), (3, "rgb(249, 249, 249)"), (6, LIGHT_BLUE), (DISEASE_ASSOCIATED_ROW, NAVY_TINT)]:
         assert page.locator("#results-table tbody tr").nth(i).evaluate("row => getComputedStyle(row).backgroundColor") == expected_color
 
     click_row(page, 2)
