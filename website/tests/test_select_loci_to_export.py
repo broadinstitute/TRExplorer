@@ -62,6 +62,9 @@ def search_page(browser, base_url):
         # Any other query, eg. for a gene name's popup, finds nothing
         chrom_match = re.search(r"chrom_index = (\d+)", request["sql"])
         rows = [build_search_result_row(chrom_match.group(1), i) for i in range(NUM_LOCI)] if chrom_match else []
+        gene_name_sort_match = re.search(r"ORDER BY GencodeGeneName (ASC|DESC)", request["sql"])
+        if gene_name_sort_match:
+            rows.sort(key=lambda row: row["GencodeGeneName"], reverse=gene_name_sort_match.group(1) == "DESC")
         route.fulfill(status=200, content_type="application/json", body=json.dumps({
             "rows": rows[request.get("start_index") or 0:][:request.get("page_size")], "total_results": len(rows)}))
 
@@ -160,7 +163,7 @@ def test_shift_click_selects_or_unselects_a_range_of_rows(search_page):
 
 def test_the_selection_stays_across_pages_sorting_and_searches_until_its_cleared(search_page):
     page, _ = search_page
-    click_row(page, 1)
+    click_row(page, 5)
     click_next_page(page)
     assert get_selected_rows(page) == []
     assert page.inner_text(EXPORT_LABEL) == "Export 1 selected row to:"
@@ -171,7 +174,10 @@ def test_the_selection_stays_across_pages_sorting_and_searches_until_its_cleared
 
     page.click("#results-table th[data-column='GencodeGeneName']")
     wait_for_results_refresh(page)
-    assert get_selected_rows(page) == [1]
+    # The first page now shows GENE9 to GENE3 and then GENE24 to GENE22, and the second page ends with GENE13
+    assert get_selected_rows(page) == [4]
+    click_next_page(page)
+    assert get_selected_rows(page) == [9]
 
     do_search(page, "chr5:1-100000")
     wait_for_results_refresh(page)
