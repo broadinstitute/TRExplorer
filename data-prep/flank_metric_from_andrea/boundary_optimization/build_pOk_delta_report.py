@@ -93,7 +93,9 @@ def load_sample_pok(sample_id, exclude_near_reference=False):
         variant = next(iter(result["Variants"].values()))
         if "AlleleQualityMetrics" not in variant:
             continue
-        alleles = variant["AlleleQualityMetrics"]["Alleles"]
+        alleles = variant["AlleleQualityMetrics"]
+        if isinstance(alleles, dict):  # ExpansionHunter before v7 wrote the list inside an object
+            alleles = alleles["Alleles"]
         _, region = variant["ReferenceRegion"].split(":")
         region_start, region_end = (int(x) for x in region.split("-"))
         ref_repeat_count = (region_end - region_start) / len(variant["RepeatUnit"])
