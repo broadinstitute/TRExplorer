@@ -105,12 +105,13 @@ def load_sample_pok(sample_id, exclude_near_reference=False):
     for base_id, by_definition in by_base_id.items():
         multi_definition = len(by_definition) > 1
         for definition, (alleles, ref_repeat_count) in by_definition.items():
-            for allele in alleles:
+            # v7 leaves out AlleleNumber and lists the shorter allele first, so the position gives the number
+            for number, allele in enumerate(alleles, start=1):
                 is_near_reference = abs(allele["AlleleSize"] - ref_repeat_count) <= NEAR_REFERENCE_REPEAT_TOLERANCE
                 if exclude_near_reference and not multi_definition and is_near_reference:
                     continue  # single-definition locus: no pairing possible, filter directly
                 rows.append((
-                    base_id, definition, allele["AlleleNumber"], allele["pOk"],
+                    base_id, definition, allele.get("AlleleNumber", number), allele["pOk"],
                     allele["AlleleSize"], ref_repeat_count,
                     is_near_reference if exclude_near_reference else None,
                 ))
@@ -124,8 +125,8 @@ def pivot_paired(df, index_cols):
     any of index_cols beyond base_locus_id/sample_id/allele_number (locus-level attributes such as
     motif_size, passed through from a per-locus lookup).
 
-    Pairing is by AlleleNumber when both definitions report the SAME NUMBER of alleles for a
-    locus/sample. AlleleNumber is assigned independently within each definition's own
+    Pairing is by allele number when both definitions report the SAME NUMBER of alleles for a
+    locus/sample. The allele number is assigned independently within each definition's own
     ExpansionHunter run, so it has no stable cross-definition meaning when genotype cardinality
     differs (e.g. homozygous under one definition, heterozygous under the other -- ~11.8% of paired
     locus/sample combinations in this dataset). In that case, the single allele is instead paired
