@@ -90,12 +90,17 @@ def load_sample_pok(sample_id, exclude_near_reference=False):
     by_base_id = {}
     for locus_id, result in d["LocusResults"].items():
         base_id, _, definition = locus_id.rpartition("__")
-        variant = next(iter(result["Variants"].values()))
-        if "AlleleQualityMetrics" not in variant:
+        # v7 writes a record without Variants for a locus that it skipped, which v6 left out of the output
+        if "Variants" not in result:
             continue
-        alleles = variant["AlleleQualityMetrics"]
-        if isinstance(alleles, dict):  # ExpansionHunter before v7 wrote the list inside an object
+        variant = next(iter(result["Variants"].values()))
+        # v7 writes the metrics in the locus's Haplotypes, once per allele size, and v6 in an object in the variant record
+        alleles = variant.get("AlleleQualityMetrics", result.get("Haplotypes", []))
+        if isinstance(alleles, dict):
             alleles = alleles["Alleles"]
+        alleles = [allele for allele in alleles if "pOk" in allele]
+        if not alleles:
+            continue
         _, region = variant["ReferenceRegion"].split(":")
         region_start, region_end = (int(x) for x in region.split("-"))
         ref_repeat_count = (region_end - region_start) / len(variant["RepeatUnit"])
