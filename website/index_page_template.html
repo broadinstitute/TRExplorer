@@ -3271,7 +3271,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
     // SQL condition (the full v2.1 catalog needs none). A choice with a section starts a new section of the menu. The
     // whole catalogs come first, then one choice per source catalog in SOURCE_CATALOGS_IN_SOURCE_COLUMN that has a label.
     const SOURCE_CATALOGS = [
-        {value: 'tr_explorer_catalog_v2_1', label: 'TRExplorer catalog v2.1 draft', numLoci: SHARED_TR_CATALOG_SIZES['tr_explorer_catalog_v2_1'], sqlCondition: null},
+        {value: 'tr_explorer_catalog_v2_1', label: 'TRExplorer catalog v2.1', numLoci: SHARED_TR_CATALOG_SIZES['tr_explorer_catalog_v2_1'], sqlCondition: null},
         {value: 'tr_explorer_catalog_v2', label: 'TRExplorer catalog v2', numLoci: SHARED_TR_CATALOG_SIZES['tr_explorer_catalog_v2'], sqlCondition: "Source NOT LIKE 'TRExplorerV2.1%'"},
         {value: 'tr_explorer_catalog', label: 'TRExplorer catalog v1', numLoci: SHARED_TR_CATALOG_SIZES['tr_explorer_catalog'], sqlCondition: "Source LIKE 'TRExplorerV1%'"},
         ...SOURCE_CATALOGS_IN_SOURCE_COLUMN.filter(([, , , label]) => label).map(([name, version, , label, numLoci], i, sources) => ({
@@ -3312,7 +3312,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         }
 
         // The catalog dropdown lives in the advanced filter panel, so while that panel is
-        // hidden the search covers the default catalog (the v2.1 draft), which is the whole
+        // hidden the search covers the default catalog (v2.1), which is the whole
         // table and so needs no condition.
         if (isAdvancedSearchPanelOpen) {
 

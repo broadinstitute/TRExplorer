@@ -4181,7 +4181,7 @@ gtag('config', 'G-6R8FPBQRFH');
         illumina_174k_catalog: 174300,
         tr_explorer_catalog: 4863041,
         tr_explorer_catalog_v2: 5599658,
-        tr_explorer_catalog_v2_1: 5657793,
+        tr_explorer_catalog_v2_1: 5660978,
     }
 
     // The TRExplorer v2 source catalogs, from which both the IGV track list (TR_EXPLORER_SOURCE_CATALOGS) and the Source
@@ -4217,7 +4217,7 @@ gtag('config', 'G-6R8FPBQRFH');
     const TR_EXPLORER_CATALOG  = [
         ["igv_tr_explorer_catalog_v1", "TRExplorer catalog v1.0", `${TR_CATALOG_BASE_URL}/v1.0/TRExplorer.repeat_catalog_v1.hg38.1_to_1000bp_motifs.bed.gz`, SHARED_TR_CATALOG_SIZES['tr_explorer_catalog'], `TR catalog described in [<a href='${WEISBURD_DOLZHENKO_2026_PAPER_URL}' target=_blank>Weisburd, Dolzhenko et al. 2026</a>]`],
         ["igv_tr_explorer_catalog_v2", "TRExplorer catalog v2.0", `${TR_CATALOG_BASE_URL}/v2.0/TRExplorer.repeat_catalog_v2.hg38.1_to_1000bp_motifs.bed.gz`, SHARED_TR_CATALOG_SIZES['tr_explorer_catalog_v2'], `Version 2.0 of the TR catalog described in [<a href='${WEISBURD_DOLZHENKO_2026_PAPER_URL}' target=_blank>Weisburd, Dolzhenko et al. 2026</a>]. This version introduces loci from the Vamos v2.1 catalog in order to improve coverage of VNTRs.`],
-        ["igv_tr_explorer_catalog_v2_1", "TRExplorer catalog v2.1 draft", `${TR_CATALOG_BASE_URL}/v2.1/TRExplorer.repeat_catalog_v2.1.hg38.1_to_1000bp_motifs.bed.gz`, SHARED_TR_CATALOG_SIZES['tr_explorer_catalog_v2_1'], "Draft of version 2.1 of the TR catalog. It adds 58,135 loci whose boundaries were extended beyond their v2.0 definitions, and leaves all 5,599,658 v2.0 loci unchanged."],
+        ["igv_tr_explorer_catalog_v2_1", "TRExplorer catalog v2.1", `${TR_CATALOG_BASE_URL}/v2.1/TRExplorer.repeat_catalog_v2.1.hg38.1_to_1000bp_motifs.bed.gz`, SHARED_TR_CATALOG_SIZES['tr_explorer_catalog_v2_1'], "Version 2.1 of the TR catalog. It adds 58,134 loci whose boundaries were extended beyond their v2.0 definitions and 3,186 loci from existing sources that v2.0 had left out, and leaves all 5,599,658 v2.0 loci unchanged."],
     ]
 
     const TR_VARIATION_CLUSTERS = [
@@ -9530,7 +9530,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         </a>
     </div>
     <div class="seven wide column" id="header-nav" style="min-width: 700px">
-        <a href="#" id="whats-new-link" style="white-space: nowrap">What's New<span style="font-size: calc(1em - 2px); padding-left: 10px">(12/23/2026)</span></a>
+        <a href="#" id="whats-new-link" style="white-space: nowrap">What's New<span style="font-size: calc(1em - 2px); padding-left: 10px">(12/30/2026)</span></a>
         <a href="#" id="about-link" style="padding-left: 40px">About</a>
         <a href="#" id="faq-link">FAQ</a>
         <a href="#" id="downloads-link">Downloads</a>
@@ -14109,7 +14109,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
     // SQL condition (the full v2.1 catalog needs none). A choice with a section starts a new section of the menu. The
     // whole catalogs come first, then one choice per source catalog in SOURCE_CATALOGS_IN_SOURCE_COLUMN that has a label.
     const SOURCE_CATALOGS = [
-        {value: 'tr_explorer_catalog_v2_1', label: 'TRExplorer catalog v2.1 draft', numLoci: SHARED_TR_CATALOG_SIZES['tr_explorer_catalog_v2_1'], sqlCondition: null},
+        {value: 'tr_explorer_catalog_v2_1', label: 'TRExplorer catalog v2.1', numLoci: SHARED_TR_CATALOG_SIZES['tr_explorer_catalog_v2_1'], sqlCondition: null},
         {value: 'tr_explorer_catalog_v2', label: 'TRExplorer catalog v2', numLoci: SHARED_TR_CATALOG_SIZES['tr_explorer_catalog_v2'], sqlCondition: "Source NOT LIKE 'TRExplorerV2.1%'"},
         {value: 'tr_explorer_catalog', label: 'TRExplorer catalog v1', numLoci: SHARED_TR_CATALOG_SIZES['tr_explorer_catalog'], sqlCondition: "Source LIKE 'TRExplorerV1%'"},
         ...SOURCE_CATALOGS_IN_SOURCE_COLUMN.filter(([, , , label]) => label).map(([name, version, , label, numLoci], i, sources) => ({
@@ -14150,7 +14150,7 @@ drawn over it. The close icon is inside a button, so that keyboard users can rea
         }
 
         // The catalog dropdown lives in the advanced filter panel, so while that panel is
-        // hidden the search covers the default catalog (the v2.1 draft), which is the whole
+        // hidden the search covers the default catalog (v2.1), which is the whole
         // table and so needs no condition.
         if (isAdvancedSearchPanelOpen) {
 
